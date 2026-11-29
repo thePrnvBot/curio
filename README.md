@@ -51,12 +51,13 @@ Everything is self-hosted and open source. You can run it with your own model ke
 - **Durable runs** — each turn is claimed once, streamed to whichever tab is watching, and persisted before it is marked done. Reopening a chat replays the run; a second tab gets `409` instead of starting a duplicate generation.
 - **Courses** — sections and lessons in five formats, with progress that picks up where you left off, per-lesson completion and completion badges on the Courses page.
 - **Rabbit Hole** — a disposable, proxied browser the learner drives themselves, with per-page capture and Director notes, digested into recap notes or a course on exit.
-- **Artifacts** — publish generated HTML, Markdown, SVG or text documents to an optional Artifact Server and review them in a sandboxed iframe. Every artifact follows one design contract, and HTML gets Curio's baseline stylesheet injected at publish and preview time, so generated pages match the app instead of inventing their own palette.
+- **Artifacts** — the Director builds compact interactive HTML tools directly in the chat: engineering labs, calculators, simulators, visualizers and audio demos. Each artifact is stored with the transcript and rendered inline in a sandboxed frame, with Curio's baseline stylesheet and design primitives so every tool feels native to the app.
 - **Guided explanations** — step-by-step narrated explanations with code focus, a moving cursor and optional local text-to-speech.
 - **Bring your own model** — use the server default or save a per-user OpenAI or OpenAI-compatible provider from Settings.
+- **Accounts that behave like accounts** — email/password sign-in with password reset (self-hosted: the reset link is written to the server log unless you wire your own email sender), password changes, session revocation and account deletion from Settings → Account. Links you open while signed out survive the login redirect and land where you were going.
 - **Learning preferences** — free-text guidance for how the Director should teach you — pace, depth, tone, examples, study strategies — saved per user and added to the chat instructions.
-- **Multi-user auth** — Better Auth email/password sessions backed by Postgres.
-- **Theming and polish** — light/dark/system themes, interaction sounds and a responsive mobile dock.
+- **Multi-user auth** — Better Auth email/password sessions backed by Postgres, with explicit session lifetimes and per-endpoint sign-in/sign-up rate limits.
+- **Theming and polish** — light/dark/system themes with a pre-paint theme script (no flash), interaction sounds (opt-in), and a responsive mobile dock with proper drawer focus management.
 
 ## Lesson formats
 
@@ -112,17 +113,17 @@ Read the [Rabbit Hole deep dive](docs/rabbit-hole.md) for the proxy rewriting, c
 
 ## Tech stack
 
-| Layer | Choice |
-| --- | --- |
-| App framework | [TanStack Start](https://tanstack.com/start) + React 19 |
-| API | [tRPC](https://trpc.io) and TanStack Start server routes |
-| AI | [Vercel AI SDK](https://sdk.vercel.ai) |
-| Effects / DI | [Effect](https://effect.website) v4 |
-| Database | PostgreSQL + [Drizzle ORM](https://orm.drizzle.team) |
-| Auth | [Better Auth](https://www.better-auth.com) |
-| UI | Tailwind CSS v4, shadcn/ui primitives, Base UI |
-| Markdown / code | [Streamdown](https://streamdown.ai) + Shiki |
-| Tooling | pnpm workspaces, Vite+, Oxlint/Oxfmt (Ultracite) |
+| Layer           | Choice                                                   |
+| --------------- | -------------------------------------------------------- |
+| App framework   | [TanStack Start](https://tanstack.com/start) + React 19  |
+| API             | [tRPC](https://trpc.io) and TanStack Start server routes |
+| AI              | [Vercel AI SDK](https://sdk.vercel.ai)                   |
+| Effects / DI    | [Effect](https://effect.website) v4                      |
+| Database        | PostgreSQL + [Drizzle ORM](https://orm.drizzle.team)     |
+| Auth            | [Better Auth](https://www.better-auth.com)               |
+| UI              | Tailwind CSS v4, shadcn/ui primitives, Base UI           |
+| Markdown / code | [Streamdown](https://streamdown.ai) + Shiki              |
+| Tooling         | pnpm workspaces, Vite 8 (Rolldown), Oxlint/Oxfmt (Ultracite) |
 
 ## Repository layout
 
@@ -135,15 +136,14 @@ curio/
 │   │   └── src/
 │   │       ├── domain/          # Pure types + typed errors
 │   │       ├── services/        # Effect Context contracts (ports)
-│   │       ├── infrastructure/  # Drizzle, AI SDK, MCP, web adapters
+│   │       ├── infrastructure/  # Drizzle, AI SDK, web adapters
 │   │       ├── routers/         # tRPC procedures
 │   │       └── composition/     # Runtime/Layer wiring
 │   ├── auth/                # Better Auth configuration
 │   ├── db/                  # Drizzle schema, migrations, seed scripts
 │   ├── ui/                  # Shared shadcn/ui + AI Elements components
 │   └── config/              # Shared TypeScript config
-├── docs/                    # Design notes + README illustrations
-└── artifact-server/         # Optional local artifact server (git-ignored)
+└── docs/                    # Design notes + README illustrations
 ```
 
 The dependency direction is `domain → services → infrastructure → composition`. The web app wires concrete adapters into a single Effect runtime in `apps/web/src/services.ts`; routers never construct database or model clients themselves.
@@ -224,7 +224,6 @@ The server default provider comes from `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL
 | --- | --- |
 | `409` when sending from a second tab | A run is already streaming for that chat. This is intentional — stop or finish it in the other tab. |
 | `web_read` returns an install hint | Install the [Obscura](https://docs.obscura.sh) CLI and put it on `PATH`, or set `OBSCURA_BIN`. |
-| Artifact tools are missing | Set `ARTIFACT_SERVER_URL` (and usually `ARTIFACT_SERVER_API_KEY`); artifact tools are disabled without it. |
 | A lesson says its content is on its way | The lesson predates the current content pipeline. Ask the Director to rebuild the course lesson. |
 | Schema changes are not applying | Use either `pnpm db:push` or `pnpm db:migrate` consistently against the same database. |
 
@@ -236,44 +235,51 @@ Core server configuration is validated in `apps/web/src/env.server.ts`.
 | --- | --- | --- |
 | `DATABASE_URL` | yes | PostgreSQL connection string. |
 | `BETTER_AUTH_SECRET` | yes | Session secret, at least 32 characters. |
-| `BETTER_AUTH_URL` | yes | Public URL of the app, e.g. `http://localhost:3001`. |
+| `BETTER_AUTH_URL` | yes | Public origin of the app, e.g. `http://localhost:3001`. Better Auth defaults its base path to `/api/auth`; a URL that already includes it is also accepted. |
 | `AI_BASE_URL` | yes | Base URL of an OpenAI or OpenAI-compatible API. |
 | `AI_API_KEY` | yes | Server default model API key. |
 | `AI_MODEL` | yes | Model ID used by default, e.g. `gpt-4o-mini`. |
 | `AI_PROTOCOL` | no | `chat-completions` (default) or `responses`. |
 | `AI_STRUCTURED_OUTPUTS` | no | `true` (default) sends JSON Schema response formats. Set `false` for gateways that reject them. |
 | `MODEL_SETTINGS_ENCRYPTION_KEY` | no | At least 32 chars. Encrypts per-user model keys at rest; defaults to `BETTER_AUTH_SECRET` when unset. |
-| `ARTIFACT_SERVER_URL` | no | MCP endpoint of an Artifact Server, e.g. `http://127.0.0.1:8787/mcp`. Origin-only URLs are normalized to `/mcp`. Enables artifact publishing. |
-| `ARTIFACT_SERVER_API_KEY` | no | Bearer token for the Artifact Server (local token file: `artifact-server/.artifact-server/local-api-token`). |
 | `OBSCURA_BIN` | no | Path/name of the Obscura CLI used by `web_read`. |
 | `OBSCURA_STEALTH` | no | Set to `1` to pass `--stealth` to Obscura. |
 
 Per-user model settings are stored in the `user_model_settings` table. API keys are encrypted at rest with AES-256-GCM (versioned `enc:v1:` values; legacy plaintext rows are read and re-encrypted on the next save) and are never returned by the API; responses expose only `hasApiKey`. A custom OpenAI-compatible `baseUrl` requires a per-user API key: the server `AI_API_KEY` is never sent to user-supplied hosts.
 
+### Password reset
+
+Curio ships without SMTP wiring. Requesting a reset from the sign-in page writes a clearly formatted reset link to the server log (the callback lives in `packages/auth/src/index.ts`); replace that callback with your own delivery code to send real email. Changing a password requires the current password and revokes other sessions. Deleting an account removes its chats, courses and settings through the database's cascading foreign keys.
+
 ### Optional integrations
 
 - **Obscura** (`web_read`) — install the [Obscura](https://docs.obscura.sh) CLI and make sure it is on `PATH`, or set `OBSCURA_BIN`. Without it, web search still works and `web_read` returns an install hint.
-- **Artifact Server** (`create_artifact`) — point `ARTIFACT_SERVER_URL` at an Artifact Server MCP endpoint (`http://127.0.0.1:8787/mcp`; an origin-only URL is normalized automatically) and set `ARTIFACT_SERVER_API_KEY` to the server's bearer token. When the URL is unset, artifact tools are disabled. A reachability warning is logged at boot.
+
+### Artifacts
+
+Artifacts are handled locally. The `create_artifact` tool validates that the artifact is interactive HTML — at least one real control and a script, every control with an accessible name, no blocking `alert()`/`confirm()`/`prompt()` dialogs — and caps visible copy so the result stays a tool, not a document. Static documents, pages and SVG-only graphics stay in chat. The HTML is persisted with the tool call, so the transcript can reopen and re-render the artifact later. No external publisher, storage bucket or API key is involved. After an artifact renders, the Director keeps its reply to one short sentence or nothing; the artifact is the answer.
+
+HTML artifacts receive `CURIO_BASELINE_STYLE` at preview time and render inside `sandbox="allow-scripts allow-forms"` — a null origin with no access to app cookies, storage or the parent DOM. The baseline provides topic-agnostic building blocks (layout, cards, stats, meters, form controls, toolbars, segmented controls, rotary dials, key and pad grids, switches, stages, consoles, status pills and semantic colours) plus lab refinements — labeled range sliders with tick marks and live readouts, unit-bearing readout rows, a scrolling trace strip for recorded measurements, preset chips, and an inline note for guidance and boundary errors — that compose engineering labs, calculators, simulators, visualizers and audio demos without topic-specific classes. Artifacts are built as instruments — one stage, one toolbar, expressive controls, a deterministic first paint — not card galleries or rows of identical buttons. `CURIO_ARTIFACT_DESIGN_RULES` is the matching prompt contract (it grounds each artifact in its subject's real instruments, forbids the generated-default look, and sets the affordance, keyboard, copy and anti-slop bars) and is appended to the Director's instructions.
 
 ## Available scripts
 
-| Command | What it does |
-| --- | --- |
-| `pnpm dev` | Start all workspaces in development mode. |
-| `pnpm dev:web` | Start only the web app. |
-| `pnpm build` | Build all workspaces. |
-| `pnpm check-types` | Type-check every package. |
-| `pnpm check` | Ultracite checks, workspace type checks, and tests. |
-| `pnpm lint` | Run Oxlint. |
-| `pnpm format` | Run Oxfmt. |
-| `pnpm fix` | Apply Ultracite fixes and formatting. |
-| `pnpm test` | Run the Vitest workspace suite. |
-| `pnpm test:coverage` | Run the suite with coverage. |
-| `pnpm db:push` | Push the Drizzle schema to the database. |
-| `pnpm db:generate` | Generate a migration from schema changes. |
-| `pnpm db:migrate` | Apply checked-in migrations. |
-| `pnpm db:studio` | Open Drizzle Studio. |
-| `pnpm auth:generate` | Regenerate the Better Auth Drizzle schema. |
+| Command              | What it does                                        |
+| -------------------- | --------------------------------------------------- |
+| `pnpm dev`           | Start all workspaces in development mode.           |
+| `pnpm dev:web`       | Start only the web app.                             |
+| `pnpm build`         | Build all workspaces.                               |
+| `pnpm check-types`   | Type-check every package.                           |
+| `pnpm check`         | Ultracite checks, workspace type checks, and tests. |
+| `pnpm lint`          | Run Oxlint.                                         |
+| `pnpm format`        | Run Oxfmt.                                          |
+| `pnpm fix`           | Apply Ultracite fixes and formatting.               |
+| `pnpm test`          | Run the Vitest workspace suite.                     |
+| `pnpm test:coverage` | Run the suite with coverage.                        |
+| `pnpm db:push`       | Push the Drizzle schema to the database.            |
+| `pnpm db:generate`   | Generate a migration from schema changes.           |
+| `pnpm db:migrate`    | Apply checked-in migrations.                        |
+| `pnpm db:studio`     | Open Drizzle Studio.                                |
+| `pnpm auth:generate` | Regenerate the Better Auth Drizzle schema.          |
 
 ## Deployment notes
 
@@ -291,17 +297,25 @@ Per-user model settings are stored in the `user_model_settings` table. API keys 
 - `web_read` rejects loopback, private, link-local and reserved addresses. It validates the initial URL and every HTTP redirect hop, and rejects hostnames that resolve to private addresses. It still cannot see JavaScript/meta-refresh redirects or DNS rebinding between the check and the browser fetch. If you need strong isolation, run the reader behind egress filtering or in a network-restricted sandbox.
 - Per-user API keys are encrypted with AES-256-GCM before they are stored in Postgres. Set a dedicated `MODEL_SETTINGS_ENCRYPTION_KEY` in production and keep it stable: rotating it makes previously saved keys unreadable (users can re-enter them).
 - A custom OpenAI-compatible `baseUrl` requires a per-user API key. The server `AI_API_KEY` is never sent to user-supplied hosts. Use the server default provider if you want to rely on the deployment key.
-- Model-rendered markdown does not load remote images by default; `data:` and `blob:` images are allowed. The document CSP is intentionally image-only (`img-src 'self' data: blob:`) so narration model downloads and lesson video/media embeds keep working, while the `SafeMarkdownImage` component adds a second image layer. Use the artifact server or a local asset for rich media; do not add remote origins to `img-src` without an explicit allowlist/proxy.
+- Model-rendered markdown does not load remote images by default; `data:` and `blob:` images are allowed. The document CSP is intentionally image-only (`img-src 'self' data: blob:`) so narration model downloads and lesson video/media embeds keep working, while the `SafeMarkdownImage` component adds a second image layer. Use an inline `data:` image or a local asset for rich media; do not add remote origins to `img-src` without an explicit allowlist/proxy.
 - Rabbit Hole proxies real pages for the learner. The proxy can reach localhost and internal hosts, and the iframe is sandboxed without same-origin access. Treat the feature as trusted-local until an egress proxy or host allowlist is added.
 
 ## Project status
 
 Curio is an active MVP built for local and single-user deployments first:
 
-- Single server process: durable run coordination, Rabbit Hole sessions and abort controllers are in memory.
-- No signup controls, email verification or AI usage limits yet.
-- Optional integrations (Obscura, Artifact Server) degrade gracefully but are not required for the core flow.
+- Single server process: durable run coordination, Rabbit Hole sessions, rate-limit buckets and abort controllers are in memory.
+- CI runs the local gate trio (lint, type-check, tests) on push and pull request; Dependabot tracks every workspace manifest and the GitHub Actions used here.
+- AI routes and every mutating tRPC procedure are rate limited per user (the limiter is in-memory, so a multi-instance deployment needs a shared store).
+- Optional integrations (Obscura) degrade gracefully but are not required for the core flow.
 - The UI and content schemas are still moving; breaking changes are possible.
+
+### Dependency policy
+
+- The audited production tree has no known runtime advisories. `pnpm audit --recursive` currently reports only dev-toolchain findings from the optional Vite+ wrapper; each is documented next to the security-floor overrides in `pnpm-workspace.yaml`. The app itself runs and builds on stock Vite 8, so those findings never affect `pnpm dev` or `pnpm build`.
+- Security floors (`tinypool`, `sharp`, `undici`, `seroval`, `@vitest/mocker`, `minimatch`) are pinned as overrides so transitive ranges cannot reintroduce patched advisories.
+- `kokoro-js` pins `@huggingface/transformers` to v3; local narration cannot move to v4 until kokoro-js supports it.
+- TypeScript is held on 6.x while the 7.x native-compiler migration settles across the Vite+/Oxc toolchain.
 
 ## Documentation
 
@@ -311,9 +325,10 @@ Curio is an active MVP built for local and single-user deployments first:
 ## Contributing
 
 1. Fork and create a feature branch.
-2. Run the local gates — `pnpm lint`, `pnpm check-types`, and `pnpm test` — before opening a pull request. Use `pnpm fix` to apply formatting and lint fixes.
+2. Run the local gates — `pnpm lint`, `pnpm check-types`, and `pnpm test` — before opening a pull request. Use `pnpm fix` to apply formatting and lint fixes; CI runs the same trio.
 3. Keep domain contracts in `packages/api/src/domain` and `services` free of framework imports.
-4. Match the surrounding patterns: services are `Context.Tag`s, domain failures are `Data.TaggedError`s, and runtime wiring lives in `packages/api/src/composition` and `apps/web/src/services.ts`.
+4. Match the surrounding patterns: services are `Context.Service`s (`Context.Tag` no longer exists in Effect v4), domain failures are `Data.TaggedError`s, and runtime wiring lives in `packages/api/src/composition` and `apps/web/src/services.ts`.
+5. After changing the Drizzle schema, run `pnpm db:generate` and commit the migration; the `packages/db` drift test fails until the snapshot and schema agree.
 
 ## License
 
