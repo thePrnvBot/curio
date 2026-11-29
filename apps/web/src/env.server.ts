@@ -1,5 +1,4 @@
 import "dotenv/config";
-import { normalizeArtifactServerMcpUrl } from "@curio/api/infrastructure/mcp-artifact-publisher";
 import { z } from "zod";
 
 export const ENV = z
@@ -23,16 +22,6 @@ export const ENV = z
     MODEL_SETTINGS_ENCRYPTION_KEY: z
       .string()
       .min(32)
-      .optional()
-      .transform((value) => value ?? undefined),
-    ARTIFACT_SERVER_URL: z
-      .union([z.string().url(), z.literal("")])
-      .transform((value) =>
-        value === "" ? undefined : normalizeArtifactServerMcpUrl(value)
-      ),
-    ARTIFACT_SERVER_API_KEY: z
-      .string()
-      .min(1)
       .optional()
       .transform((value) => value ?? undefined),
   })

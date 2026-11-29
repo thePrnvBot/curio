@@ -14,7 +14,6 @@ import { cn } from "@curio/ui/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
-  AtSignIcon,
   ChevronDownIcon,
   InfoIcon,
   MonitorIcon,
@@ -26,8 +25,10 @@ import { useEffect, useReducer, useState } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { toast } from "sonner";
 
+import { SettingsAccountSection } from "@/components/account/settings-account-section";
 import { PageContainer, PageHeader } from "@/components/page-layout";
 import { getRuntimeSettings } from "@/functions/get-runtime-settings";
+import { createRouteHead } from "@/utils/route-head";
 import {
   disableInteractionSounds,
   enableInteractionSounds,
@@ -35,6 +36,10 @@ import {
   soundSettingEnabled,
 } from "@/utils/sound";
 import { useTRPC } from "@/utils/trpc";
+import {
+  grantVoiceDownloadConsent,
+  hasVoiceDownloadConsent,
+} from "@/utils/voice-download-consent";
 import {
   detectVoiceGpus,
   voiceGpuFallbackLabel,
@@ -44,7 +49,9 @@ import {
   getVoiceCatalog,
   readVoicePreferences,
   saveVoicePreferences,
+  subscribeToModelProgress,
   subscribeToVoicePreferences,
+  warmVoiceWorker,
 } from "@/utils/voice/voice-manager";
 import type {
   VoiceGpuPreference,
@@ -63,6 +70,11 @@ import { soundToggleReducer } from "./-settings-sound-state";
 
 export const Route = createFileRoute("/_auth/settings")({
   component: SettingsRoute,
+  head: createRouteHead({
+    description:
+      "Your profile, appearance, narration, and the model that powers the Director.",
+    title: "Settings",
+  }),
 });
 
 const THEME_OPTIONS: {
@@ -305,6 +317,44 @@ function gpuStatusMessage(detection: VoiceGpuDetection | null): string | null {
     return "No graphics card was found for narration, so Curio will use the CPU. Lessons still play, but audio may take longer to start.";
   }
   return "These are the graphics cards this browser can use for narration. On Windows, Chrome uses a single card for the whole browser; to prefer your faster card, set Chrome to High performance under Windows Settings → System → Display → Graphics.";
+}
+
+/**
+ * One-time Kokoro model download disclosure: nothing is fetched until the
+ * learner accepts it here. After consent, the row reports download progress
+ * (the background service warms the worker the moment consent lands).
+ */
+function NarrationModelDownloadDisclosure({
+  consented,
+  onAccept,
+  percent,
+}: {
+  consented: boolean;
+  onAccept: () => void;
+  percent: number | null;
+}): ReactElement | null {
+  if (!consented) {
+    return (
+      <div className="border-border/80 mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+        <p className="text-muted-foreground max-w-sm text-xs leading-5">
+          Narration needs the Kokoro voice model — a one-time download of
+          roughly 80 MB on the CPU engine, up to 330 MB when a graphics card is
+          available. Nothing is downloaded until you agree.
+        </p>
+        <Button onClick={onAccept} size="sm" variant="outline">
+          Download the narration voice
+        </Button>
+      </div>
+    );
+  }
+  const isDownloading = percent !== null && percent < 100;
+  return (
+    <p className="text-muted-foreground mt-3 text-xs">
+      {isDownloading
+        ? `Downloading narration voice… ${percent}%`
+        : "Narration voice is downloaded and ready."}
+    </p>
+  );
 }
 
 function compareVoiceGrades(first: string, second: string): number {
@@ -838,6 +888,9 @@ function SettingsRoute(): ReactElement {
   const [gpuDetection, setGpuDetection] = useState<VoiceGpuDetection | null>(
     null
   );
+  const [voiceDownloadPercent, setVoiceDownloadPercent] = useState<
+    number | null
+  >(null);
 
   // Hydration guard + initial sound preference read; these are client-only
   // values so they must be set after mount. The initial reads are scheduled
@@ -879,8 +932,14 @@ function SettingsRoute(): ReactElement {
   }, []);
 
   // Adapter discovery only powers option labels; the preference is a WebGPU
-  // power hint, not an adapter index (the web API has no such thing).
+  // power hint, not an adapter index (the web API has no such thing). It is
+  // only worth probing (and only worth showing) when narration is on: an
+  // adapter list for a switched-off feature is noise, and the probe cost
+  // every settings visit for nothing.
   useEffect(() => {
+    if (!narrationPreferences.enabled) {
+      return;
+    }
     let cancelled = false;
     void (async () => {
       const detection = await detectVoiceGpus();
@@ -891,7 +950,26 @@ function SettingsRoute(): ReactElement {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [narrationPreferences.enabled]);
+
+  // The narration model downloads only after the learner accepts the
+  // disclosure in this row; the background service warms the worker the
+  // moment consent lands. Progress comes straight from the worker.
+  const narrationModelConsented = hasVoiceDownloadConsent();
+  useEffect(
+    () =>
+      subscribeToModelProgress((percent) => {
+        setVoiceDownloadPercent(percent);
+      }),
+    []
+  );
+
+  function acceptVoiceDownload(): void {
+    playInteractionCue("toggle", { emphasis: "subtle" });
+    grantVoiceDownloadConsent();
+    warmVoiceWorker();
+    setVoiceDownloadPercent(0);
+  }
 
   async function toggleSound(): Promise<void> {
     if (soundState.kind === "enabled") {
@@ -938,29 +1016,9 @@ function SettingsRoute(): ReactElement {
 
         <div className="space-y-10">
           <SettingsGroup label="Account">
-            {/* Profile */}
-            <SettingsRow
-              description="Your account details. Curio uses them to greet you and credit your work."
-              title="Profile"
-            >
-              <div className="flex items-center gap-3">
-                <span className="bg-primary/10 text-primary flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold">
-                  {(session?.user.name ?? "C").slice(0, 1).toUpperCase()}
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">
-                    {session?.user.name}
-                  </p>
-                  <p className="text-muted-foreground flex items-center gap-1.5 truncate text-xs">
-                    <AtSignIcon
-                      className="size-3 shrink-0"
-                      aria-hidden="true"
-                    />
-                    {session?.user.email}
-                  </p>
-                </div>
-              </div>
-            </SettingsRow>
+            {session === null ? null : (
+              <SettingsAccountSection session={session} />
+            )}
           </SettingsGroup>
 
           <SettingsGroup label="Appearance">
@@ -1120,6 +1178,16 @@ function SettingsRoute(): ReactElement {
                   </SettingsSelect>
                 </div>
               )}
+              {/* Model download disclosure: nothing is fetched until the
+                learner says yes here, once. Rendered post-hydration only —
+                the consent flag lives in localStorage. */}
+              {soundState.kind !== "uninitialized" && isNarrationEnabled ? (
+                <NarrationModelDownloadDisclosure
+                  consented={narrationModelConsented}
+                  onAccept={acceptVoiceDownload}
+                  percent={voiceDownloadPercent}
+                />
+              ) : null}
             </SettingsRow>
 
             {/* Narration GPU */}

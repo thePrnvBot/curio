@@ -12,50 +12,62 @@ import { playInteractionCue } from "@/utils/sound";
 
 import Loader from "./loader";
 
+const signUpSchema = z
+  .object({
+    name: z.string().min(2, "Name must be at least 2 characters"),
+    email: z.email("Invalid email address"),
+    password: z.string().min(8, "Password must be at least 8 characters"),
+    confirmPassword: z.string(),
+  })
+  .refine((values) => values.password === values.confirmPassword, {
+    error: "Passwords do not match",
+    path: ["confirmPassword"],
+  });
+
 export default function SignUpForm({
   onSwitchToSignIn,
+  redirectTo,
 }: {
   onSwitchToSignIn: () => void;
+  /** Same-origin destination captured before sign-up; null means /chat. */
+  redirectTo: string | null;
 }) {
-  const navigate = useNavigate({
-    from: "/",
-  });
+  const navigate = useNavigate();
   const { isPending } = authClient.useSession();
 
   const form = useForm({
     defaultValues: {
+      confirmPassword: "",
       email: "",
-      password: "",
       name: "",
+      password: "",
     },
     onSubmit: async ({ value }) => {
       await authClient.signUp.email(
         {
           email: value.email,
-          password: value.password,
           name: value.name,
+          password: value.password,
         },
         {
-          onSuccess: () => {
-            playInteractionCue("success", { emphasis: "subtle" });
-            navigate({
-              to: "/chat",
-            });
-            toast.success("Sign up successful");
-          },
           onError: (error) => {
             playInteractionCue("error", { emphasis: "subtle" });
             toast.error(error.error.message || error.error.statusText);
+          },
+          onSuccess: () => {
+            playInteractionCue("success", { emphasis: "subtle" });
+            // Deep links survive the detour: land where the learner was
+            // headed instead of always resetting to /chat.
+            navigate({
+              href: redirectTo ?? "/chat",
+            });
+            toast.success("Account created");
           },
         }
       );
     },
     validators: {
-      onSubmit: z.object({
-        name: z.string().min(2, "Name must be at least 2 characters"),
-        email: z.email("Invalid email address"),
-        password: z.string().min(8, "Password must be at least 8 characters"),
-      }),
+      onSubmit: signUpSchema,
     },
   });
 
@@ -187,6 +199,40 @@ export default function SignUpForm({
             </form.Field>
           </div>
 
+          <div>
+            <form.Field name="confirmPassword">
+              {(field) => (
+                <div className="space-y-2">
+                  <Label htmlFor={field.name}>Confirm password</Label>
+                  <Input
+                    aria-describedby={
+                      field.state.meta.errors.length > 0
+                        ? `${field.name}-error`
+                        : undefined
+                    }
+                    aria-invalid={field.state.meta.errors.length > 0}
+                    autoComplete="new-password"
+                    id={field.name}
+                    name={field.name}
+                    onBlur={field.handleBlur}
+                    onChange={(event) => field.handleChange(event.target.value)}
+                    type="password"
+                    value={field.state.value}
+                  />
+                  {field.state.meta.errors.map((error, errorIndex) => (
+                    <p
+                      className="text-destructive text-sm"
+                      id={`${field.name}-error`}
+                      key={`${field.name}-error-${errorIndex}`}
+                    >
+                      {error?.message}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </form.Field>
+          </div>
+
           <form.Subscribe
             selector={(state) => ({
               canSubmit: state.canSubmit,
@@ -199,7 +245,7 @@ export default function SignUpForm({
                 disabled={!canSubmit || isSubmitting}
                 type="submit"
               >
-                {isSubmitting ? "Submitting..." : "Sign Up"}
+                {isSubmitting ? "Creating your account…" : "Create account"}
               </Button>
             )}
           </form.Subscribe>
@@ -215,7 +261,7 @@ export default function SignUpForm({
             onSwitchToSignIn();
           }}
         >
-          Already have an account? Sign In
+          Already have an account? Sign in
         </Button>
       </div>
     </div>

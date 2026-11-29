@@ -13,13 +13,17 @@ import { playInteractionCue } from "@/utils/sound";
 import Loader from "./loader";
 
 export default function SignInForm({
+  onForgotPassword,
   onSwitchToSignUp,
+  redirectTo,
 }: {
+  /** Switches /login?mode=reset; the URL keeps the redirect param. */
+  onForgotPassword: () => void;
   onSwitchToSignUp: () => void;
+  /** Same-origin destination captured before login; null means /chat. */
+  redirectTo: string | null;
 }) {
-  const navigate = useNavigate({
-    from: "/",
-  });
+  const navigate = useNavigate();
   const { isPending } = authClient.useSession();
 
   const form = useForm({
@@ -34,16 +38,18 @@ export default function SignInForm({
           password: value.password,
         },
         {
-          onSuccess: () => {
-            playInteractionCue("success", { emphasis: "subtle" });
-            navigate({
-              to: "/chat",
-            });
-            toast.success("Sign in successful");
-          },
           onError: (error) => {
             playInteractionCue("error", { emphasis: "subtle" });
             toast.error(error.error.message || error.error.statusText);
+          },
+          onSuccess: () => {
+            playInteractionCue("success", { emphasis: "subtle" });
+            // Deep links survive the detour: land where the learner was
+            // headed instead of always resetting to /chat.
+            navigate({
+              href: redirectTo ?? "/chat",
+            });
+            toast.success("Sign in successful");
           },
         }
       );
@@ -121,7 +127,21 @@ export default function SignInForm({
             <form.Field name="password">
               {(field) => (
                 <div className="space-y-2">
-                  <Label htmlFor={field.name}>Password</Label>
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor={field.name}>Password</Label>
+                    <Button
+                      className="text-muted-foreground hover:text-foreground h-auto px-0 text-xs underline-offset-2 hover:underline"
+                      onClick={() => {
+                        playInteractionCue("tap", { emphasis: "subtle" });
+                        onForgotPassword();
+                      }}
+                      size="sm"
+                      type="button"
+                      variant="link"
+                    >
+                      Forgot password?
+                    </Button>
+                  </div>
                   <Input
                     aria-describedby={
                       field.state.meta.errors.length > 0
@@ -163,7 +183,7 @@ export default function SignInForm({
                 className="w-full"
                 disabled={!canSubmit || isSubmitting}
               >
-                {isSubmitting ? "Submitting..." : "Sign In"}
+                {isSubmitting ? "Signing in…" : "Sign in"}
               </Button>
             )}
           </form.Subscribe>
@@ -179,7 +199,7 @@ export default function SignInForm({
             onSwitchToSignUp();
           }}
         >
-          Need an account? Sign Up
+          Need an account? Sign up
         </Button>
       </div>
     </div>
