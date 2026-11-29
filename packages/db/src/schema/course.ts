@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import {
+  check,
   index,
   integer,
   jsonb,
@@ -17,13 +19,13 @@ export interface VideoLessonContent {
   /** Teaching prose shown alongside the video slot. */
   readonly body: string;
   /** Embeddable video URL (video lessons embed a verified YouTube watch link). */
-  readonly videoUrl?: string;
+  readonly videoUrl?: string | undefined;
 }
 
 export interface CardLessonContent {
   readonly kind: "cards";
   /** Optionally introduce the cards above the deck. */
-  readonly body?: string;
+  readonly body?: string | undefined;
   readonly cards: readonly { readonly title: string; readonly body: string }[];
 }
 
@@ -40,7 +42,7 @@ export interface RecapExercise {
   readonly options: readonly string[];
   /** Zero-based index of the correct option. */
   readonly answerIndex: number;
-  readonly explanation?: string;
+  readonly explanation?: string | undefined;
 }
 
 export interface RecapLessonContent {
@@ -53,13 +55,13 @@ export interface RecapLessonContent {
 export interface GuidedExplanationCursor {
   /** Exact code text under the cursor, copied from the excerpt. Preferred
    * over counting columns because the UI locates the token itself. */
-  readonly token?: string;
+  readonly token?: string | undefined;
   /** 1-based line; defaults to the first focused line. */
-  readonly line?: number;
+  readonly line?: number | undefined;
   /** 1-based character column (fallback when `token` is absent). */
-  readonly column?: number;
+  readonly column?: number | undefined;
   /** Number of characters highlighted below the cursor. */
-  readonly length?: number;
+  readonly length?: number | undefined;
 }
 
 /** Effect-Institute-style code focus: the focused lines stay bright while the
@@ -67,7 +69,7 @@ export interface GuidedExplanationCursor {
 export interface GuidedExplanationFocus {
   /** 1-based line numbers the narration is currently explaining. */
   readonly lines: readonly number[];
-  readonly cursor?: GuidedExplanationCursor;
+  readonly cursor?: GuidedExplanationCursor | undefined;
 }
 
 /** Narrated, step-sequenced explanation rendered one step per view.
@@ -75,22 +77,22 @@ export interface GuidedExplanationFocus {
 export interface GuidedExplanationVisual {
   readonly kind: "code" | "markdown";
   /** Syntax hint for code visuals. */
-  readonly language?: string;
+  readonly language?: string | undefined;
   readonly source: string;
   /** Code-only spotlight for the line(s) and token being narrated. */
-  readonly focus?: GuidedExplanationFocus;
+  readonly focus?: GuidedExplanationFocus | undefined;
 }
 
 export interface GuidedExplanationStep {
   readonly narration: string;
   readonly visual: GuidedExplanationVisual;
   /** Optional authored duration hint (ms); the player refines it. */
-  readonly durationMs?: number;
+  readonly durationMs?: number | undefined;
 }
 
 export interface GuidedExplanationLessonContent {
   readonly kind: "guided-explanation";
-  readonly intro?: string;
+  readonly intro?: string | undefined;
   readonly steps: readonly GuidedExplanationStep[];
 }
 
@@ -122,7 +124,27 @@ export const course = pgTable(
       .$onUpdate(() => new Date())
       .notNull(),
   },
-  (table) => [index("course_userId_idx").on(table.userId)]
+  (table) => [
+    // Course list: a user's courses, most recently active first.
+    index("course_userId_updatedAt_idx").on(
+      table.userId,
+      table.updatedAt.desc()
+    ),
+    check(
+      "course_lesson_count_nonnegative_check",
+      sql`${table.lessonCount} >= 0`
+    ),
+    check(
+      "course_completed_lesson_count_nonnegative_check",
+      sql`${table.completedLessonCount} >= 0`
+    ),
+    // Legacy rows can predate this invariant, so the migration normalizes
+    // completed counts before the constraint lands.
+    check(
+      "course_completed_lte_lesson_count_check",
+      sql`${table.completedLessonCount} <= ${table.lessonCount}`
+    ),
+  ]
 );
 
 /** Sidebar headings in the course page: lessons are grouped beneath them. */
@@ -137,7 +159,13 @@ export const courseSection = pgTable(
     title: text("title").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
-  (table) => [index("course_section_courseId_idx").on(table.courseId)]
+  (table) => [
+    // Section list: one course's sections in authored order.
+    index("course_section_courseId_position_idx").on(
+      table.courseId,
+      table.position
+    ),
+  ]
 );
 
 export const courseLesson = pgTable(
@@ -148,20 +176,34 @@ export const courseLesson = pgTable(
       .notNull()
       .references(() => course.id, { onDelete: "cascade" }),
     // Lessons created before sections existed are grouped into an implicit
-    // first section by the course detail reader (null sectionId).
+    // first section by the course detail reader (null sectionId), and a
+    // deleted section detaches its lessons back into that group instead of
+    // destroying them.
     sectionId: text("section_id").references(() => courseSection.id, {
-      onDelete: "cascade",
+      onDelete: "set null",
     }),
-    // 1-based display order within its section
+    // 1-based display order within its section.
     position: integer("position").notNull(),
-    // "video" | "cards" | "animation" | "recap"
+    // Plain text by design: the reader degrades unknown legacy kinds
+    // instead of rejecting the row, so no CHECK constraint here (same
+    // rationale as chat_message.role).
     kind: text("kind").notNull(),
     title: text("title").notNull(),
     content: jsonb("content").$type<LessonContent>(),
     completedAt: timestamp("completed_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
-  (table) => [index("course_lesson_courseId_idx").on(table.courseId)]
+  (table) => [
+    // Lesson list: one course's lessons in authored order.
+    index("course_lesson_courseId_position_idx").on(
+      table.courseId,
+      table.position
+    ),
+    // Detached lessons are re-read by section, so keep the set-null FK
+    // lookup cheap.
+    index("course_lesson_sectionId_idx").on(table.sectionId),
+    check("course_lesson_position_positive_check", sql`${table.position} > 0`),
+  ]
 );
 
 export const courseBadge = pgTable(
@@ -178,7 +220,15 @@ export const courseBadge = pgTable(
     earnedAt: timestamp("earned_at").defaultNow().notNull(),
   },
   (table) => [
-    index("course_badge_userId_idx").on(table.userId),
+    // Badge shelf: a user's badges, newest first.
+    index("course_badge_userId_earnedAt_idx").on(
+      table.userId,
+      table.earnedAt.desc()
+    ),
+    // Badges survive their course (set-null FK); course-only lookups —
+    // "has this course been earned?" — go through this index, since the
+    // (user_id, course_id) unique index does not serve them.
+    index("course_badge_courseId_idx").on(table.courseId),
     // A course is earned once; repeated completion must not mint duplicates.
     uniqueIndex("course_badge_user_course_idx").on(
       table.userId,

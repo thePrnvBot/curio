@@ -30,7 +30,12 @@ export const session = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
   },
-  (table) => [index("session_userId_idx").on(table.userId)],
+  (table) => [
+    index("session_userId_idx").on(table.userId),
+    // Better-auth's expired-session GC deletes by cutoff time; without this
+    // every sweep scan is a full-table pass.
+    index("session_expiresAt_idx").on(table.expiresAt),
+  ],
 );
 
 export const account = pgTable(
