@@ -1,6 +1,5 @@
 import { Effect, Layer, ManagedRuntime } from "effect";
 
-import { ArtifactPublishFailed } from "../domain/artifact";
 import { createCourseStoreLessonCompletion } from "../infrastructure/course-store-lesson-completion";
 import { createCourseStoreLessonGenerator } from "../infrastructure/course-store-lesson-generator";
 import { createGenerateTextArtifactGenerator } from "../infrastructure/generate-text-artifact-generator";
@@ -8,8 +7,6 @@ import { createGenerateTextChatTitleComposer } from "../infrastructure/generate-
 import { createGenerateTextLessonContent } from "../infrastructure/generate-text-lesson-generator";
 import { searchLessonVideosEffect } from "../infrastructure/lesson-video-search";
 import { ArtifactGenerator } from "../services/artifact-generator";
-import type { ArtifactPublisherContract } from "../services/artifact-publisher";
-import { ArtifactPublisher } from "../services/artifact-publisher";
 import type { ChatModelProviderContract } from "../services/chat-model-provider";
 import { ChatModelProvider } from "../services/chat-model-provider";
 import type { ChatRunStoreContract } from "../services/chat-run-store";
@@ -36,7 +33,6 @@ export type CurioRuntime = ManagedRuntime.ManagedRuntime<
   | ChatModelProvider
   | LessonGenerator
   | LessonCompletion
-  | ArtifactPublisher
   | ChatTitleComposer
   | ArtifactGenerator
   | CourseStore
@@ -45,18 +41,7 @@ export type CurioRuntime = ManagedRuntime.ManagedRuntime<
   never
 >;
 
-const unavailableArtifactPublisherContract: ArtifactPublisherContract = {
-  publish: () =>
-    Effect.fail(
-      new ArtifactPublishFailed({
-        cause: "ARTIFACT_SERVER_URL is not configured",
-        title: "artifact publishing",
-      })
-    ),
-};
-
 export interface CurioApiDependencies {
-  readonly artifactPublisher: ArtifactPublisherContract | null;
   readonly chatModelProvider: ChatModelProviderContract;
   readonly chatRunStore: ChatRunStoreContract;
   readonly chatStore: ChatStoreContract;
@@ -66,9 +51,6 @@ export interface CurioApiDependencies {
 }
 
 function buildCurioLayer(dependencies: CurioApiDependencies) {
-  const artifactPublisherContract: ArtifactPublisherContract =
-    dependencies.artifactPublisher ?? unavailableArtifactPublisherContract;
-
   const chatModelProviderLayer = Layer.succeed(
     ChatModelProvider,
     dependencies.chatModelProvider
@@ -145,7 +127,6 @@ function buildCurioLayer(dependencies: CurioApiDependencies) {
     artifactGeneratorLayer,
     lessonGeneratorLayer,
     lessonCompletionLayer,
-    Layer.succeed(ArtifactPublisher, artifactPublisherContract),
     courseStoreLayer,
     Layer.succeed(
       LearningPreferencesStore,
