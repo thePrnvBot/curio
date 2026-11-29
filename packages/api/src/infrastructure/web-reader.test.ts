@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  formatObscuraStderrTail,
   isBlockedIpv4,
   isBlockedIpv6,
   isPublicHttpUrl,
@@ -107,6 +108,36 @@ describe("web-reader url filtering", () => {
     it("rejects malformed urls", () => {
       expect(isPublicHttpUrl("not a url")).toBe(false);
     });
+  });
+});
+
+describe("formatObscuraStderrTail", () => {
+  it("returns an empty string for silent runs", () => {
+    expect(formatObscuraStderrTail("")).toBe("");
+    expect(formatObscuraStderrTail("  \n  ")).toBe("");
+  });
+
+  it("collapses whitespace", () => {
+    expect(formatObscuraStderrTail("line one\nline two  ")).toBe(
+      "line one line two"
+    );
+  });
+
+  it("keeps short output whole", () => {
+    expect(formatObscuraStderrTail("page load failed")).toBe(
+      "page load failed"
+    );
+  });
+
+  it("keeps only the tail of long output, marked with a leading ellipsis", () => {
+    const tail = formatObscuraStderrTail(
+      `noise ${"x".repeat(500)} real error: selector "main" not found`,
+      30
+    );
+
+    expect(tail.startsWith("…")).toBe(true);
+    expect(tail).toContain('selector "main" not found');
+    expect(tail).toHaveLength(31);
   });
 });
 

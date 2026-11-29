@@ -225,18 +225,3 @@ export const duckDuckGoSearchEffect = Effect.fnUntraced(
     };
   }
 );
-
-/** Promise-facing search helper for tools and tests: an anti-bot block is
- * surfaced in the outcome instead of failing the promise. */
-export const duckDuckGoSearch = (
-  query: string,
-  limit: number,
-  freshness: SearchFreshness = "any"
-): Promise<DuckDuckGoSearchOutcome> =>
-  Effect.runPromise(
-    duckDuckGoSearchEffect(query, limit, freshness).pipe(
-      Effect.catchTag("DdgBlocked", () =>
-        Effect.succeed({ blocked: true, results: [] })
-      )
-    )
-  );

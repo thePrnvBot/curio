@@ -6,18 +6,8 @@ import { z } from "zod";
 import { webPageReadEffect, WEB_READ_TOOL_NAME } from "./web-reader";
 import { duckDuckGoSearchEffect, WEB_SEARCH_TOOL_NAME } from "./web-search";
 
-export {
-  WEB_SEARCH_TOOL_NAME,
-  type SearchFreshness,
-  type WebSearchResult,
-  type DuckDuckGoSearchOutcome,
-  duckDuckGoSearch,
-} from "./web-search";
-export {
-  WEB_READ_TOOL_NAME,
-  type WebPageReadResult,
-  readWebPage,
-} from "./web-reader";
+export { WEB_SEARCH_TOOL_NAME } from "./web-search";
+export { WEB_READ_TOOL_NAME } from "./web-reader";
 
 /* -------------------------------- AI tools -------------------------------- */
 

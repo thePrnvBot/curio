@@ -179,8 +179,11 @@ function isBlockedResolvedAddress(address: string): boolean {
  * Resolve a hostname and refuse the request when any returned address is
  * private, loopback, link-local or otherwise non-public. IP literals were
  * already checked by `isPublicHttpUrl`, so they skip DNS.
+ *
+ * Shared egress rule: the rabbit-hole proxy validates its targets with the
+ * same defense, so the two fetch surfaces refuse the same hosts.
  */
-async function assertPublicHostname(hostname: string): Promise<void> {
+export async function assertPublicHostname(hostname: string): Promise<void> {
   const normalized = hostname.replaceAll(/^\[|\]$/gu, "").toLowerCase();
   if (isIP(normalized) !== 0) {
     return;
@@ -252,6 +255,24 @@ interface ObscuraSpawnFailed {
   readonly reason: "binary-missing" | "exit" | "timeout";
 }
 
+/**
+ * Renders the tail of captured stderr for a failure message. Collapses
+ * whitespace and keeps the END of the output, where the actual error tends
+ * to land after page-load noise.
+ */
+export function formatObscuraStderrTail(
+  stderr: string,
+  maxChars = 240
+): string {
+  const collapsed = stderr.replaceAll(/\s+/gu, " ").trim();
+  if (collapsed === "") {
+    return "";
+  }
+  return collapsed.length <= maxChars
+    ? collapsed
+    : `…${collapsed.slice(-maxChars)}`;
+}
+
 /** One attempt to run the Obscura CLI: interruption-safe via the callback's
  * finalizer (kill the child + clear the timeout on cancel). */
 const spawnObscuraEffect = (
@@ -265,6 +286,7 @@ const spawnObscuraEffect = (
       windowsHide: true,
     });
     let stdout = "";
+    let stderr = "";
     let settled = false;
     const timerState: { killTimer?: ReturnType<typeof setTimeout> } = {};
     const settle = (
@@ -277,10 +299,16 @@ const spawnObscuraEffect = (
       clearTimeout(timerState.killTimer);
       resume(outcome);
     };
+    const withStderrTail = (message: string): string => {
+      const tail = formatObscuraStderrTail(stderr);
+      return tail === "" ? message : `${message}: ${tail}`;
+    };
     timerState.killTimer = setTimeout(() => {
       settle(
         Effect.fail({
-          message: `Obscura fetch timed out after ${timeoutMs}ms`,
+          message: withStderrTail(
+            `Obscura fetch timed out after ${timeoutMs}ms`
+          ),
           reason: "timeout",
         })
       );
@@ -288,6 +316,13 @@ const spawnObscuraEffect = (
     child.stdout?.on("data", (chunk: Buffer) => {
       if (stdout.length < MAX_SPAWN_OUTPUT_CHARS) {
         stdout += chunk.toString("utf-8");
+      }
+    });
+    // The CLI explains itself on stderr; without it a nonzero exit is a
+    // bare code that helps nobody debug the install.
+    child.stderr?.on("data", (chunk: Buffer) => {
+      if (stderr.length < MAX_SPAWN_OUTPUT_CHARS) {
+        stderr += chunk.toString("utf-8");
       }
     });
     child.on("error", (error: NodeJS.ErrnoException) => {
@@ -307,7 +342,9 @@ const spawnObscuraEffect = (
       } else {
         settle(
           Effect.fail({
-            message: `Obscura exited with code ${code ?? "signal"}`,
+            message: withStderrTail(
+              `Obscura exited with code ${code ?? "signal"}`
+            ),
             reason: "exit",
           })
         );
@@ -392,17 +429,12 @@ export const webPageReadEffect = Effect.fnUntraced(function* webPageReadEffect(
     markdown: truncated
       ? `${trimmed.slice(0, WEB_READ_MAX_CHARS).trimEnd()}\n\n…`
       : trimmed,
-    note: truncated
-      ? "Page text was truncated; read again with a narrower source if key details are missing."
-      : undefined,
     truncated,
     url: resolvedUrl,
+    ...(truncated
+      ? {
+          note: "Page text was truncated; read again with a narrower source if key details are missing.",
+        }
+      : {}),
   };
 });
-
-/** Promise-facing page reader for tools and tests; typed failures propagate. */
-export const readWebPage = (
-  url: string,
-  selector?: string
-): Promise<WebPageReadResult> =>
-  Effect.runPromise(webPageReadEffect(url, selector));
