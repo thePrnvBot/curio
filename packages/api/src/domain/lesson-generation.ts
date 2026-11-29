@@ -26,19 +26,6 @@ export interface LessonGenerationBrief {
   readonly targetTitle: string;
 }
 
-export type LessonGenerationOutcome =
-  | {
-      readonly kind: "already-filled";
-      readonly lessonId: string;
-      readonly title: string;
-    }
-  | {
-      readonly kind: "generated";
-      readonly lessonId: string;
-      readonly title: string;
-    }
-  | { readonly kind: "nothing-ahead" };
-
 /**
  * Result of scheduling background lesson generation. The HTTP request is
  * answered immediately; the course page polls the course structure until the

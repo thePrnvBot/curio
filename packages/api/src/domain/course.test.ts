@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { BadgeNotFound } from "./badge-not-found";
-import { CourseNotFound } from "./course-not-found";
 import {
   COURSE_LESSON_KINDS,
   isCourseLookupFailure,
   lessonKindSchema,
   normalizeLessonKind,
 } from "./course";
+import { CourseNotFound } from "./course-not-found";
 import { CourseOperationFailed } from "./course-operation-failed";
 import { LessonNotFound } from "./lesson-not-found";
 
@@ -41,11 +41,17 @@ describe("course domain", () => {
 
   describe("isCourseLookupFailure", () => {
     it("returns true for lookup failures", () => {
-      expect(isCourseLookupFailure(new CourseNotFound({ courseId: "1" }))).toBe(true);
+      expect(isCourseLookupFailure(new CourseNotFound({ courseId: "1" }))).toBe(
+        true
+      );
       expect(
-        isCourseLookupFailure(new LessonNotFound({ courseId: "c1", lessonId: "2" }))
+        isCourseLookupFailure(
+          new LessonNotFound({ courseId: "c1", lessonId: "2" })
+        )
       ).toBe(true);
-      expect(isCourseLookupFailure(new BadgeNotFound({ badgeId: "3" }))).toBe(true);
+      expect(isCourseLookupFailure(new BadgeNotFound({ badgeId: "3" }))).toBe(
+        true
+      );
     });
 
     it("returns false for other course failures", () => {

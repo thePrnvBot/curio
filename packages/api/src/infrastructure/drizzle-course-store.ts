@@ -24,13 +24,12 @@ import type {
   CourseLessonWrittenResult,
   CourseDetail,
   CourseLessonDetail,
-  CourseSectionInput,
-  CourseStoreFailure,
   CourseScaffoldResult,
   CourseSummary,
   LessonCompletionResult,
 } from "../domain/course";
 import type { CourseStoreContract } from "../services/course-store";
+import { withStoreError } from "./store-errors";
 
 interface CourseRow {
   readonly completedLessonCount: number;
@@ -74,7 +73,7 @@ interface CourseLessonContentRow extends CourseLessonRow {
   readonly content: LessonContent | null;
 }
 
-function toCourseSummary(row: CourseRow): CourseSummary {
+export function toCourseSummary(row: CourseRow): CourseSummary {
   return {
     completedLessonCount: row.completedLessonCount,
     createdAt: row.createdAt.toISOString(),
@@ -87,7 +86,7 @@ function toCourseSummary(row: CourseRow): CourseSummary {
   };
 }
 
-function toBadgeRecord(row: CourseBadgeRow): CourseBadgeRecord {
+export function toBadgeRecord(row: CourseBadgeRow): CourseBadgeRecord {
   return {
     courseId: row.courseId,
     earnedAt: row.earnedAt.toISOString(),
@@ -103,21 +102,12 @@ function toBadgeRecord(row: CourseBadgeRow): CourseBadgeRecord {
  * the NotFound guards in the courses router dead and made a missing course
  * answer 500 instead of 404.
  */
-function withCourseError(operation: string) {
-  return <Success>(
-    effect: Effect.Effect<Success, unknown, never>
-  ): Effect.Effect<Success, CourseStoreFailure, never> =>
-    effect.pipe(
-      Effect.catchIf(
-        isCourseLookupFailure,
-        (lookupFailure) => Effect.fail(lookupFailure),
-        (otherCause) =>
-          Effect.fail(
-            new CourseOperationFailed({ cause: otherCause, operation })
-          )
-      )
-    );
-}
+const withCourseError = (operation: string) =>
+  withStoreError({
+    errorConstructor: CourseOperationFailed,
+    isPreservedFailure: isCourseLookupFailure,
+    operation,
+  });
 
 function normalizeLessonPosition(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 1;
@@ -137,8 +127,15 @@ export function toLessonSummary(
 }
 
 function generateId(prefix: string): string {
-  return `${prefix}_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+  return `${prefix}_${crypto.randomUUID().replaceAll("-", "").slice(0, 24)}`;
 }
+
+/**
+ * Personal-app scale: these reads feed library and badge shelves, not
+ * analytics, so a hard ceiling keeps a runaway account from paging
+ * unbounded rows. Lesson-content reads stay complete by design.
+ */
+const COURSE_LIST_LIMIT = 200;
 
 const courseSelection = {
   completedLessonCount: course.completedLessonCount,
@@ -181,6 +178,7 @@ export function createDrizzleCourseStore(
             .from(course)
             .where(eq(course.userId, userId))
             .orderBy(desc(course.updatedAt))
+            .limit(COURSE_LIST_LIMIT)
         )
       ).pipe(Effect.map((rows) => rows.map(toCourseSummary))),
 
@@ -197,6 +195,7 @@ export function createDrizzleCourseStore(
             .from(courseBadge)
             .where(eq(courseBadge.userId, userId))
             .orderBy(desc(courseBadge.earnedAt))
+            .limit(COURSE_LIST_LIMIT)
         )
       ).pipe(Effect.map((rows) => rows.map(toBadgeRecord))),
 
@@ -216,14 +215,14 @@ export function createDrizzleCourseStore(
         })
       ),
 
-    createCourse: ({ description, sections, title, userId }) =>
-      withCourseError("createCourse")(
+    createCourseScaffold: ({ description, sections, title, userId }) =>
+      withCourseError("createCourseScaffold")(
         Effect.tryPromise(async () => {
           const courseId = generateId("course");
           const lessonInputs = sections.flatMap((section) => section.lessons);
           const now = new Date();
 
-          const insertedCourseRows = await database.transaction(
+          const scaffoldLessons = await database.transaction(
             async (transactionDatabase) => {
               const createdCourseRows = await transactionDatabase
                 .insert(course)
@@ -238,151 +237,83 @@ export function createDrizzleCourseStore(
                   userId,
                 })
                 .returning(courseSelection);
+              const courseRow = createdCourseRows.at(0);
+              if (courseRow === undefined) {
+                throw new Error("Course scaffold insert returned no rows");
+              }
 
-              const writeSection = async (
-                sectionInput: CourseSectionInput,
-                sectionIndex: number
-              ): Promise<void> => {
-                if (sectionInput.lessons.length === 0) {
-                  return;
+              // Sections without lessons never stored a row before; keep
+              // that shape so empty outline lines stay invisible.
+              const sectionPlans = sections
+                .map((section, sectionIndex) => ({ section, sectionIndex }))
+                .filter((plan) => plan.section.lessons.length > 0);
+
+              // One statement for every section, then one for every lesson:
+              // a scaffold costs two round-trips regardless of outline size,
+              // and the transaction keeps the write atomic.
+              const sectionIdByPosition = new Map<number, string>();
+              if (sectionPlans.length > 0) {
+                const insertedSectionRows = await transactionDatabase
+                  .insert(courseSection)
+                  .values(
+                    sectionPlans.map((plan) => ({
+                      courseId,
+                      id: generateId("section"),
+                      position: plan.sectionIndex + 1,
+                      title: plan.section.title,
+                    }))
+                  )
+                  .returning({
+                    id: courseSection.id,
+                    position: courseSection.position,
+                  });
+                for (const row of insertedSectionRows) {
+                  sectionIdByPosition.set(row.position, row.id);
                 }
-                const sectionId = generateId("section");
-                await transactionDatabase.insert(courseSection).values({
+              }
+
+              const sectionTitleBySectionId = new Map<string, string>();
+              const lessonValues = sectionPlans.flatMap((plan) => {
+                const sectionId =
+                  sectionIdByPosition.get(plan.sectionIndex + 1) ?? null;
+                if (sectionId !== null) {
+                  sectionTitleBySectionId.set(sectionId, plan.section.title);
+                }
+                return plan.section.lessons.map((lesson, lessonIndex) => ({
+                  content: null,
                   courseId,
-                  id: sectionId,
-                  position: sectionIndex + 1,
-                  title: sectionInput.title,
-                });
-                await transactionDatabase.insert(courseLesson).values(
-                  sectionInput.lessons.map((lesson, lessonIndex) => ({
-                    content: lesson.content ?? null,
-                    courseId,
-                    id: generateId("lesson"),
-                    kind: lesson.kind,
-                    position: lessonIndex + 1,
-                    sectionId,
-                    title: lesson.title,
-                  }))
-                );
-              };
-
-              // Sequential on purpose: Drizzle transactions run on one
-              // connection, so parallel statements would interleave there
-              // anyway while making ordering non-deterministic.
-              for (const [sectionIndex, sectionInput] of sections.entries()) {
-                // oxlint-disable-next-line eslint/no-await-in-loop -- transaction order matters
-                await writeSection(sectionInput, sectionIndex);
-              }
-
-              return createdCourseRows;
-            }
-          );
-
-          const createdCourseRow = insertedCourseRows.at(0);
-          if (createdCourseRow === undefined) {
-            throw new Error("Course insert returned no rows");
-          }
-          return toCourseSummary(createdCourseRow);
-        })
-      ),
-
-    createCourseScaffold: ({ description, sections, title, userId }) =>
-      withCourseError("createCourseScaffold")(
-        Effect.tryPromise(async () => {
-          const courseId = generateId("course");
-          const lessonInputs = sections.flatMap((section) => section.lessons);
-          const now = new Date();
-          const scaffoldLessons: {
-            id: string;
-            kind: string;
-            position: number;
-            sectionTitle: string;
-            title: string;
-          }[] = [];
-
-          await database.transaction(async (transactionDatabase) => {
-            const createdCourseRows = await transactionDatabase
-              .insert(course)
-              .values({
-                completedLessonCount: 0,
-                createdAt: now,
-                description,
-                id: courseId,
-                lessonCount: lessonInputs.length,
-                title,
-                updatedAt: now,
-                userId,
-              })
-              .returning(courseSelection);
-            const courseRow = createdCourseRows.at(0);
-            if (courseRow === undefined) {
-              throw new Error("Course scaffold insert returned no rows");
-            }
-
-            const writeSection = async (
-              sectionInput: CourseSectionInput,
-              sectionIndex: number
-            ): Promise<{
-              insertedLessonRows: {
-                id: string;
-                kind: string;
-                position: number;
-                title: string;
-              }[];
-              sectionTitle: string;
-            }> => {
-              if (sectionInput.lessons.length === 0) {
-                return {
-                  insertedLessonRows: [],
-                  sectionTitle: sectionInput.title,
-                };
-              }
-              const sectionId = generateId("section");
-              await transactionDatabase.insert(courseSection).values({
-                courseId,
-                id: sectionId,
-                position: sectionIndex + 1,
-                title: sectionInput.title,
+                  id: generateId("lesson"),
+                  kind: lesson.kind,
+                  position: lessonIndex + 1,
+                  sectionId,
+                  title: lesson.title,
+                }));
               });
+
+              if (lessonValues.length === 0) {
+                return [];
+              }
               const insertedLessonRows = await transactionDatabase
                 .insert(courseLesson)
-                .values(
-                  sectionInput.lessons.map((lesson, lessonIndex) => ({
-                    content: null,
-                    courseId,
-                    id: generateId("lesson"),
-                    kind: lesson.kind,
-                    position: lessonIndex + 1,
-                    sectionId,
-                    title: lesson.title,
-                  }))
-                )
+                .values(lessonValues)
                 .returning({
                   id: courseLesson.id,
                   kind: courseLesson.kind,
                   position: courseLesson.position,
+                  sectionId: courseLesson.sectionId,
                   title: courseLesson.title,
                 });
-              return { insertedLessonRows, sectionTitle: sectionInput.title };
-            };
-
-            for (const [sectionIndex, sectionInput] of sections.entries()) {
-              // oxlint-disable-next-line eslint/no-await-in-loop -- transaction order matters
-              const sectionResult = await writeSection(
-                sectionInput,
-                sectionIndex
-              );
-              for (const insertedLesson of sectionResult.insertedLessonRows) {
-                scaffoldLessons.push({
-                  id: insertedLesson.id,
-                  kind: insertedLesson.kind,
-                  position: insertedLesson.position,
-                  sectionTitle: sectionResult.sectionTitle,
-                  title: insertedLesson.title,
-                });
-              }
+              return insertedLessonRows.map((insertedLesson) => ({
+                id: insertedLesson.id,
+                kind: insertedLesson.kind,
+                position: insertedLesson.position,
+                sectionTitle:
+                  sectionTitleBySectionId.get(insertedLesson.sectionId ?? "") ??
+                  "",
+                title: insertedLesson.title,
+              }));
             }
-          });
+          );
 
           return {
             course: {
@@ -713,17 +644,15 @@ export function createDrizzleCourseStore(
     awardBadge: ({ courseId, label, userId }) =>
       withCourseError("awardBadge")(
         Effect.gen(function* awardCourseBadge() {
-          if (courseId !== null) {
-            const ownedCourseRows = yield* Effect.tryPromise(() =>
-              database
-                .select({ id: course.id })
-                .from(course)
-                .where(and(eq(course.id, courseId), eq(course.userId, userId)))
-                .limit(1)
-            );
-            if (ownedCourseRows.at(0) === undefined) {
-              return yield* Effect.fail(new CourseNotFound({ courseId }));
-            }
+          const ownedCourseRows = yield* Effect.tryPromise(() =>
+            database
+              .select({ id: course.id })
+              .from(course)
+              .where(and(eq(course.id, courseId), eq(course.userId, userId)))
+              .limit(1)
+          );
+          if (ownedCourseRows.at(0) === undefined) {
+            return yield* Effect.fail(new CourseNotFound({ courseId }));
           }
 
           const badgeSelection = {
@@ -756,16 +685,10 @@ export function createDrizzleCourseStore(
               .select(badgeSelection)
               .from(courseBadge)
               .where(
-                courseId === null
-                  ? and(
-                      eq(courseBadge.userId, userId),
-                      isNull(courseBadge.courseId),
-                      eq(courseBadge.label, label)
-                    )
-                  : and(
-                      eq(courseBadge.userId, userId),
-                      eq(courseBadge.courseId, courseId)
-                    )
+                and(
+                  eq(courseBadge.userId, userId),
+                  eq(courseBadge.courseId, courseId)
+                )
               )
               .limit(1)
           );

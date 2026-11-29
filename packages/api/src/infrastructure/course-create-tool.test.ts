@@ -56,7 +56,9 @@ describe("course-create-tool", () => {
 
     expect(chunks.createScopedCourseScaffold).toHaveBeenCalledTimes(1);
     expect(result).toEqual(
-      expect.objectContaining({ course: expect.objectContaining({ id: "course-1" }) })
+      expect.objectContaining({
+        course: expect.objectContaining({ id: "course-1" }),
+      })
     );
   });
 
@@ -68,7 +70,11 @@ describe("course-create-tool", () => {
       return;
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const schema = (createCourse as unknown as { inputSchema?: { safeParse: (input: unknown) => { success: boolean } } }).inputSchema;
+    const schema = (
+      createCourse as unknown as {
+        inputSchema?: { safeParse: (input: unknown) => { success: boolean } };
+      }
+    ).inputSchema;
     expect(schema).toBeDefined();
     if (schema === undefined) {
       return;

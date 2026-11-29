@@ -2,11 +2,7 @@ import { Effect, Option } from "effect";
 import { z } from "zod";
 
 import type { CurioRuntime } from "../composition/runtime";
-import {
-  lessonContentSchema,
-  lessonKindSchema,
-  toStoredLessonContent,
-} from "../domain/lesson-content";
+import { createSlidingWindowLimiter } from "../infrastructure/rate-limiter";
 import { CourseStore } from "../services/course-store";
 import { LessonCompletion } from "../services/lesson-completion";
 import { LessonGenerator } from "../services/lesson-generator";
@@ -15,29 +11,8 @@ import {
   respondInternalError,
   respondNotFound,
   router,
+  enforceRateLimit,
 } from "./trpc";
-
-const lessonContentInputSchema = z.object({
-  content: lessonContentSchema
-    .optional()
-    .describe("Structured content rendered in the lesson page"),
-  kind: lessonKindSchema,
-  title: z.string().min(1).max(200),
-});
-
-const createCourseInputSchema = z.object({
-  description: z.string().max(2000).optional(),
-  sections: z
-    .array(
-      z.object({
-        lessons: z.array(lessonContentInputSchema).min(1).max(20),
-        title: z.string().min(1).max(200),
-      })
-    )
-    .min(1)
-    .max(12),
-  title: z.string().min(1).max(200).optional(),
-});
 
 const courseLessonLookupSchema = z.object({
   courseId: z.string().min(1).max(64),
@@ -59,6 +34,20 @@ const coursesErrorMapping = Effect.catchTags({
   CourseOperationFailed: respondInternalError,
   LessonGenerationFailed: respondInternalError,
   LessonNotFound: respondNotFound,
+});
+
+/** Course mutations are cheap writes; the window only stops runaway clients. */
+const courseMutationLimiter = createSlidingWindowLimiter({
+  limit: 30,
+  windowMs: 60_000,
+});
+
+/** Lesson scheduling fans out real model work in a detached fiber: the
+ * tighter window keeps a polling client from queuing one generation per
+ * click while the frontend already polls for the filled content. */
+const lessonScheduleLimiter = createSlidingWindowLimiter({
+  limit: 6,
+  windowMs: 60_000,
 });
 
 export function createCoursesRouter(runtime: CurioRuntime) {
@@ -83,8 +72,9 @@ export function createCoursesRouter(runtime: CurioRuntime) {
 
     delete: protectedProcedure
       .input(courseIdInputSchema)
-      .mutation(({ ctx, input }) =>
-        runtime.runPromise(
+      .mutation(({ ctx, input }) => {
+        enforceRateLimit(courseMutationLimiter(ctx.session.user.id));
+        return runtime.runPromise(
           Effect.gen(function* deleteCourse() {
             const courseStore = yield* CourseStore;
             yield* courseStore.deleteCourse({
@@ -93,8 +83,8 @@ export function createCoursesRouter(runtime: CurioRuntime) {
             });
             return { deleted: true };
           }).pipe(coursesErrorMapping)
-        )
-      ),
+        );
+      }),
 
     get: protectedProcedure.input(courseIdInputSchema).query(({ ctx, input }) =>
       runtime.runPromise(
@@ -128,8 +118,9 @@ export function createCoursesRouter(runtime: CurioRuntime) {
      * fiber. The frontend polls the course structure for the filled content. */
     scheduleNextLessonModule: protectedProcedure
       .input(courseLessonLookupSchema)
-      .mutation(({ ctx, input }) =>
-        runtime.runPromise(
+      .mutation(({ ctx, input }) => {
+        enforceRateLimit(lessonScheduleLimiter(ctx.session.user.id));
+        return runtime.runPromise(
           Effect.gen(function* scheduleNextLessonModule() {
             const lessonGenerator = yield* LessonGenerator;
             return yield* lessonGenerator.scheduleNextLessonModule({
@@ -138,28 +129,14 @@ export function createCoursesRouter(runtime: CurioRuntime) {
               userId: ctx.session.user.id,
             });
           }).pipe(coursesErrorMapping)
-        )
-      ),
-
-    generateNextLessonModule: protectedProcedure
-      .input(courseLessonLookupSchema)
-      .mutation(({ ctx, input }) =>
-        runtime.runPromise(
-          Effect.gen(function* generateNextLessonModule() {
-            const lessonGenerator = yield* LessonGenerator;
-            return yield* lessonGenerator.generateNextLessonModule({
-              courseId: input.courseId,
-              currentLessonId: input.lessonId,
-              userId: ctx.session.user.id,
-            });
-          }).pipe(coursesErrorMapping)
-        )
-      ),
+        );
+      }),
 
     completeLesson: protectedProcedure
       .input(courseLessonLookupSchema)
-      .mutation(({ ctx, input }) =>
-        runtime.runPromise(
+      .mutation(({ ctx, input }) => {
+        enforceRateLimit(courseMutationLimiter(ctx.session.user.id));
+        return runtime.runPromise(
           Effect.gen(function* completeLesson() {
             const lessonCompletion = yield* LessonCompletion;
             const { awardedBadge, completion } =
@@ -174,39 +151,14 @@ export function createCoursesRouter(runtime: CurioRuntime) {
               badge: Option.getOrNull(awardedBadge),
             };
           }).pipe(coursesErrorMapping)
-        )
-      ),
-
-    create: protectedProcedure
-      .input(createCourseInputSchema)
-      .mutation(({ ctx, input }) =>
-        runtime.runPromise(
-          Effect.gen(function* createCourse() {
-            const courseStore = yield* CourseStore;
-            return yield* courseStore.createCourse({
-              description: input.description ?? "",
-              sections: input.sections.map((section) => ({
-                lessons: section.lessons.map((lesson) => ({
-                  content:
-                    lesson.content === undefined
-                      ? undefined
-                      : toStoredLessonContent(lesson.content),
-                  kind: lesson.kind,
-                  title: lesson.title,
-                })),
-                title: section.title,
-              })),
-              title: input.title ?? "Untitled course",
-              userId: ctx.session.user.id,
-            });
-          }).pipe(coursesErrorMapping)
-        )
-      ),
+        );
+      }),
 
     deleteBadge: protectedProcedure
       .input(badgeIdInputSchema)
-      .mutation(({ ctx, input }) =>
-        runtime.runPromise(
+      .mutation(({ ctx, input }) => {
+        enforceRateLimit(courseMutationLimiter(ctx.session.user.id));
+        return runtime.runPromise(
           Effect.gen(function* deleteBadge() {
             const courseStore = yield* CourseStore;
             yield* courseStore.deleteBadge({
@@ -215,7 +167,7 @@ export function createCoursesRouter(runtime: CurioRuntime) {
             });
             return { deleted: true };
           }).pipe(coursesErrorMapping)
-        )
-      ),
+        );
+      }),
   });
 }

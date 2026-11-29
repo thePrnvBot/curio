@@ -2,10 +2,12 @@ import { Output, generateText } from "ai";
 import type { LanguageModel } from "ai";
 import { Effect } from "effect";
 
+import type { CourseLessonKind } from "../domain/course";
 import { lessonContentSchema } from "../domain/lesson-content";
 import type { LessonContentToolPayload } from "../domain/lesson-content";
 import { LessonGenerationFailed } from "../domain/lesson-generation";
 import type { LessonGenerationBrief } from "../domain/lesson-generation";
+import type { ModelCredentialRequired } from "../domain/model-settings";
 import { CURIO_BASELINE_STYLE } from "./curio-baseline-style";
 import { lessonVideoQuery } from "./lesson-video-search";
 import type { LessonVideo } from "./lesson-video-search";
@@ -14,10 +16,13 @@ export interface GenerateTextLessonContentConfig {
   readonly findVerifiedVideo: (
     query: string
   ) => Effect.Effect<LessonVideo | null>;
-  readonly resolveChatModel: Effect.Effect<LanguageModel>;
+  readonly resolveChatModel: Effect.Effect<
+    LanguageModel,
+    ModelCredentialRequired
+  >;
 }
 
-const LESSON_GENERATOR_INSTRUCTIONS =
+const LESSON_GENERATOR_INSTRUCTIONS_HEAD =
   "You write the finished content of ONE lesson for Curio, an AI learning app. " +
   "The lesson kind and the course outline are given; produce complete, polished " +
   "teaching content that matches the kind exactly, following the field " +
@@ -50,17 +55,28 @@ const LESSON_GENERATOR_INSTRUCTIONS =
   "cursor travel across the panel instead of the panel remounting. When every step " +
   "reuses one excerpt, set code { language, source } ONCE at the lesson level and " +
   "omit visual.source from the steps; each step then only carries narration and " +
-  "focus. That keeps the payload small without changing what is rendered.\n\n" +
-  "For animation HTML, embed this exact baseline stylesheet inside <head> and " +
-  `build only on its variables:
-  
-${CURIO_BASELINE_STYLE}
-` +
-  "The content must read as finished teaching material — never placeholders, " +
-  "never meta commentary about writing the lesson, no markdown fences around " +
-  "code fields.";
+  "focus. That keeps the payload small without changing what is rendered.";
 
-function renderPrompt(
+/**
+ * Instructions for one lesson build. The full baseline stylesheet ships only
+ * with the animation kind — the one kind whose output is an HTML document —
+ * so the other four kinds no longer carry ~11KB of CSS they can never use.
+ * Exported so the prompt contract is unit-testable.
+ */
+export function lessonGeneratorInstructions(
+  targetKind: CourseLessonKind
+): string {
+  const baselineBlock =
+    targetKind === "animation"
+      ? `\n\nFor animation HTML, embed this exact baseline stylesheet inside <head> and build only on its variables:\n\n${CURIO_BASELINE_STYLE}`
+      : "";
+  return `${LESSON_GENERATOR_INSTRUCTIONS_HEAD}${baselineBlock}
+The content must read as finished teaching material — never placeholders, never meta commentary about writing the lesson, no markdown fences around code fields.`;
+}
+
+/** The lesson prompt: course frame, outline, target lesson, verified video.
+ * Exported so the prompt contract is unit-testable. */
+export function renderPrompt(
   brief: LessonGenerationBrief,
   verifiedVideo: LessonVideo | null
 ): string {
@@ -110,7 +126,16 @@ export function createGenerateTextLessonContent(
 ) => Effect.Effect<LessonContentToolPayload, LessonGenerationFailed> {
   return (brief) =>
     Effect.gen(function* generateLessonContent() {
-      const model = yield* config.resolveChatModel;
+      const model = yield* config.resolveChatModel.pipe(
+        Effect.catchTag("ModelCredentialRequired", (credentialFailure) =>
+          Effect.fail(
+            new LessonGenerationFailed({
+              cause: credentialFailure,
+              lessonTitle: brief.targetTitle,
+            })
+          )
+        )
+      );
       const verifiedVideo =
         brief.targetKind === "video"
           ? yield* config
@@ -125,7 +150,7 @@ export function createGenerateTextLessonContent(
           }),
         try: async () => {
           const generationResult = await generateText({
-            instructions: LESSON_GENERATOR_INSTRUCTIONS,
+            instructions: lessonGeneratorInstructions(brief.targetKind),
             model,
             output: Output.object({
               description: `Finished content for the ${brief.targetKind} lesson "${brief.targetTitle}".`,

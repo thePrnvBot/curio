@@ -5,7 +5,6 @@ import { toStoredLessonContent } from "../domain/lesson-content";
 import type { LessonContentToolPayload } from "../domain/lesson-content";
 import type {
   LessonGenerationBrief,
-  LessonGenerationOutcome,
   LessonGenerationSchedule,
   LessonGenerationTarget,
 } from "../domain/lesson-generation";
@@ -116,55 +115,22 @@ export function createCourseStoreLessonGenerator(
   const generateTarget = Effect.fnUntraced(function* generateLesson(
     target: LessonGenerationTarget,
     scope: { readonly courseId: string; readonly userId: string }
-  ): Effect.fn.Return<
-    LessonGenerationOutcome,
-    LessonGenerationFailed | CourseNotFound
-  > {
+  ): Effect.fn.Return<void, LessonGenerationFailed | CourseNotFound> {
     // The write is conditional: if the Director filled the lesson while the
     // model was writing, that newer content wins.
-    return yield* Effect.gen(function* generateAndWrite() {
-      const payload = yield* config.generateLessonContent(target.brief);
-      const written = yield* config.courseStore
-        .writeCourseLessonContent({
-          content: toStoredLessonContent(payload),
-          courseId: scope.courseId,
-          lessonId: target.lessonId,
-          onlyIfEmpty: true,
-          userId: scope.userId,
-        })
-        .pipe(Effect.mapError(mapStoreError(target.title)));
-      if (!written.written) {
-        return {
-          kind: "already-filled",
-          lessonId: written.lessonId,
-          title: written.title,
-        } as const;
-      }
-      return {
-        kind: "generated",
-        lessonId: written.lessonId,
-        title: written.title,
-      } as const;
-    });
+    const payload = yield* config.generateLessonContent(target.brief);
+    yield* config.courseStore
+      .writeCourseLessonContent({
+        content: toStoredLessonContent(payload),
+        courseId: scope.courseId,
+        lessonId: target.lessonId,
+        onlyIfEmpty: true,
+        userId: scope.userId,
+      })
+      .pipe(Effect.mapError(mapStoreError(target.title)));
   });
 
   return {
-    generateNextLessonModule: ({ courseId, currentLessonId, userId }) =>
-      Effect.gen(function* generateNextLessonModule() {
-        const resolution = yield* resolveTarget({
-          courseId,
-          currentLessonId,
-          userId,
-        });
-        if (resolution.kind !== "target") {
-          return resolution;
-        }
-        return yield* generateTarget(resolution.target, {
-          courseId,
-          userId,
-        });
-      }),
-
     scheduleNextLessonModule: ({ courseId, currentLessonId, userId }) =>
       Effect.gen(function* scheduleNextLessonModule() {
         const resolution = yield* resolveTarget({

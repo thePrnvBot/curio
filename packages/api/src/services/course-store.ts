@@ -15,7 +15,6 @@ import type {
   CourseScaffoldResult,
   CourseStoreFailure,
   CourseSummary,
-  CourseCreationInput,
   CourseDetail,
   LessonCompletionInput,
   LessonCompletionResult,
@@ -32,9 +31,6 @@ export interface CourseStoreContract {
   readonly deleteCourse: (
     deletion: CourseDeletionInput
   ) => Effect.Effect<void, CourseStoreFailure>;
-  readonly createCourse: (
-    creationInput: CourseCreationInput
-  ) => Effect.Effect<CourseSummary, CourseStoreFailure>;
   /** Streamed creation, step 1: persist the outline (title + section +
    * lesson shells without content) and hand back the lesson identifiers the
    * model fills one `create_lesson` call at a time. */

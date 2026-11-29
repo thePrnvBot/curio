@@ -109,13 +109,6 @@ export interface CourseBadgeRecord {
   readonly earnedAt: string;
 }
 
-export interface CourseCreationInput {
-  readonly userId: string;
-  readonly title: string;
-  readonly description: string;
-  readonly sections: readonly CourseSectionInput[];
-}
-
 /* ------------------------- chunked course streaming ------------------------- */
 
 /** Outline-level plan (no lesson content) that opens the streamed flow. */
@@ -171,17 +164,6 @@ export interface CourseLessonWrittenResult {
   readonly title: string;
   /** False when `onlyIfEmpty` found content already present. */
   readonly written: boolean;
-}
-
-export interface CourseSectionInput {
-  readonly title: string;
-  readonly lessons: readonly CourseLessonInput[];
-}
-
-export interface CourseLessonInput {
-  readonly kind: CourseLessonKind;
-  readonly title: string;
-  readonly content?: LessonContent;
 }
 
 /** Course page shell for the LMS view: sidebar structure plus flags the
@@ -252,8 +234,12 @@ export interface BadgeDeletionInput {
   readonly userId: string;
 }
 
+/**
+ * Awards always belong to a course: the only caller completes the final
+ * lesson and hands over the course it completed.
+ */
 export interface BadgeAwardInput {
-  readonly courseId: string | null;
+  readonly courseId: string;
   readonly label: string;
   readonly userId: string;
 }
