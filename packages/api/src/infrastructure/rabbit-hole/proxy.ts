@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { parse, serialize } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
 
+import { assertPublicHostname, isPublicHttpUrl } from "../web-reader";
 import {
   buildProxyUrl,
   decodeProxyTarget,
@@ -583,6 +584,7 @@ function safeResponseHeaders(
   options: {
     readonly basePath: string;
     readonly origin: string;
+    readonly parentOrigin: string;
     readonly request: Request;
     readonly secure: boolean;
     readonly targetUrl: string;
@@ -635,9 +637,14 @@ function safeResponseHeaders(
     );
   }
 
-  const requestOrigin = options.request.headers.get("origin");
-  headers.set("access-control-allow-origin", requestOrigin ?? "*");
-  headers.set("access-control-allow-credentials", "true");
+  // CORS is pinned to the configured parent origin. Reflecting a foreign
+  // origin together with credentials is spec-invalid ("*" never pairs with
+  // them), and a reflected foreign origin would let any site read the
+  // learner's credentialed proxy responses.
+  if (options.request.headers.get("origin") === options.parentOrigin) {
+    headers.set("access-control-allow-origin", options.parentOrigin);
+    headers.set("access-control-allow-credentials", "true");
+  }
   headers.set("access-control-expose-headers", "*");
   // Keep the browser's Referer inside the proxy origin so the route can
   // recover the real page for the upstream request. The token never reaches
@@ -647,24 +654,51 @@ function safeResponseHeaders(
   return headers;
 }
 
-function corsPreflight(request: Request): Response {
+function corsPreflight(request: Request, parentOrigin: string): Response {
   const headers = new Headers();
-  headers.set(
-    "access-control-allow-origin",
-    request.headers.get("origin") ?? "*"
-  );
-  headers.set("access-control-allow-credentials", "true");
-  headers.set(
-    "access-control-allow-headers",
-    request.headers.get("access-control-request-headers") ?? "*"
-  );
-  headers.set(
-    "access-control-allow-methods",
-    "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"
-  );
-  headers.set("access-control-max-age", "600");
+  if (request.headers.get("origin") === parentOrigin) {
+    headers.set("access-control-allow-origin", parentOrigin);
+    headers.set("access-control-allow-credentials", "true");
+    headers.set(
+      "access-control-allow-headers",
+      request.headers.get("access-control-request-headers") ?? "*"
+    );
+    headers.set(
+      "access-control-allow-methods",
+      "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"
+    );
+    headers.set("access-control-max-age", "600");
+  }
+  // A preflight from any other origin stays unanswered, so the browser
+  // blocks the actual request instead of learning what this route allows.
   headers.set("vary", "Origin");
   return new Response(null, { headers, status: 204 });
+}
+
+/**
+ * Egress rule shared with web_read: Rabbit Hole must never become a relay
+ * into private networks, so the initial target AND every redirect hop are
+ * validated before any upstream fetch. `isPublicHttpUrl` refuses IP
+ * literals in private ranges and resolver-trick spellings; the hostname
+ * check refuses names that only resolve to private addresses. This cannot
+ * see a rebinding DNS answer between check and fetch — egress filtering
+ * remains the deployment-level control.
+ *
+ * Returns `null` when the target may be fetched, or the user-facing reason
+ * it was refused.
+ */
+async function ensurePublicProxyTarget(target: URL): Promise<string | null> {
+  if (!isPublicHttpUrl(target.href)) {
+    return "That address is not a public web page, so Rabbit Hole cannot open it.";
+  }
+  try {
+    await assertPublicHostname(target.hostname);
+  } catch (error: unknown) {
+    return error instanceof Error
+      ? error.message
+      : "That address could not be verified as a public web page.";
+  }
+  return null;
 }
 
 function errorPage(message: string, status: number): Response {
@@ -737,7 +771,7 @@ export async function proxyRabbitHoleRequest({
   readonly splat: string;
 }): Promise<Response> {
   if (request.method === "OPTIONS") {
-    return corsPreflight(request);
+    return corsPreflight(request, parentOrigin);
   }
 
   const requestUrl = new URL(request.url);
@@ -747,6 +781,10 @@ export async function proxyRabbitHoleRequest({
   }
   if (target.origin === parentOrigin) {
     return errorPage("Rabbit Hole cannot proxy its own app origin.", 400);
+  }
+  const targetRefusal = await ensurePublicProxyTarget(target);
+  if (targetRefusal !== null) {
+    return errorPage(targetRefusal, 400);
   }
 
   const secure = requestUrl.protocol === "https:";
@@ -773,7 +811,7 @@ export async function proxyRabbitHoleRequest({
   let upstream: Response;
   try {
     upstream = await fetch(target.href, {
-      body,
+      ...(body === undefined ? {} : { body }),
       headers,
       method: request.method,
       redirect: "manual",
@@ -797,9 +835,20 @@ export async function proxyRabbitHoleRequest({
       if (next.protocol !== "http:" && next.protocol !== "https:") {
         return errorPage("The site redirected to an unsupported address.", 502);
       }
+      // The redirect is answered with a proxy link, which the browser will
+      // re-request through this route — but never advertise a link the route
+      // itself would refuse.
+      const hopRefusal = await ensurePublicProxyTarget(next);
+      if (hopRefusal !== null) {
+        return errorPage(
+          `The site redirected to an address Rabbit Hole cannot open: ${hopRefusal}`,
+          502
+        );
+      }
       const responseHeaders = safeResponseHeaders(upstream, {
         basePath,
         origin: target.origin,
+        parentOrigin,
         request,
         secure,
         targetUrl: target.href,
@@ -816,6 +865,7 @@ export async function proxyRabbitHoleRequest({
   const responseHeaders = safeResponseHeaders(upstream, {
     basePath,
     origin: target.origin,
+    parentOrigin,
     request,
     secure,
     targetUrl: target.href,

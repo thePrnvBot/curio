@@ -8,6 +8,19 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { proxyRabbitHoleRequest } from "./proxy";
 import type { StoredRabbitHoleSession } from "./sessions";
 
+// The live upstream below is a loopback server; the production egress guard
+// refuses private addresses by design, so only the guard functions are
+// neutralized here. proxy-request.test.ts covers the guard itself.
+// (Vitest hoists this call above the imports regardless of source order.)
+vi.mock("../web-reader", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    assertPublicHostname: () => Promise.resolve(),
+    isPublicHttpUrl: () => true,
+  };
+});
+
 let server: Server;
 let origin = "";
 const seen: { cookie?: string; referer?: string; url?: string }[] = [];
@@ -27,9 +40,13 @@ function fakeSession(
 beforeAll(async () => {
   server = createServer((request, response) => {
     seen.push({
-      cookie: request.headers.cookie,
-      referer: request.headers.referer,
-      url: request.url,
+      ...(request.headers.cookie === undefined
+        ? {}
+        : { cookie: request.headers.cookie }),
+      ...(request.headers.referer === undefined
+        ? {}
+        : { referer: request.headers.referer }),
+      ...(request.url === undefined ? {} : { url: request.url }),
     });
     if (request.url === "/docs") {
       response.writeHead(200, {

@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 export interface RabbitHoleMedia {
   readonly url: string;
   readonly kind: "video" | "audio" | "embed";
-  readonly title?: string;
+  readonly title?: string | undefined;
 }
 
 export interface RabbitHoleVisit {

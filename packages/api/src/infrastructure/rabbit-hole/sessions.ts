@@ -16,6 +16,14 @@ import { createRabbitHoleId } from "./types";
 const MAX_SESSION_MS = 45 * 60_000;
 const PURGE_AFTER_END_MS = 30 * 60_000;
 
+/**
+ * Two live Rabbit Holes per learner are plenty: each holds an iframe, a
+ * proxy trail and a watchdog, and a third would only blur the recap.
+ * Re-opening in the same chat replaces that chat's session, so only
+ * sessions in OTHER chats count against the cap.
+ */
+const MAX_ACTIVE_SESSIONS_PER_USER = 2;
+
 export interface StoredRabbitHoleSession {
   readonly browser: RabbitHoleProxySession;
   readonly chatId: string;
@@ -155,6 +163,22 @@ export function endRabbitHoleSession(
 export function openRabbitHoleSession(
   options: OpenRabbitHoleOptions
 ): StoredRabbitHoleSession {
+  let activeElsewhere = 0;
+  for (const session of registry.sessions.values()) {
+    if (
+      session.userId === options.userId &&
+      session.endedAt === null &&
+      session.chatId !== options.chatId
+    ) {
+      activeElsewhere += 1;
+    }
+  }
+  if (activeElsewhere >= MAX_ACTIVE_SESSIONS_PER_USER) {
+    throw new Error(
+      "You already have two Rabbit Holes open in other chats — close one before starting another"
+    );
+  }
+
   const existing = findActiveRabbitHoleForChat(options.chatId, options.userId);
   if (existing !== null) {
     purgeRabbitHoleSession(existing.browser.id);
@@ -199,8 +223,4 @@ export function subscribeToRabbitHoleSession(
     return null;
   }
   return session.browser.subscribe(listener);
-}
-
-export function rabbitHoleSessionCount(): number {
-  return registry.sessions.size;
 }
