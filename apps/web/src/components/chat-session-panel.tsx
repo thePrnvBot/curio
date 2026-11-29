@@ -270,6 +270,78 @@ function pushFilePartEntry(
   });
 }
 
+/**
+ * Extracts one message's session entries. Pure: no cross-message dedupe, so
+ * the result depends only on the message and can be cached by identity.
+ */
+export function extractMessageSessionEntries(
+  message: UIMessage
+): readonly ChatSessionEntry[] {
+  const entries: ChatSessionEntry[] = [];
+  // Links dedupe within the message so the cached entry list is canonical;
+  // cross-message dedupe happens once more in the merge below.
+  const seenUrls = new Set<string>();
+
+  for (const [partIndex, part] of message.parts.entries()) {
+    if (isToolUIPart(part)) {
+      if (
+        part.type === "tool-create_artifact" &&
+        part.state === "output-available"
+      ) {
+        pushCreateArtifactEntry(
+          entries,
+          part.input,
+          message.id,
+          part.toolCallId
+        );
+      }
+      pushWebToolLinks(entries, seenUrls, part, message.id);
+      continue;
+    }
+
+    if (part.type === "data-artifact") {
+      pushInlineDataArtifactEntry(entries, part.data, message.id, partIndex);
+      continue;
+    }
+
+    if (part.type === "source-url") {
+      pushSourceUrlEntry(entries, seenUrls, part, message.id, partIndex);
+      continue;
+    }
+
+    if (part.type === "file") {
+      pushFilePartEntry(entries, part, message.id, partIndex);
+      continue;
+    }
+
+    if (part.type === "text") {
+      pushTextLinks(entries, seenUrls, part.text, message.id, partIndex);
+    }
+  }
+
+  return entries;
+}
+
+/**
+ * Per-message extraction cache keyed by message identity. While a response
+ * streams, only the trailing message object is replaced per chunk, so every
+ * earlier message hits this cache and its regex scans never re-run — the
+ * merge in `collectSessionEntries` is then the only per-chunk cost, and it
+ * does no regex work at all.
+ */
+const messageEntryCache = new WeakMap<UIMessage, readonly ChatSessionEntry[]>();
+
+export function getMessageSessionEntries(
+  message: UIMessage
+): readonly ChatSessionEntry[] {
+  let cached = messageEntryCache.get(message);
+  if (cached === undefined) {
+    cached = extractMessageSessionEntries(message);
+    messageEntryCache.set(message, cached);
+  }
+  return cached;
+}
+
 export function collectSessionEntries(
   messages: readonly UIMessage[]
 ): readonly ChatSessionEntry[] {
@@ -277,41 +349,14 @@ export function collectSessionEntries(
   const seenUrls = new Set<string>();
 
   for (const message of messages) {
-    for (const [partIndex, part] of message.parts.entries()) {
-      if (isToolUIPart(part)) {
-        if (
-          part.type === "tool-create_artifact" &&
-          part.state === "output-available"
-        ) {
-          pushCreateArtifactEntry(
-            entries,
-            part.input,
-            message.id,
-            part.toolCallId
-          );
+    for (const entry of getMessageSessionEntries(message)) {
+      if (entry.url !== undefined) {
+        if (seenUrls.has(entry.url)) {
+          continue;
         }
-        pushWebToolLinks(entries, seenUrls, part, message.id);
-        continue;
+        seenUrls.add(entry.url);
       }
-
-      if (part.type === "data-artifact") {
-        pushInlineDataArtifactEntry(entries, part.data, message.id, partIndex);
-        continue;
-      }
-
-      if (part.type === "source-url") {
-        pushSourceUrlEntry(entries, seenUrls, part, message.id, partIndex);
-        continue;
-      }
-
-      if (part.type === "file") {
-        pushFilePartEntry(entries, part, message.id, partIndex);
-        continue;
-      }
-
-      if (part.type === "text") {
-        pushTextLinks(entries, seenUrls, part.text, message.id, partIndex);
-      }
+      entries.push(entry);
     }
   }
 
@@ -345,7 +390,9 @@ const MESSAGE_SCROLL_EDGE_PADDING_PX = 16;
  * transcript lives inside `StickToBottom.Content` (overflow: auto); walking
  * the ancestors keeps this independent of the panel's DOM relationship.
  */
-function findScrollableAncestor(element: HTMLElement): HTMLElement | null {
+export function findScrollableAncestor(
+  element: HTMLElement
+): HTMLElement | null {
   let ancestor = element.parentElement;
   while (ancestor !== null) {
     const { overflowY } = getComputedStyle(ancestor);
@@ -370,7 +417,7 @@ function findScrollableAncestor(element: HTMLElement): HTMLElement | null {
  * entire chat offset upwards with no scrollbar to move it back. Moving only
  * the real transcript scroller keeps the layout fixed.
  */
-function scrollToSessionMessage(messageId: string): void {
+export function scrollToSessionMessage(messageId: string): void {
   const target = document.querySelector<HTMLElement>(
     `[data-message-id="${CSS.escape(messageId)}"]`
   );
@@ -393,7 +440,13 @@ function scrollToSessionMessage(messageId: string): void {
   });
 }
 
-function SessionEntryRow({ entry }: { entry: ChatSessionEntry }) {
+function SessionEntryRow({
+  entry,
+  onJumpToMessage,
+}: {
+  entry: ChatSessionEntry;
+  onJumpToMessage?: ((messageId: string) => void) | undefined;
+}) {
   const rowContent = (
     <>
       <span className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-md">
@@ -429,6 +482,10 @@ function SessionEntryRow({ entry }: { entry: ChatSessionEntry }) {
     <button
       className={rowClassName}
       onClick={() => {
+        if (onJumpToMessage !== undefined) {
+          onJumpToMessage(entry.messageId);
+          return;
+        }
         scrollToSessionMessage(entry.messageId);
       }}
       title={entry.title}
@@ -449,7 +506,7 @@ function SessionKindFilterBar({
   onSelectKind: (kind: SessionEntryKind | null) => void;
 }) {
   return (
-    <div className="border-border bg-background mx-2 mb-2 flex items-stretch divide-x divide-border overflow-hidden rounded-lg border">
+    <div className="border-border bg-background divide-border mx-2 mb-2 flex items-stretch divide-x overflow-hidden rounded-lg border">
       {ENTRY_KIND_ORDER.map((entryKind) => {
         const kindCount = entries.filter(
           (entry) => entry.kind === entryKind
@@ -466,7 +523,8 @@ function SessionKindFilterBar({
             title: "",
           } satisfies ChatSessionEntry);
 
-        let stateClass = "text-muted-foreground hover:bg-muted/50 hover:text-foreground";
+        let stateClass =
+          "text-muted-foreground hover:bg-muted/50 hover:text-foreground";
         if (isDisabled) {
           stateClass = "cursor-not-allowed opacity-40";
         } else if (isActive) {
@@ -476,7 +534,7 @@ function SessionKindFilterBar({
           <button
             aria-label={`${ENTRY_KIND_LABELS[entryKind]} (${kindCount})`}
             aria-pressed={isActive}
-            className={`focus-visible:ring-ring flex h-7 flex-1 items-center justify-center transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none ${stateClass}`}
+            className={`focus-visible:ring-ring flex h-7 flex-1 items-center justify-center transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset ${stateClass}`}
             disabled={isDisabled}
             key={entryKind}
             onClick={() => {
@@ -497,10 +555,14 @@ export default function ChatSessionPanel({
   messages,
   mobileOpen = false,
   onCloseMobile,
+  onJumpToMessage,
 }: {
   messages: readonly UIMessage[];
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
+  /** Lets the transcript expand its message window before jumping to a
+   * message that may be sliced out of the rendered window. */
+  onJumpToMessage?: ((messageId: string) => void) | undefined;
 }) {
   const [selectedKind, setSelectedKind] = useState<SessionEntryKind | null>(
     null
@@ -586,7 +648,7 @@ export default function ChatSessionPanel({
           onSelectKind={setSelectedKind}
           selectedKind={selectedKind}
         />
-        <div className="flex-1 space-y-4 overflow-y-auto overscroll-none px-2 pb-2 scroll-smooth">
+        <div className="flex-1 space-y-4 overflow-y-auto overscroll-none scroll-smooth px-2 pb-2">
           {visibleKindOrder.map((entryKind) => {
             const kindEntries = visibleEntries.filter(
               (entry) => entry.kind === entryKind
@@ -606,7 +668,11 @@ export default function ChatSessionPanel({
                 </div>
                 <div className="space-y-0.5">
                   {kindEntries.map((entry) => (
-                    <SessionEntryRow entry={entry} key={entry.key} />
+                    <SessionEntryRow
+                      entry={entry}
+                      key={entry.key}
+                      onJumpToMessage={onJumpToMessage}
+                    />
                   ))}
                 </div>
               </section>

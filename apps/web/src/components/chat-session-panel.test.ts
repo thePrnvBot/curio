@@ -1,7 +1,11 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
 
-import { collectSessionEntries } from "./chat-session-panel";
+import {
+  collectSessionEntries,
+  extractMessageSessionEntries,
+  getMessageSessionEntries,
+} from "./chat-session-panel";
 
 function linkEntries(messages: readonly UIMessage[]) {
   return collectSessionEntries(messages).filter(
@@ -106,5 +110,84 @@ describe("collectSessionEntries link index", () => {
       },
     ];
     expect(linkEntries(messages)).toHaveLength(0);
+  });
+});
+
+describe("incremental session entries", () => {
+  const baseMessage: UIMessage = {
+    id: "user-1",
+    parts: [{ text: "See https://example.com/a", type: "text" }],
+    role: "user",
+  };
+  const streamingMessage: UIMessage = {
+    id: "assistant-1",
+    parts: [{ text: "Working… https://example.com/b", type: "text" }],
+    role: "assistant",
+  };
+
+  it("extracts entries for a single message without cross-message dedupe", () => {
+    const message: UIMessage = {
+      id: "assistant-2",
+      parts: [
+        {
+          text: "Twice https://example.com/dup and https://example.com/dup.",
+          type: "text",
+        },
+        { text: "Once https://example.com/other", type: "text" },
+      ],
+      role: "assistant",
+    };
+    const entries = extractMessageSessionEntries(message);
+
+    // The same URL twice in one message dedupes within the message.
+    expect(
+      entries.filter((entry) => entry.url === "https://example.com/dup")
+    ).toHaveLength(1);
+    expect(entries.map((entry) => entry.url)).toEqual([
+      "https://example.com/dup",
+      "https://example.com/other",
+    ]);
+  });
+
+  it("caches extraction by message identity", () => {
+    const first = getMessageSessionEntries(baseMessage);
+    const second = getMessageSessionEntries(baseMessage);
+
+    expect(second).toBe(first);
+  });
+
+  it("re-extracts only when the message object is new, as per stream chunk", () => {
+    const first = getMessageSessionEntries(baseMessage);
+    // A streamed chunk replaces the trailing message object wholesale; the
+    // earlier message keeps its identity and its cached entries.
+    const firstAgain = getMessageSessionEntries(baseMessage);
+    const streamed = getMessageSessionEntries(streamingMessage);
+    const streamedClone = getMessageSessionEntries({ ...streamingMessage });
+
+    expect(firstAgain).toBe(first);
+    expect(streamed).not.toBe(first);
+    expect(streamedClone).not.toBe(streamed);
+  });
+
+  it("merges per-message entries with cross-message dedupe", () => {
+    const messages: UIMessage[] = [
+      baseMessage,
+      {
+        id: "assistant-3",
+        parts: [
+          {
+            text: "Again https://example.com/a plus https://example.com/c",
+            type: "text",
+          },
+        ],
+        role: "assistant",
+      },
+    ];
+
+    const urls = collectSessionEntries(messages)
+      .filter((entry) => entry.kind === "link")
+      .map((entry) => entry.url);
+
+    expect(urls).toEqual(["https://example.com/a", "https://example.com/c"]);
   });
 });

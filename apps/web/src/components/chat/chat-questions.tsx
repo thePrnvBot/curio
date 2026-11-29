@@ -2,12 +2,16 @@ import { ASK_USER_TOOL_NAME } from "@curio/api/infrastructure/ask-user-tool";
 import { isToolUIPart } from "ai";
 import type { UIMessage } from "ai";
 import { Option } from "effect";
-import { useEffect, useReducer, useRef } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 
 import { toPendingQuestions } from "@/utils/chat-schemas";
 import type { PendingQuestions } from "@/utils/chat-schemas";
 
-import { formatWizardAnswers, wizardReducer } from "./chat-questions-state";
+import {
+  emptyWizardAnswers,
+  formatWizardAnswers,
+  wizardReducer,
+} from "./chat-questions-state";
 
 export function extractPendingQuestions(
   messages: readonly UIMessage[]
@@ -42,6 +46,56 @@ function progressDotClass(isAnswered: boolean, isCurrent: boolean): string {
   return "bg-muted-foreground/40 size-2 rounded-full";
 }
 
+/**
+ * The free-text escape hatch under the option list. Remounts per step
+ * (`key`), seeding from any free answer already recorded for that step so
+ * going back restores what the learner typed.
+ */
+function FreeTextAnswer({
+  busy,
+  initial,
+  onAnswer,
+}: {
+  busy: boolean;
+  initial: string;
+  onAnswer: (text: string) => void;
+}) {
+  const [text, setText] = useState(initial);
+  const trimmed = text.trim();
+  const canSubmit = trimmed !== "" && !busy;
+
+  return (
+    <div className="mt-3 flex w-full items-center gap-2">
+      <input
+        aria-label="Write your own answer"
+        className="border-border bg-background text-foreground focus-visible:ring-ring w-full min-w-0 flex-1 rounded-lg border px-3 py-2 text-[13px] leading-5 focus-visible:ring-2 focus-visible:outline-none"
+        onChange={(event) => {
+          setText(event.currentTarget.value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && canSubmit) {
+            event.preventDefault();
+            onAnswer(text);
+          }
+        }}
+        placeholder="Or write your own answer"
+        type="text"
+        value={text}
+      />
+      <button
+        className="border-border text-muted-foreground hover:text-foreground hover:border-foreground/20 focus-visible:ring-ring shrink-0 rounded-lg border px-3 py-2 text-[13px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+        disabled={!canSubmit}
+        onClick={() => {
+          onAnswer(text);
+        }}
+        type="button"
+      >
+        Send answer
+      </button>
+    </div>
+  );
+}
+
 export function PendingQuestionsPanel({
   busy,
   onAnswered,
@@ -57,7 +111,7 @@ export function PendingQuestionsPanel({
       wizardState: ReturnType<typeof wizardReducer>,
       action: Parameters<typeof wizardReducer>[1]
     ) => wizardReducer(wizardState, action, questions.length),
-    { kind: "answering", currentStep: 0, picks: new Map() }
+    { kind: "answering", currentStep: 0, ...emptyWizardAnswers() }
   );
   // Submission is sent exactly once per wizard run: onAnswered identities can
   // change every render upstream, so the sent-flag (not the callback) gates it.
@@ -71,7 +125,13 @@ export function PendingQuestionsPanel({
       return;
     }
     hasSentRef.current = true;
-    onAnswered(formatWizardAnswers(pendingQuestions, state.picks));
+    onAnswered(
+      formatWizardAnswers(pendingQuestions, {
+        freeTexts: state.freeTexts,
+        picks: state.picks,
+        skipped: state.skipped,
+      })
+    );
   }, [pendingQuestions, state, onAnswered]);
 
   const currentStep =
@@ -79,6 +139,12 @@ export function PendingQuestionsPanel({
   const currentQuestion = questions[currentStep];
   const { picks } = state;
   const pickedChoiceIndex = Option.fromNullishOr(picks.get(currentStep));
+
+  if (currentQuestion === undefined) {
+    // A malformed or superseded question set collapses instead of rendering
+    // an empty stage; the transcript keeps the Director's text.
+    return null;
+  }
 
   function pickOption(optionIndex: number): void {
     dispatch({ type: "pick", optionIndex });
@@ -134,27 +200,48 @@ export function PendingQuestionsPanel({
             );
           })}
         </div>
+        <FreeTextAnswer
+          busy={busy}
+          initial={state.freeTexts.get(currentStep) ?? ""}
+          key={currentStep}
+          onAnswer={(text) => {
+            dispatch({ type: "answer-free-text", text });
+          }}
+        />
       </div>
 
       <div className="mt-4 flex items-center justify-between">
-        <button
-          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring rounded-md px-2 py-1 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={currentStep === 0 || busy}
-          onClick={() => {
-            dispatch({ type: "back" });
-          }}
-          type="button"
-        >
-          Back
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring rounded-md px-2 py-1 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={currentStep === 0 || busy}
+            onClick={() => {
+              dispatch({ type: "back" });
+            }}
+            type="button"
+          >
+            Back
+          </button>
+          <button
+            className="text-muted-foreground/80 hover:text-foreground focus-visible:ring-ring rounded-md px-2 py-1 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={busy}
+            onClick={() => {
+              dispatch({ type: "skip" });
+            }}
+            type="button"
+          >
+            Skip this question
+          </button>
+        </div>
         <div
           className="flex items-center gap-1.5"
           aria-label={`Question ${currentStep + 1} of ${questions.length}`}
         >
           {questions.map((question, questionIndex) => {
-            const isAnswered = Option.isSome(
-              Option.fromNullishOr(picks.get(questionIndex))
-            );
+            const isAnswered =
+              picks.has(questionIndex) ||
+              state.freeTexts.has(questionIndex) ||
+              state.skipped.has(questionIndex);
             const isCurrent = questionIndex === currentStep;
             return (
               <span

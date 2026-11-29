@@ -1,7 +1,12 @@
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { toArtifactData, toArtifactRenderPlan } from "./chat-schemas";
+import {
+  toArtifactData,
+  toArtifactRenderPlan,
+  toCourseCreatedData,
+  toWebSearchToolQuery,
+} from "./chat-schemas";
 
 describe("toArtifactData", () => {
   it("keeps a published artifact with an explicit media type", () => {
@@ -38,6 +43,46 @@ describe("toArtifactData", () => {
 
   it("rejects payloads without content", () => {
     expect(Option.isNone(toArtifactData({ title: "Only a title" }))).toBe(true);
+  });
+});
+
+describe("toCourseCreatedData", () => {
+  it("decodes the scaffolded course with its id", () => {
+    const decoded = toCourseCreatedData({
+      course: { id: "course-1", lessonCount: 3, title: "Waves" },
+      lessons: [],
+    });
+    expect(Option.isSome(decoded)).toBe(true);
+    if (Option.isSome(decoded)) {
+      expect(Option.getOrNull(decoded.value.courseId)).toBe("course-1");
+      expect(decoded.value.title).toBe("Waves");
+      expect(decoded.value.lessonCount).toBe(3);
+    }
+  });
+
+  it("keeps transcripts from before the course id existed readable", () => {
+    const decoded = toCourseCreatedData({
+      course: { lessonCount: 3, title: "Waves" },
+      lessons: [],
+    });
+    expect(Option.isSome(decoded)).toBe(true);
+    if (Option.isSome(decoded)) {
+      expect(Option.isNone(decoded.value.courseId)).toBe(true);
+    }
+  });
+});
+
+describe("toWebSearchToolQuery", () => {
+  it("reads the query from a web_search call input", () => {
+    expect(Option.getOrNull(toWebSearchToolQuery({ query: "curio" }))).toBe(
+      "curio"
+    );
+  });
+
+  it("rejects blank queries and malformed inputs", () => {
+    expect(Option.isNone(toWebSearchToolQuery({ query: "" }))).toBe(true);
+    expect(Option.isNone(toWebSearchToolQuery({}))).toBe(true);
+    expect(Option.isNone(toWebSearchToolQuery("curio"))).toBe(true);
   });
 });
 

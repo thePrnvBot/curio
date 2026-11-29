@@ -7,18 +7,93 @@ import {
 } from "@curio/ui/components/ai-elements/tool";
 import type { ToolUIPart } from "ai";
 import { Option } from "effect";
+import type { ReactNode } from "react";
 
 import { toArtifactData } from "@/utils/chat-schemas";
 import type { ArtifactUIData } from "@/utils/ui-messages";
 
 import { ArtifactPreviewer } from "./chat-artifact-preview";
 
+/** Compact artifact sizes; one decimal below ten, none above. */
+export function formatArtifactSize(contentLength: number): string {
+  if (contentLength < 1024) {
+    return `${contentLength} B`;
+  }
+  const kilobytes = contentLength / 1024;
+  if (kilobytes < 1024) {
+    return `${kilobytes < 10 ? Math.round(kilobytes * 10) / 10 : Math.round(kilobytes)} KB`;
+  }
+  const megabytes = kilobytes / 1024;
+  return `${megabytes < 10 ? Math.round(megabytes * 10) / 10 : Math.round(megabytes)} MB`;
+}
+
+/** The one-line header summary for the artifact tool row. */
+export function artifactToolTitle(
+  state: ToolUIPart["state"],
+  artifactTitle: Option.Option<string>
+): string {
+  const title = Option.getOrElse(artifactTitle, () => "Artifact");
+  if (state === "output-available") {
+    return `${title} ready`;
+  }
+  if (state === "output-error" || state === "output-denied") {
+    return `${title} failed`;
+  }
+  return `Building ${title.toLocaleLowerCase() === "artifact" ? "your artifact" : title}…`;
+}
+
+/** The artifact's own title, when the payload carried one. */
+function artifactHeaderTitle(
+  artifactData: Option.Option<ArtifactUIData>
+): Option.Option<string> {
+  return Option.match(artifactData, {
+    onNone: () => Option.none(),
+    onSome: (data) => data.title,
+  });
+}
+
+/** Compact description + size, or a quiet note while the artifact streams. */
+function artifactInputSummary(
+  artifactData: Option.Option<ArtifactUIData>,
+  state: ToolUIPart["state"]
+): ReactNode {
+  if (Option.isNone(artifactData)) {
+    return (
+      <p className="text-muted-foreground text-xs leading-5">
+        {state === "output-available"
+          ? "The artifact payload could not be read."
+          : "The Director is writing the artifact — its content arrives as it is built."}
+      </p>
+    );
+  }
+
+  const { content, mediaType, summary, title } = artifactData.value;
+  return (
+    <div className="space-y-1">
+      {Option.isSome(title) && (
+        <p className="text-foreground truncate text-xs font-medium">
+          {title.value}
+        </p>
+      )}
+      {Option.isSome(summary) && (
+        <p className="text-muted-foreground line-clamp-2 text-xs leading-5">
+          {summary.value}
+        </p>
+      )}
+      <p className="text-muted-foreground/70 font-mono text-[11px] tabular-nums">
+        {formatArtifactSize(content.length)} · {mediaType}
+      </p>
+    </div>
+  );
+}
+
 /**
- * Collapsible card for the Director's artifact-generation tool call. While
- * the tool runs (or errors) the card shows the call's input; once it
- * commits, `part.input` decodes into the published artifact's preview.
- * `hideArtifact` lets the transcript suppress the in-card preview when the
- * same artifact is already rendered as a separate inline card.
+ * Collapsible card for the Director's artifact-generation tool call. The
+ * collapsed row is a one-line human summary; the expanded content is a
+ * compact description plus the artifact's size — never the raw JSON, whose
+ * payload IS the whole artifact. `hideArtifact` lets the transcript suppress
+ * the in-card preview when the same artifact is already rendered as a
+ * separate inline card.
  */
 export function ArtifactToolView({
   hideArtifact,
@@ -27,20 +102,36 @@ export function ArtifactToolView({
   hideArtifact: boolean;
   part: ToolUIPart;
 }) {
-  const inlineArtifactData: Option.Option<ArtifactUIData> = hideArtifact
-    ? Option.none()
-    : toArtifactData(part.input);
+  // Only the committed input carries a decodable artifact payload; while
+  // the call streams, the header falls back to the generic "building" line.
+  const inlineArtifactData: Option.Option<ArtifactUIData> =
+    part.state === "output-available"
+      ? toArtifactData(part.input)
+      : Option.none();
 
   return (
-    <Tool defaultOpen={part.state !== "output-available"}>
-      <ToolHeader state={part.state} type={part.type} />
+    <Tool defaultOpen={false}>
+      <ToolHeader
+        state={part.state}
+        title={artifactToolTitle(
+          part.state,
+          artifactHeaderTitle(inlineArtifactData)
+        )}
+        type={part.type}
+      />
       <ToolContent>
-        {part.input !== undefined && <ToolInput input={part.input} />}
+        {part.input !== undefined && (
+          <ToolInput
+            input={part.input}
+            summary={artifactInputSummary(inlineArtifactData, part.state)}
+          />
+        )}
         {part.state === "output-error" && (
           <ToolErrorDisplay>{part.errorText}</ToolErrorDisplay>
         )}
         {part.state === "output-available" &&
-          Option.isSome(inlineArtifactData) && (
+          Option.isSome(inlineArtifactData) &&
+          !hideArtifact && (
             <ArtifactPreviewer data={inlineArtifactData.value} />
           )}
       </ToolContent>

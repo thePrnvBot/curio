@@ -2,6 +2,8 @@ import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import type { UIMessage } from "ai";
 
+import { isRunTailCapSignal } from "./chat-stream-signals";
+
 /**
  * Chat instances live OUTSIDE the React tree so streams keep running when
  * the user navigates to another conversation - remounting with the same
@@ -11,7 +13,11 @@ import type { UIMessage } from "ai";
 const instances = new Map<string, Chat<UIMessage>>();
 const stoppedChatIds = new Set<string>();
 const resumeAttempts = new Map<string, number>();
+let unsavedChatId: string | null = null;
 const RESUME_DELAYS_MS = [1500, 4000, 8000] as const;
+/** A capped replay tail reconnects quickly: nothing failed, the connection
+ * simply reached its open-request bound while the run stayed alive. */
+const TAIL_CAP_RESUME_DELAY_MS = 750;
 
 /** Marks a deliberate stop so the error path does not auto-reconnect it. */
 export function markChatStopped(chatId: string): void {
@@ -30,7 +36,7 @@ export function clearChatStopped(chatId: string): void {
  * chunks rebuild the response instead of duplicating partial text.
  */
 class ReplayDefaultChatTransport extends DefaultChatTransport<UIMessage> {
-  readonly resumeStreamIsReplay = true;
+  override readonly resumeStreamIsReplay = true;
 }
 
 function createTransport(): DefaultChatTransport<UIMessage> {
@@ -164,7 +170,26 @@ export function resetChatRuntime(): void {
   stoppedChatIds.clear();
   resumeAttempts.clear();
   activity.clear();
+  unsavedChatId = null;
   emitActivityChange();
+}
+
+/**
+ * Identity for the unsaved conversation at /chat. Stable across navigation
+ * so the composer draft (and the cached Chat instance, in-flight stream
+ * included) survive route remounts; only an explicit "New chat" rotates it.
+ */
+export function getUnsavedChatId(): string {
+  if (unsavedChatId === null) {
+    unsavedChatId = crypto.randomUUID();
+  }
+  return unsavedChatId;
+}
+
+/** Rotates the unsaved chat identity: the deliberate "start over" action. */
+export function rotateUnsavedChatId(): string {
+  unsavedChatId = crypto.randomUUID();
+  return unsavedChatId;
 }
 
 const MAX_CACHED_CHAT_INSTANCES = 20;
@@ -197,7 +222,7 @@ export function getChatInstance(
       markChatIdle(chatId);
       emitFinish(chatId);
     },
-    onError: () => {
+    onError: (error) => {
       const wasStopped = stoppedChatIds.delete(chatId);
       markChatIdle(chatId);
       emitFinish(chatId);
@@ -206,13 +231,24 @@ export function getChatInstance(
       }
       // The run is detached from the request: a dropped connection must
       // reconnect to the committed replay instead of surfacing a dead chat.
-      // Bounded so a persistent 4xx/5xx cannot loop forever.
-      const attempt = (resumeAttempts.get(chatId) ?? 0) + 1;
-      if (attempt > RESUME_DELAYS_MS.length) {
-        return;
+      // Bounded so a persistent 4xx/5xx cannot loop forever. The replay
+      // tail's cap signal is a scheduled continuation, not a failure — a
+      // live long-running stream keeps reconnecting without consuming one
+      // of the retries.
+      const isTailCap =
+        error instanceof Error && isRunTailCapSignal(error.message);
+      if (isTailCap) {
+        resumeAttempts.delete(chatId);
+      } else {
+        const attempt = (resumeAttempts.get(chatId) ?? 0) + 1;
+        if (attempt > RESUME_DELAYS_MS.length) {
+          return;
+        }
+        resumeAttempts.set(chatId, attempt);
       }
-      resumeAttempts.set(chatId, attempt);
-      const delayMs = RESUME_DELAYS_MS[attempt - 1] ?? 8000;
+      const delayMs = isTailCap
+        ? TAIL_CAP_RESUME_DELAY_MS
+        : (RESUME_DELAYS_MS[(resumeAttempts.get(chatId) ?? 1) - 1] ?? 8000);
       const instance = instances.get(chatId);
       if (instance === undefined) {
         return;
@@ -238,19 +274,3 @@ export function getChatInstance(
 }
 
 /* ---------------------------- instance event wiring --------------------------- */
-
-/** Lightweight title for the activity indicator: first user message. */
-export function titleFromMessages(messages: readonly UIMessage[]): string {
-  const firstUserMessage = messages.find((message) => message.role === "user");
-  const firstTextPart = firstUserMessage?.parts.find(
-    (part) => part.type === "text"
-  );
-  if (firstTextPart?.type !== "text") {
-    return "Untitled chat";
-  }
-  const rawTitle = firstTextPart.text.trim().replaceAll(/\s+/gu, " ");
-  if (rawTitle === "") {
-    return "Untitled chat";
-  }
-  return rawTitle.length <= 48 ? rawTitle : `${rawTitle.slice(0, 45)}...`;
-}

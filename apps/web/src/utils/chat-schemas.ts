@@ -43,6 +43,7 @@ export interface InlineArtifactView {
 }
 
 export interface CourseCreatedView {
+  readonly courseId: Option.Option<string>;
   readonly lessonCount: number;
   readonly title: string;
 }
@@ -59,6 +60,9 @@ const PendingQuestionsPayload = Schema.Struct({
 
 const CourseCreatedPayload = Schema.Struct({
   course: Schema.Struct({
+    // Older persisted tool outputs carry no course id; the note keeps its
+    // Courses-tab fallback for those transcripts.
+    id: Schema.optional(Schema.String),
     lessonCount: Schema.Number,
     title: Schema.String,
   }),
@@ -139,6 +143,7 @@ export function toCourseCreatedData(
   input: unknown
 ): Option.Option<CourseCreatedView> {
   return Option.map(decodeCourseCreatedPayload(input), (decoded) => ({
+    courseId: Option.fromNullishOr(decoded.course.id),
     lessonCount: decoded.course.lessonCount,
     title: decoded.course.title,
   }));
@@ -290,6 +295,19 @@ const decodeWebReadToolInput = toOptionalDecode(WebReadToolInputPayload);
 export function toWebReadToolUrl(input: unknown): Option.Option<string> {
   return Option.flatMap(decodeWebReadToolInput(input), (decoded) =>
     decoded.url === "" ? Option.none<string>() : Option.some(decoded.url)
+  );
+}
+
+const WebSearchToolInputPayload = Schema.Struct({
+  query: Schema.String,
+});
+
+const decodeWebSearchToolInput = toOptionalDecode(WebSearchToolInputPayload);
+
+/** The query a web_search call asked for; used by the tool card summary. */
+export function toWebSearchToolQuery(input: unknown): Option.Option<string> {
+  return Option.flatMap(decodeWebSearchToolInput(input), (decoded) =>
+    decoded.query === "" ? Option.none<string>() : Option.some(decoded.query)
   );
 }
 

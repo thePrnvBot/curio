@@ -1,4 +1,5 @@
 import { useChat } from "@ai-sdk/react";
+import { deriveFallbackChatTitle } from "@curio/api/domain/chat-title";
 import {
   CREATE_COURSE_TOOL_NAME,
   CREATE_LESSON_TOOL_NAME,
@@ -27,6 +28,7 @@ import {
   PromptInputProvider,
   PromptInputSubmit,
   PromptInputTools,
+  usePromptInputController,
 } from "@curio/ui/components/ai-elements/prompt-input";
 import type { PromptInputMessage } from "@curio/ui/components/ai-elements/prompt-input";
 import {
@@ -40,22 +42,41 @@ import type { UIMessage } from "ai";
 import { Option } from "effect";
 import {
   ArrowUpRightIcon,
+  ClockIcon,
   CopyIcon,
   PanelRightIcon,
   RefreshCwIcon,
   SparklesIcon,
+  XIcon,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type {
+  CSSProperties,
+  MouseEvent as ReactMouseEvent,
+  ReactNode,
+  RefObject,
+} from "react";
 import { toast } from "sonner";
 
-import ChatSessionPanel from "@/components/chat-session-panel";
+import ChatSessionPanel, {
+  findScrollableAncestor,
+  scrollToSessionMessage,
+} from "@/components/chat-session-panel";
 import {
   getChatSidebarGutters,
   useChatSidebarLayout,
 } from "@/components/chat-sidebar-layout";
 import { ArtifactInlineView } from "@/components/chat/chat-artifact-card";
 import { ArtifactToolView } from "@/components/chat/chat-artifact-tool-card";
+import { ChatDraftSync, ChatComposerSeed } from "@/components/chat/chat-draft";
 import { InlineFilePartView } from "@/components/chat/chat-file-media";
 import { PromptInputAttachmentsDisplay } from "@/components/chat/chat-input-attachments";
 import {
@@ -72,7 +93,6 @@ import {
   PendingQuestionsPanel,
 } from "@/components/chat/chat-questions";
 import { WebToolView } from "@/components/chat/chat-web-tools";
-import { ChatDraftSync } from "@/components/chat/chat-draft";
 import { GitHubRepoLink } from "@/components/chat/github-repo-chip";
 import { RabbitHoleHost } from "@/components/rabbit-hole/rabbit-hole-host";
 import { RabbitHolePromptNote } from "@/components/rabbit-hole/rabbit-hole-prompt-note";
@@ -82,25 +102,32 @@ import {
   describeUnsupportedAttachment,
   isSupportedChatAttachment,
   MAX_CHAT_ATTACHMENT_BYTES,
+  withNormalizedChatAttachmentMediaTypes,
 } from "@/utils/chat-attachments";
+import {
+  newChatDraftKey,
+  pruneNewChatDrafts,
+  writeComposerDraft,
+} from "@/utils/chat-drafts";
 import {
   clearChatStopped,
   getChatInstance,
   markChatIdle,
   markChatStopped,
   markChatStreaming,
-  titleFromMessages,
 } from "@/utils/chat-runtime";
 import {
   toArtifactData,
   toCourseCreatedData,
   toLessonChunkData,
 } from "@/utils/chat-schemas";
+import { isRunTailCapSignal } from "@/utils/chat-stream-signals";
 import { appendGitHubRepoRefs } from "@/utils/github-repos";
 import type { GitHubRepoRef } from "@/utils/github-repos";
 import { logger } from "@/utils/logger";
 import { parseRabbitHoleUserPrompt } from "@/utils/rabbit-hole-prompt";
 import { playInteractionCue } from "@/utils/sound";
+import { shouldShowToast } from "@/utils/toast-dedupe";
 import { useTRPC } from "@/utils/trpc";
 import type { ArtifactUIData } from "@/utils/ui-messages";
 import { restoreUIMessages } from "@/utils/ui-messages";
@@ -122,16 +149,68 @@ const USER_MESSAGE_COMPONENTS = {
   a: GitHubRepoLink,
 } as NonNullable<MessageResponseProps["components"]>;
 
-const CHAT_STARTER_SUGGESTIONS = [
-  "Build a landing page artifact and publish it for review",
-  "Write a project postmortem as a markdown artifact",
-  "Design an SVG logo and publish it for review",
-  "Compare optimistic vs pessimistic locking in databases",
+/**
+ * Curated starter prompts, rotated per chat surface so returning learners
+ * keep meeting fresh ideas instead of one frozen quartet.
+ */
+const STARTER_SUGGESTIONS_POOL = [
+  "Build an interactive wave-interference lab",
+  "Make a playable Web Audio synth",
+  "Build a sorting visualizer with speed control",
+  "Make a compact unit-converter calculator",
+  "Explain Fourier transforms with an interactive demo",
+  "Create a quiz to test my CSS flexbox knowledge",
+  "Build a gravity simulator I can tweak live",
+  "Make a timeline of the Apollo program with visuals",
+  "Teach me regular expressions with practice puzzles",
+  "Simulate predator and prey population dynamics",
+  "Build a probability dice-roller lab",
+  "Make a color-mixing playground for CSS",
 ] as const;
+
+const STARTER_SUGGESTION_COUNT = 4;
+
+/** Pure: `count` suggestions from the pool, starting `rotation` in. */
+export function starterSuggestionsForRotation(
+  rotation: number,
+  count: number = STARTER_SUGGESTION_COUNT
+): readonly string[] {
+  const poolLength = STARTER_SUGGESTIONS_POOL.length;
+  const offset = ((rotation % poolLength) + poolLength) % poolLength;
+  const suggestions: string[] = [];
+  for (let index = 0; index < Math.min(count, poolLength); index += 1) {
+    // The modulo keeps the lookup in range; the guard narrows for
+    // noUncheckedIndexedAccess without asserting the invariant away.
+    const suggestion = STARTER_SUGGESTIONS_POOL[(offset + index) % poolLength];
+    if (suggestion !== undefined) {
+      suggestions.push(suggestion);
+    }
+  }
+  return suggestions;
+}
+
+/**
+ * The conversation's slice of the starter pool, chosen from its id: the
+ * same chat always shows the same prompts, while every new chat lands on a
+ * different rotation. Pure — no render-time mutation.
+ */
+export function starterSuggestionsForChat(chatId: string): readonly string[] {
+  let hash = 0;
+  for (let index = 0; index < chatId.length; index += 1) {
+    // Code points (not UTF-16 units) keep emoji-bearing ids distinct; the
+    // modulus replaces the usual 32-bit bitwise wrap.
+    const codePoint = chatId.codePointAt(index) ?? 0;
+    hash = (hash * 31 + codePoint) % 2_147_483_647;
+  }
+  return starterSuggestionsForRotation(hash % STARTER_SUGGESTIONS_POOL.length);
+}
 
 type RestoredMessagesState =
   | { readonly status: "restoring" }
   | { readonly status: "ready"; readonly messages: UIMessage[] };
+
+/** How many trailing messages render at once in a long transcript. */
+const MESSAGE_WINDOW_STEP = 50;
 
 function useRestoredMessages(
   persistedMessages: readonly PersistedChatMessageRecord[] | undefined
@@ -478,14 +557,41 @@ const ChatMessageRow = memo(
 
 ChatMessageRow.displayName = "ChatMessageRow";
 
+/**
+ * The composer's text state lives in the provider below ChatConversation;
+ * this bridge keeps the parent's ref current with the latest value and a
+ * setter, so a rejected send can put the learner's words back.
+ */
+function ChatComposerBridge({
+  apiRef,
+}: {
+  apiRef: RefObject<{
+    setInput: (value: string) => void;
+    value: string;
+  } | null>;
+}): null {
+  const { textInput } = usePromptInputController();
+  useEffect(() => {
+    apiRef.current = {
+      setInput: textInput.setInput,
+      value: textInput.value,
+    };
+  }, [apiRef, textInput]);
+  return null;
+}
+
 function ChatConversation({
   chatId,
   draftKey,
   initialMessages,
+  isNewChat,
+  landingPrompt,
 }: {
   chatId: string;
   draftKey: string;
   initialMessages: UIMessage[];
+  isNewChat: boolean;
+  landingPrompt: string | undefined;
 }) {
   // The Chat instance lives outside the React tree: navigating away to
   // another conversation never tears an in-flight stream down, and coming
@@ -528,21 +634,52 @@ function ChatConversation({
       )
     );
   }, []);
-  const reportSendError = useCallback((sendError: unknown) => {
-    logger.error("Failed to send chat message", sendError);
-    playInteractionCue("error", { emphasis: "subtle" });
-    toast.error(
-      sendError instanceof Error
-        ? sendError.message
-        : "Couldn't send the message"
-    );
-  }, []);
+  // Follow-ups typed while the Director streams are queued and sent when
+  // the run settles; the composer never locks up mid-answer.
+  const [queuedMessages, setQueuedMessages] = useState<
+    readonly PromptInputMessage[]
+  >([]);
+  const queuedMessagesRef = useRef<readonly PromptInputMessage[]>([]);
+  // The composer's text lives in the provider below this component; the
+  // bridge keeps a ref to it so a rejected send can put the text back.
+  const composerApiRef = useRef<{
+    setInput: (value: string) => void;
+    value: string;
+  } | null>(null);
+
+  const reportSendError = useCallback(
+    (sendError: unknown, composed?: PromptInputMessage) => {
+      logger.error("Failed to send chat message", sendError);
+      playInteractionCue("error", { emphasis: "subtle" });
+      // A rejected send must not eat the learner's words: keep the draft
+      // and put the text back into the composer unless something new was
+      // typed in the meantime.
+      const failedText = composed?.text ?? "";
+      if (failedText.trim().length > 0) {
+        writeComposerDraft(draftKey, failedText);
+        const composer = composerApiRef.current;
+        if (composer !== null && composer.value === "") {
+          composer.setInput(failedText);
+        }
+      }
+      const fallbackCopy =
+        "Couldn't send the message. Your text is back in the composer — try sending again.";
+      const message =
+        sendError instanceof Error && sendError.message.length > 0
+          ? sendError.message
+          : fallbackCopy;
+      if (shouldShowToast(message)) {
+        toast.error(message);
+      }
+    },
+    [draftKey]
+  );
   const sendTextMessage = useCallback(
     async (text: string): Promise<void> => {
       try {
         await sendMessage({ text });
       } catch (sendError: unknown) {
-        reportSendError(sendError);
+        reportSendError(sendError, { files: [], text });
       }
     },
     [reportSendError, sendMessage]
@@ -555,9 +692,70 @@ function ChatConversation({
       reportSendError(sendError);
     }
   }, [regenerate, reportSendError]);
+
+  // Long transcripts render through a sliding window of the most recent
+  // messages; earlier history is one click away and slices locally.
+  const [visibleMessageCount, setVisibleMessageCount] =
+    useState(MESSAGE_WINDOW_STEP);
+  const hiddenMessageCount = Math.max(0, messages.length - visibleMessageCount);
+  const visibleMessages =
+    hiddenMessageCount > 0 ? messages.slice(hiddenMessageCount) : messages;
+
+  // After expanding the window, the freshly prepended rows would shove the
+  // viewport down; keep the reader anchored where they clicked from.
+  const loadEarlierAnchorRef = useRef<{
+    scroller: HTMLElement;
+    previousScrollHeight: number;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const anchor = loadEarlierAnchorRef.current;
+    if (anchor === null) {
+      return;
+    }
+    loadEarlierAnchorRef.current = null;
+    const grown = anchor.scroller.scrollHeight - anchor.previousScrollHeight;
+    if (grown > 0) {
+      anchor.scroller.scrollTo({
+        behavior: "instant",
+        top: anchor.scroller.scrollTop + grown,
+      });
+    }
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the anchor lives in a ref; this dependency exists so the effect re-runs after the window expands
+  }, [hiddenMessageCount]);
+
+  function loadEarlierMessages(
+    event: ReactMouseEvent<HTMLButtonElement>
+  ): void {
+    const scroller = findScrollableAncestor(event.currentTarget);
+    if (scroller !== null) {
+      loadEarlierAnchorRef.current = {
+        scroller,
+        previousScrollHeight: scroller.scrollHeight,
+      };
+    }
+    playInteractionCue("tap", { emphasis: "subtle" });
+    setVisibleMessageCount((count) => count + MESSAGE_WINDOW_STEP);
+  }
+
+  // A session-panel jump may target a message outside the rendered window;
+  // expand to the whole transcript first, then scroll once the rows commit.
+  const handleJumpToMessage = useCallback(
+    (messageId: string) => {
+      if (hiddenMessageCount > 0) {
+        setVisibleMessageCount(messages.length);
+        requestAnimationFrame(() => {
+          scrollToSessionMessage(messageId);
+        });
+        return;
+      }
+      scrollToSessionMessage(messageId);
+    },
+    [hiddenMessageCount, messages.length]
+  );
+
   // Actions belong under the last assistant message that actually has prose;
   // artifact-only messages are not a copy/regenerate target.
-  const lastTextAssistantIndex = messages.findLastIndex(
+  const lastTextAssistantIndex = visibleMessages.findLastIndex(
     (message) =>
       message.role === "assistant" &&
       message.parts.some(
@@ -620,7 +818,7 @@ function ChatConversation({
   useEffect(() => {
     if (isStreaming) {
       wasStreamingRef.current = true;
-      markChatStreaming(chatId, titleFromMessages(messages));
+      markChatStreaming(chatId, deriveFallbackChatTitle(messages));
       return;
     }
     if (!wasStreamingRef.current) {
@@ -631,6 +829,38 @@ function ChatConversation({
     // Query invalidation lives in the auth layout's finish subscription so
     // it also runs when this conversation is not mounted.
   }, [chatId, isStreaming, messages]);
+
+  // Queued follow-ups send once the Director's current run settles; each
+  // send awaits its own stream, so a queue drains as chained turns.
+  useEffect(() => {
+    if (isStreaming) {
+      return;
+    }
+    const pending = queuedMessagesRef.current;
+    if (pending.length === 0) {
+      return;
+    }
+    // Claim the queue synchronously (a ref, not state) so a re-fired effect
+    // or a StrictMode double pass cannot drain the same batch twice.
+    queuedMessagesRef.current = [];
+    void (async () => {
+      // One microtask keeps every state write out of the effect's
+      // synchronous body; no user input can land before it.
+      await Promise.resolve();
+      setQueuedMessages(queuedMessagesRef.current);
+      for (const message of pending) {
+        try {
+          // Attachments-only follow-ups carry no placeholder text.
+          // oxlint-disable-next-line eslint/no-await-in-loop -- queued turns must send one after another so each stream settles before the next starts
+          await (message.text.trim().length > 0
+            ? sendMessage({ files: message.files, text: message.text })
+            : sendMessage({ files: message.files }));
+        } catch (sendError: unknown) {
+          reportSendError(sendError, message);
+        }
+      }
+    })();
+  }, [isStreaming, sendMessage, reportSendError]);
 
   // Sound: fire outcome cues when a watched stream settles. Stop gets its
   // own cue in the submit button's onStop handler.
@@ -649,18 +879,54 @@ function ChatConversation({
     }
   }, [isStreaming, error]);
 
-  // Surface stream failures when this conversation is being watched.
+  // Surface stream failures when this conversation is being watched. The
+  // replay tail's cap signal is a scheduled reconnect, not a failure the
+  // learner can act on — the runtime reattaches silently.
   useEffect(() => {
-    if (error) {
+    if (!error) {
+      return;
+    }
+    if (error instanceof Error && isRunTailCapSignal(error.message)) {
+      return;
+    }
+    playInteractionCue("error");
+    if (shouldShowToast(error.message)) {
       toast.error(error.message);
-      playInteractionCue("error");
     }
   }, [error]);
+
+  // Each unsaved conversation owns its draft key; every other unsaved-chat
+  // draft belongs to a surface the learner abandoned, so prune them.
+  useEffect(() => {
+    if (isNewChat) {
+      pruneNewChatDrafts(chatId);
+    }
+  }, [chatId, isNewChat]);
+
+  // Starter suggestions rotate per chat surface (pure slice of the pool).
+  const starterSuggestions = useMemo(
+    () => starterSuggestionsForChat(chatId),
+    [chatId]
+  );
 
   function sendPendingQuestionAnswers(answersText: string): void {
     stopSequenceRef.current += 1;
     clearChatStopped(chatId);
     void sendTextMessage(answersText);
+  }
+
+  function enqueueMessage(message: PromptInputMessage): void {
+    queuedMessagesRef.current = [...queuedMessagesRef.current, message];
+    setQueuedMessages(queuedMessagesRef.current);
+    playInteractionCue("tap", { emphasis: "subtle" });
+    toast.success("Queued — it will send when the Director finishes");
+  }
+
+  function removeQueuedMessage(messageIndex: number): void {
+    queuedMessagesRef.current = queuedMessagesRef.current.filter(
+      (_message, index) => index !== messageIndex
+    );
+    setQueuedMessages(queuedMessagesRef.current);
   }
 
   function handleMessageSubmit(message: PromptInputMessage): void {
@@ -674,17 +940,29 @@ function ChatConversation({
 
     const messageText = appendGitHubRepoRefs(message.text, stagedRepos);
     const hasText = messageText.trim().length > 0;
+    // Files the browser could not type (most code files) are readable text by
+    // extension; normalizing here means the provider turns them into text
+    // instead of rejecting an empty media type.
+    const files = withNormalizedChatAttachmentMediaTypes(message.files);
 
-    if (!hasText && message.files.length === 0) {
+    if (!hasText && files.length === 0) {
       toast.error("Write a message first");
       return;
     }
 
-    const unsupportedFile = message.files.find(
+    const unsupportedFile = files.find(
       (file) => !isSupportedChatAttachment(file.mediaType)
     );
     if (unsupportedFile !== undefined) {
       toast.error(describeUnsupportedAttachment(unsupportedFile));
+      return;
+    }
+
+    // While the Director streams, Enter queues the follow-up; it sends the
+    // moment the current run settles, and Stop stays available either way.
+    if (isStreaming) {
+      setStagedRepos([]);
+      enqueueMessage({ files, text: messageText });
       return;
     }
 
@@ -701,10 +979,10 @@ function ChatConversation({
       try {
         // Attachments-only messages carry no placeholder text.
         await (hasText
-          ? sendMessage({ files: message.files, text: messageText })
-          : sendMessage({ files: message.files }));
+          ? sendMessage({ files, text: messageText })
+          : sendMessage({ files }));
       } catch (sendError: unknown) {
-        reportSendError(sendError);
+        reportSendError(sendError, { files, text: messageText });
       }
     })();
   }
@@ -780,6 +1058,15 @@ function ChatConversation({
       >
         <Conversation className="flex-1">
           <ConversationContent className="mx-auto flex w-full max-w-3xl flex-col px-5 py-8">
+            {hiddenMessageCount > 0 && (
+              <button
+                className="border-border bg-card hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-ring text-muted-foreground hover:text-foreground mx-auto mb-1 flex items-center gap-2 rounded-lg border px-3.5 py-2 text-[13px] transition-[color,border-color,background-color] duration-150 focus-visible:ring-2 focus-visible:outline-none"
+                onClick={loadEarlierMessages}
+                type="button"
+              >
+                Load earlier messages
+              </button>
+            )}
             {messages.length === 0 && (
               <>
                 <ConversationEmptyState
@@ -790,7 +1077,7 @@ function ChatConversation({
                 />
                 {!isStreaming && (
                   <div className="mx-auto grid w-full max-w-2xl gap-2 px-2 sm:grid-cols-2">
-                    {CHAT_STARTER_SUGGESTIONS.map((suggestion) => (
+                    {starterSuggestions.map((suggestion) => (
                       <button
                         className="group border-border bg-card hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-ring text-muted-foreground hover:text-foreground flex items-start justify-between gap-3 rounded-lg border px-3.5 py-3 text-left text-[13px] leading-5 transition-[color,border-color,background-color] duration-150 focus-visible:ring-2 focus-visible:outline-none"
                         key={suggestion}
@@ -812,7 +1099,7 @@ function ChatConversation({
               </>
             )}
 
-            {messages.map((message, messageIndex) => (
+            {visibleMessages.map((message, messageIndex) => (
               <ChatMessageRow
                 isLastTextAssistant={messageIndex === lastTextAssistantIndex}
                 isStreaming={isStreaming}
@@ -827,10 +1114,43 @@ function ChatConversation({
 
         <div className="shrink-0 px-5 pb-5">
           <div className="mx-auto w-full max-w-3xl space-y-3">
+            {queuedMessages.map((message, messageIndex) => (
+              <div
+                className="border-border bg-muted/30 flex items-center gap-2 rounded-lg border px-3 py-2 text-[13px]"
+                key={`queued-${messageIndex}`}
+              >
+                <ClockIcon
+                  aria-hidden="true"
+                  className="text-muted-foreground size-3.5 shrink-0"
+                />
+                <span className="text-foreground max-w-[45%] min-w-0 truncate">
+                  {message.text.trim().length > 0
+                    ? message.text
+                    : "Your attachment"}
+                </span>
+                <span className="text-muted-foreground min-w-0 flex-1 truncate">
+                  Queued — it will send when the Director finishes
+                </span>
+                <button
+                  aria-label="Remove queued message"
+                  className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded-md p-0.5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                  onClick={() => {
+                    removeQueuedMessage(messageIndex);
+                  }}
+                  type="button"
+                >
+                  <XIcon className="size-3" />
+                </button>
+              </div>
+            ))}
             {/* The provider keeps the draft text and staged attachments alive
               while the questionnaire panel temporarily replaces the input. */}
             <PromptInputProvider>
               <ChatDraftSync draftKey={draftKey} />
+              <ChatComposerBridge apiRef={composerApiRef} />
+              {landingPrompt !== undefined && (
+                <ChatComposerSeed text={landingPrompt} />
+              )}
               <PromptInput
                 accept={CHAT_ATTACHMENT_ACCEPT}
                 globalDrop
@@ -838,7 +1158,9 @@ function ChatConversation({
                 maxFileSize={MAX_CHAT_ATTACHMENT_BYTES}
                 multiple
                 onError={(submitError) => {
-                  toast.error(submitError.message);
+                  if (shouldShowToast(submitError.message)) {
+                    toast.error(submitError.message);
+                  }
                 }}
                 onSubmit={handleMessageSubmit}
               >
@@ -899,6 +1221,7 @@ function ChatConversation({
         onCloseMobile={() => {
           setIsSessionPanelOpen(false);
         }}
+        onJumpToMessage={handleJumpToMessage}
       />
       <RabbitHoleHost
         chatId={chatId}
@@ -912,10 +1235,12 @@ function ChatConversation({
 
 export default function Chat({
   chatId,
+  landingPrompt,
   persistedMessages,
 }: {
   chatId: string;
-  persistedMessages?: readonly PersistedChatMessageRecord[];
+  landingPrompt?: string | undefined;
+  persistedMessages?: readonly PersistedChatMessageRecord[] | undefined;
 }) {
   const restoredState = useRestoredMessages(persistedMessages);
 
@@ -923,13 +1248,17 @@ export default function Chat({
     return <ChatSkeleton />;
   }
 
+  const isNewChat = persistedMessages === undefined;
+
   // useChat only reads `messages` on mount, so the conversation component
   // must not exist before the restored history is ready.
   return (
     <ChatConversation
       chatId={chatId}
-      draftKey={persistedMessages === undefined ? "new" : chatId}
+      draftKey={isNewChat ? newChatDraftKey(chatId) : chatId}
       initialMessages={restoredState.messages}
+      isNewChat={isNewChat}
+      landingPrompt={isNewChat ? landingPrompt : undefined}
     />
   );
 }

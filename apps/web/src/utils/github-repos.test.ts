@@ -40,25 +40,25 @@ describe("parseGitHubRepoRef", () => {
   });
 
   it("drops a .git suffix from the label", () => {
-    expect(parseGitHubRepoRef("https://github.com/owner/repo.git")).toMatchObject(
-      { repo: "repo", slug: "owner/repo" }
-    );
+    expect(
+      parseGitHubRepoRef("https://github.com/owner/repo.git")
+    ).toMatchObject({ repo: "repo", slug: "owner/repo" });
   });
 
   it("rejects non-repository GitHub pages", () => {
-    expect(parseGitHubRepoRef("https://github.com/features/actions")).toBeNull();
-    expect(parseGitHubRepoRef("https://github.com/settings/appearance")).toBeNull();
+    expect(
+      parseGitHubRepoRef("https://github.com/features/actions")
+    ).toBeNull();
+    expect(
+      parseGitHubRepoRef("https://github.com/settings/appearance")
+    ).toBeNull();
     expect(parseGitHubRepoRef("https://github.com/owner")).toBeNull();
   });
 
   it("rejects other hosts and non-http protocols", () => {
     expect(parseGitHubRepoRef("https://gitlab.com/owner/repo")).toBeNull();
-    expect(
-      parseGitHubRepoRef("https://notgithub.com/owner/repo")
-    ).toBeNull();
-    expect(
-      parseGitHubRepoRef("ftp://github.com/owner/repo")
-    ).toBeNull();
+    expect(parseGitHubRepoRef("https://notgithub.com/owner/repo")).toBeNull();
+    expect(parseGitHubRepoRef("ftp://github.com/owner/repo")).toBeNull();
     expect(parseGitHubRepoRef("not a url")).toBeNull();
   });
 });

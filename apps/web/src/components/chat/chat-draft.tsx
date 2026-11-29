@@ -46,3 +46,20 @@ export function ChatDraftSync({ draftKey }: { draftKey: string }): null {
 
   return null;
 }
+
+/**
+ * One-shot composer seeding for the landing prompt handoff. Applies after
+ * mount (hydration-safe: server and client markup agree on an empty
+ * composer), and ChatDraftSync then persists it like any other draft.
+ */
+export function ChatComposerSeed({ text }: { text: string }): null {
+  const { textInput } = usePromptInputController();
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      textInput.setInput(text);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [text, textInput]);
+
+  return null;
+}

@@ -13,6 +13,7 @@ import { createUIMessageStreamResponse } from "ai";
 import { Data, Effect, Option, Stream } from "effect";
 import { z } from "zod";
 
+import { RUN_TAIL_CAP_SIGNAL } from "./chat-stream-signals";
 import { notifyRunChunk, waitForRunChunk } from "./run-chunk-notifier";
 import { withSecurityHeaders } from "./security-headers";
 
@@ -44,13 +45,41 @@ export class ChatRunStreamFailed extends Data.TaggedError(
   readonly cause: unknown;
 }> {}
 
-const describeError = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 const errorChunk = (errorText: string): UIMessageChunk => ({
   errorText,
   type: "error",
 });
+
+/** Product copy for a replay tail that cannot read its own run store. The
+ * conversation is safe — only the live tail failed. */
+export const RUN_TAIL_STORE_FAILURE_TEXT =
+  "The Director hit a snag. Your conversation is saved — try sending again.";
+
+/** Product copy for a replay whose run record vanished mid-tail. */
+export const RUN_TAIL_RUN_GONE_TEXT =
+  "The Director lost track of this run. Reload the page to see the saved conversation.";
+
+/**
+ * Folds a store failure into the replay tail's terminal batch: the chunks
+ * already committed stay (the client keeps what it saw) and the failure
+ * lands as one humanized error.
+ */
+export function foldReplayStoreFailure(
+  committedChunks: readonly UIMessageChunk[]
+): readonly UIMessageChunk[] {
+  return [...committedChunks, errorChunk(RUN_TAIL_STORE_FAILURE_TEXT)];
+}
+
+/**
+ * Folds the tail cap into its terminal batch. The run is still live — the
+ * cap only bounds the open connection — so the client receives the silent
+ * reconnect signal instead of an error it cannot act on.
+ */
+export function foldReplayTailCap(
+  committedChunks: readonly UIMessageChunk[]
+): readonly UIMessageChunk[] {
+  return [...committedChunks, errorChunk(RUN_TAIL_CAP_SIGNAL)];
+}
 
 /* ------------------------------ process state ------------------------------ */
 
@@ -426,16 +455,15 @@ function buildReplayStream(
     Effect.gen(function* pollCommittedChunks() {
       const runOutcome = yield* Effect.result(chatRunStore.getRun(runId));
       if (runOutcome._tag === "Failure") {
-        return [
-          [errorChunk(describeError(runOutcome.failure))],
-          Option.none(),
-        ] as const;
+        yield* Effect.logError(
+          "Resume tail failed to read the chat run",
+          runId,
+          runOutcome.failure
+        );
+        return [foldReplayStoreFailure([]), Option.none()] as const;
       }
       if (Option.isNone(runOutcome.success)) {
-        return [
-          [errorChunk("The agent run no longer exists")],
-          Option.none(),
-        ] as const;
+        return [[errorChunk(RUN_TAIL_RUN_GONE_TEXT)], Option.none()] as const;
       }
       const run = runOutcome.success.value;
 
@@ -443,10 +471,12 @@ function buildReplayStream(
         chatRunStore.listChunks(runId, cursor.lastSeq)
       );
       if (chunksOutcome._tag === "Failure") {
-        return [
-          [errorChunk(describeError(chunksOutcome.failure))],
-          Option.none(),
-        ] as const;
+        yield* Effect.logError(
+          "Resume tail failed to list committed chunks",
+          runId,
+          chunksOutcome.failure
+        );
+        return [foldReplayStoreFailure([]), Option.none()] as const;
       }
       const committedChunks = chunksOutcome.success;
       const lastSeq = committedChunks.at(-1)?.seq ?? cursor.lastSeq;
@@ -456,13 +486,9 @@ function buildReplayStream(
         return [committedChunksOnly, Option.none()] as const;
       }
       if (Date.now() > deadlineMs) {
-        return [
-          [
-            ...committedChunksOnly,
-            errorChunk("Stopped tailing the agent run; reload to reconnect"),
-          ],
-          Option.none(),
-        ] as const;
+        // The cap bounds the open connection, not the run: end the tail
+        // with the silent reconnect signal so the client rebuilds it.
+        return [foldReplayTailCap(committedChunksOnly), Option.none()] as const;
       }
       // If the poll returned chunks, loop immediately; otherwise wait for the
       // writer's notification or the idle fallback.

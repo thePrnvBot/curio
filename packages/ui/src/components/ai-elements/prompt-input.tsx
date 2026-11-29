@@ -12,12 +12,12 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from "@curio/ui/components/input-group";
-import { Spinner } from "@curio/ui/components/spinner";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@curio/ui/components/tooltip";
+import { fileMatchesAccept } from "@curio/ui/lib/accept";
 import { cn } from "@curio/ui/lib/utils";
 import type { ChatStatus, FileUIPart } from "ai";
 import {
@@ -371,24 +371,7 @@ export const PromptInput = ({
   }, []);
 
   const matchesAccept = useCallback(
-    (f: File) => {
-      if (!accept || accept.trim() === "") {
-        return true;
-      }
-
-      const patterns = accept
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-
-      return patterns.some((pattern) => {
-        if (pattern.endsWith("/*")) {
-          const prefix = pattern.slice(0, -1);
-          return f.type.startsWith(prefix);
-        }
-        return f.type === pattern;
-      });
-    },
+    (f: File) => fileMatchesAccept(f, accept),
     [accept]
   );
 
@@ -672,7 +655,7 @@ export const PromptInput = ({
         ref={formRef}
         {...props}
       >
-        <InputGroup className="border-border/80 bg-card shadow-xs overflow-hidden">
+        <InputGroup className="border-border/80 bg-card overflow-hidden shadow-xs">
           {children}
         </InputGroup>
       </form>
@@ -1004,10 +987,6 @@ export type PromptInputSubmitProps = ComponentProps<typeof InputGroupButton> & {
   onStop?: () => void;
 };
 
-type InputGroupButtonClickEvent = Parameters<
-  NonNullable<ComponentProps<typeof InputGroupButton>["onClick"]>
->[0];
-
 export const PromptInputSubmit = ({
   className,
   variant = "default",
@@ -1020,39 +999,42 @@ export const PromptInputSubmit = ({
 }: PromptInputSubmitProps) => {
   const isGenerating = status === "submitted" || status === "streaming";
 
+  // While a response streams, the composer stays active: Enter queues the
+  // message for the moment the run settles, and Stop sits beside the submit
+  // so interrupting never costs the follow-up text.
   let icon = <ArrowUpIcon className="size-4" />;
-
-  if (status === "submitted") {
-    icon = <Spinner />;
-  } else if (status === "streaming") {
-    icon = <SquareIcon className="size-4" />;
-  } else if (status === "error") {
+  if (status === "error") {
     icon = <XIcon className="size-4" />;
   }
 
-  const handleClick = useCallback(
-    (e: InputGroupButtonClickEvent) => {
-      if (isGenerating && onStop) {
-        e.preventDefault();
-        onStop();
-        return;
-      }
-      onClick?.(e);
-    },
-    [isGenerating, onStop, onClick]
-  );
-
   return (
-    <InputGroupButton
-      aria-label={isGenerating ? "Stop" : "Submit"}
-      className={cn(className)}
-      onClick={handleClick}
-      size={size}
-      type={isGenerating && onStop ? "button" : "submit"}
-      variant={variant}
-      {...props}
-    >
-      {children ?? icon}
-    </InputGroupButton>
+    <div className="flex items-center gap-1">
+      {isGenerating && onStop && (
+        <InputGroupButton
+          aria-label="Stop"
+          disabled={props.disabled}
+          onClick={(e) => {
+            e.preventDefault();
+            onStop();
+          }}
+          size={size}
+          type="button"
+          variant={variant}
+        >
+          <SquareIcon className="size-4" />
+        </InputGroupButton>
+      )}
+      <InputGroupButton
+        aria-label={isGenerating ? "Queue message" : "Submit"}
+        className={cn(className)}
+        onClick={onClick}
+        size={size}
+        type="submit"
+        variant={variant}
+        {...props}
+      >
+        {children ?? icon}
+      </InputGroupButton>
+    </div>
   );
 };

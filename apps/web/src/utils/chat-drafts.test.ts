@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   composerDraftKey,
+  consumePendingLandingPrompt,
+  newChatDraftKey,
+  pruneNewChatDrafts,
   readComposerDraft,
   writeComposerDraft,
 } from "./chat-drafts";
@@ -13,7 +16,11 @@ function memoryStorage(initial: Record<string, string> = {}): DraftStorage & {
   const entries = new Map(Object.entries(initial));
   return {
     entries,
+    get length() {
+      return entries.size;
+    },
     getItem: (key) => entries.get(key) ?? null,
+    key: (index) => [...entries.keys()][index] ?? null,
     removeItem: (key) => {
       entries.delete(key);
     },
@@ -46,6 +53,18 @@ describe("composer drafts", () => {
     expect(readComposerDraft("chat-3", storage)).toBe("");
   });
 
+  it("namespaces unsaved-chat drafts so new chats never share one", () => {
+    const storage = memoryStorage();
+    writeComposerDraft(newChatDraftKey("new-a"), "half-written", storage);
+    writeComposerDraft(newChatDraftKey("new-b"), "", storage);
+
+    expect(readComposerDraft(newChatDraftKey("new-a"), storage)).toBe(
+      "half-written"
+    );
+    expect(readComposerDraft(newChatDraftKey("new-b"), storage)).toBe("");
+    expect(readComposerDraft("new-a", storage)).toBe("");
+  });
+
   it("clears the entry when the draft is emptied", () => {
     const storage = memoryStorage();
     writeComposerDraft("chat-1", "half-written", storage);
@@ -64,9 +83,11 @@ describe("composer drafts", () => {
 
   it("degrades to an empty draft when storage throws", () => {
     const storage: DraftStorage = {
+      length: 0,
       getItem: () => {
         throw new Error("blocked");
       },
+      key: () => null,
       removeItem: () => {
         // No-op: only the throwing read/write paths matter here.
       },
@@ -86,5 +107,57 @@ describe("composer drafts", () => {
     expect(() => {
       writeComposerDraft("chat-1", "text", null);
     }).not.toThrow();
+  });
+});
+
+describe("pruneNewChatDrafts", () => {
+  it("removes other unsaved drafts and keeps the current one", () => {
+    const storage = memoryStorage();
+    writeComposerDraft(newChatDraftKey("new-a"), "abandoned", storage);
+    writeComposerDraft(newChatDraftKey("new-b"), "current", storage);
+    writeComposerDraft("chat-1", "persisted chat draft", storage);
+
+    pruneNewChatDrafts("new-b", storage);
+
+    expect(readComposerDraft(newChatDraftKey("new-a"), storage)).toBe("");
+    expect(readComposerDraft(newChatDraftKey("new-b"), storage)).toBe(
+      "current"
+    );
+    // Persisted-chat drafts live outside the new-chat namespace.
+    expect(readComposerDraft("chat-1", storage)).toBe("persisted chat draft");
+  });
+
+  it("is a no-op on blocked or missing storage", () => {
+    expect(() => {
+      pruneNewChatDrafts("new-a", null);
+    }).not.toThrow();
+  });
+});
+
+describe("consumePendingLandingPrompt", () => {
+  it("takes the staged prompt and clears the shared key", () => {
+    const storage = memoryStorage({
+      "curio:pending-prompt": "Teach me regular expressions",
+    });
+
+    expect(consumePendingLandingPrompt(storage)).toBe(
+      "Teach me regular expressions"
+    );
+    expect(consumePendingLandingPrompt(storage)).toBeNull();
+    expect(storage.entries.has("curio:pending-prompt")).toBe(false);
+  });
+
+  it("returns null for blank prompts and still clears the key", () => {
+    const storage = memoryStorage({
+      "curio:pending-prompt": "   ",
+    });
+
+    expect(consumePendingLandingPrompt(storage)).toBeNull();
+    expect(storage.entries.has("curio:pending-prompt")).toBe(false);
+  });
+
+  it("returns null when nothing is staged or storage is missing", () => {
+    expect(consumePendingLandingPrompt(memoryStorage())).toBeNull();
+    expect(consumePendingLandingPrompt(null)).toBeNull();
   });
 });

@@ -1,5 +1,9 @@
 import { toUIMessage } from "@curio/api/domain/chat";
-import { ModelCredentialRequired } from "@curio/api/domain/model-settings";
+import { deriveFallbackChatTitle } from "@curio/api/domain/chat-title";
+import type {
+  ModelCredentialRequired,
+  ModelOperationFailed,
+} from "@curio/api/domain/model-settings";
 import { createArtifactTool } from "@curio/api/infrastructure/artifact-create-tool";
 import {
   ASK_USER_TOOL_NAME,
@@ -36,20 +40,22 @@ import {
   toUIMessageStream,
   validateUIMessages,
 } from "ai";
+import type { Result } from "effect";
 import { Effect, Option } from "effect";
 import { z } from "zod";
 
 import {
   createScopedCourseLesson,
   createScopedCourseScaffold,
-  createScopedModel,
-  curioFeatures,
   curioRuntime,
   getScopedLearningInstructions,
-  runtimeScopedArtifactPublisher,
+  resolveScopedModel,
 } from "../../services";
 import { requestSession, unauthorizedResponse } from "../../utils/api-session";
-import { isSupportedChatAttachment } from "../../utils/chat-attachments";
+import {
+  isSupportedChatAttachment,
+  normalizeChatAttachmentMediaType,
+} from "../../utils/chat-attachments";
 import { toCourseCreatedData } from "../../utils/chat-schemas";
 import {
   createDurableRun,
@@ -60,7 +66,7 @@ import {
   releaseRunRegistration,
 } from "../../utils/durable-chat";
 import { logger } from "../../utils/logger";
-import { checkRateLimit, rateLimitResponse } from "../../utils/rate-limit";
+import { checkRateLimit } from "../../utils/rate-limit";
 import { withSecurityHeaders } from "../../utils/security-headers";
 import { buildChatInstructions } from "./-chat-instructions";
 
@@ -204,27 +210,34 @@ const chatRequestSchema = z.object({
   trigger: z.enum(["submit-message", "regenerate-message"]).optional(),
 });
 
-const CHAT_TITLE_MAX_LENGTH = 64;
-const CHAT_TITLE_SUFFIX = "...";
-
-function deriveChatTitle(
-  messages: readonly UIMessage[]
-): Option.Option<string> {
-  const firstUserMessage = messages.find((message) => message.role === "user");
-  if (firstUserMessage === undefined) {
-    return Option.none();
-  }
-  const firstTextPart = firstUserMessage.parts.find(
-    (part) => part.type === "text"
-  );
-  if (firstTextPart?.type !== "text" || firstTextPart.text.trim() === "") {
-    return Option.none();
-  }
-  const normalizedTitle = firstTextPart.text.trim().replaceAll(/\s+/gu, " ");
-  return Option.some(
-    normalizedTitle.length <= CHAT_TITLE_MAX_LENGTH
-      ? normalizedTitle
-      : `${normalizedTitle.slice(0, CHAT_TITLE_MAX_LENGTH - CHAT_TITLE_SUFFIX.length)}${CHAT_TITLE_SUFFIX}`
+/**
+ * The chat POST route's own 429 answer: the JSON stays `{error: string}`
+ * (what the client reads), and the wait is humanized instead of a bare
+ * machine hint.
+ */
+function chatRateLimitResponse(headers: Record<string, string>): Response {
+  const resetSeconds = Number(headers["RateLimit-Reset"]);
+  const retryAfterSeconds = Number.isFinite(resetSeconds)
+    ? Math.max(1, resetSeconds - Math.floor(Date.now() / 1000))
+    : null;
+  return secureJson(
+    {
+      error:
+        retryAfterSeconds === null
+          ? "Too many messages sent too quickly — give it a moment, then try again."
+          : `Too many messages sent too quickly — try again in ${retryAfterSeconds} second${
+              retryAfterSeconds === 1 ? "" : "s"
+            }.`,
+    },
+    {
+      headers: {
+        ...headers,
+        ...(retryAfterSeconds === null
+          ? {}
+          : { "Retry-After": String(retryAfterSeconds) }),
+      },
+      status: 429,
+    }
   );
 }
 
@@ -275,7 +288,8 @@ async function persistGeneratedMessages({
   userId,
 }: {
   chatId: string;
-  chatTitle: Option.Option<string>;
+  /** Null leaves the stored title untouched (later exchanges keep theirs). */
+  chatTitle: string | null;
   generatedMessages: UIMessage[];
   userId: string;
 }): Promise<void> {
@@ -285,8 +299,8 @@ async function persistGeneratedMessages({
       { chatId, messages: generatedMessages },
       userId
     );
-    if (Option.isSome(chatTitle)) {
-      yield* chatStore.setMessageTitle(chatId, userId, chatTitle.value);
+    if (chatTitle !== null) {
+      yield* chatStore.setMessageTitle(chatId, userId, chatTitle);
     }
   });
 
@@ -336,6 +350,21 @@ async function composeAndPersistChatTitle({
   }
 }
 
+/** Marks the just-admitted run `error` when the submit path fails before the
+ * stream opens; best-effort, so the chat is never left submit-blocked. */
+const failAdmittedRun = async (runId: string): Promise<void> => {
+  try {
+    await curioRuntime.runPromise(
+      Effect.gen(function* failRun() {
+        const chatRunStore = yield* ChatRunStore;
+        yield* chatRunStore.finishRun(runId, "error");
+      })
+    );
+  } catch {
+    // Best effort: a run left behind stays stale for the recovery sweep.
+  }
+};
+
 async function createChatResponse({
   chatId,
   chatModel,
@@ -379,7 +408,7 @@ async function createChatResponse({
       },
       stopWhen: isStepCount(MAX_STREAM_STEPS),
       prepareStep: prepareCourseChunkStep,
-      tools,
+      ...(tools === undefined ? {} : { tools }),
     });
 
     const uiStream = toUIMessageStream({
@@ -406,8 +435,8 @@ async function createChatResponse({
           await persistGeneratedMessages({
             chatId,
             chatTitle: isFirstExchange
-              ? deriveChatTitle(generatedMessages)
-              : Option.none(),
+              ? deriveFallbackChatTitle(generatedMessages)
+              : null,
             generatedMessages,
             userId,
           });
@@ -447,17 +476,13 @@ async function createChatResponse({
     });
   } catch (error: unknown) {
     releaseRunRegistration(runId);
-    await curioRuntime
-      .runPromise(
-        Effect.gen(function* failRun() {
-          const chatRunStore = yield* ChatRunStore;
-          yield* chatRunStore.finishRun(runId, "error");
-        })
-      )
-      .catch(() => null);
+    await failAdmittedRun(runId);
     logger.error("Failed to start chat stream", error);
     return secureJson(
-      { error: "Failed to start the agent run" },
+      {
+        error:
+          "The Director could not start answering — try sending the message again.",
+      },
       { status: 502 }
     );
   }
@@ -505,7 +530,16 @@ async function resolveSubmittedMessage({
         ),
       };
     }
-    const unsupportedAttachment = validatedMessage.parts.some(
+    // Browsers cannot type most code files, so a file part may arrive with an
+    // empty or generic media type. Normalize from the filename before
+    // rejecting it, and keep the normalized part: the provider needs a media
+    // type it can turn into text.
+    const normalizedParts = validatedMessage.parts.map((part) =>
+      part.type === "file"
+        ? { ...part, mediaType: normalizeChatAttachmentMediaType(part) }
+        : part
+    );
+    const unsupportedAttachment = normalizedParts.some(
       (part) =>
         part.type === "file" && !isSupportedChatAttachment(part.mediaType)
     );
@@ -518,7 +552,10 @@ async function resolveSubmittedMessage({
         ),
       };
     }
-    return { message: validatedMessage, ok: true };
+    return {
+      message: { ...validatedMessage, parts: normalizedParts },
+      ok: true,
+    };
   } catch {
     return {
       ok: false,
@@ -542,7 +579,7 @@ export const Route = createFileRoute("/api/chat")({
           windowMs: 60_000,
         });
         if (!rateLimit.allowed) {
-          return withSecurityHeaders(rateLimitResponse(rateLimit.headers));
+          return chatRateLimitResponse(rateLimit.headers);
         }
 
         let requestBody: unknown;
@@ -609,7 +646,7 @@ export const Route = createFileRoute("/api/chat")({
           }
           logger.error("Failed to load chat history", historyOutcome.failure);
           return secureJson(
-            { error: "Failed to load the chat" },
+            { error: "The Director hit a snag — your message was not sent" },
             { status: 500 }
           );
         }
@@ -630,9 +667,7 @@ export const Route = createFileRoute("/api/chat")({
           );
         }
 
-        const artifactTools = curioFeatures.artifactPublishingEnabled
-          ? createArtifactTool(runtimeScopedArtifactPublisher)
-          : undefined;
+        const artifactTools = createArtifactTool();
 
         const courseTools = createCourseTool({
           createScopedCourseLesson: (lessonRequest) =>
@@ -662,13 +697,16 @@ export const Route = createFileRoute("/api/chat")({
         if (runAdmission._tag === "Failure") {
           if (runAdmission.failure._tag === "ChatRunInFlight") {
             return secureJson(
-              { error: "The agent is still working on this chat" },
+              {
+                error:
+                  "The Director is still working in this chat — switch to that tab to watch it",
+              },
               { status: 409 }
             );
           }
           logger.error("Failed to admit chat run", runAdmission.failure);
           return secureJson(
-            { error: "Failed to start the agent run" },
+            { error: "The Director hit a snag — your message was not sent" },
             { status: 500 }
           );
         }
@@ -683,8 +721,8 @@ export const Route = createFileRoute("/api/chat")({
           await persistGeneratedMessages({
             chatId,
             chatTitle: isFirstExchange
-              ? deriveChatTitle(sanitizedConversation)
-              : Option.none(),
+              ? deriveFallbackChatTitle(sanitizedConversation)
+              : null,
             generatedMessages: sanitizedConversation,
             userId,
           });
@@ -693,56 +731,58 @@ export const Route = createFileRoute("/api/chat")({
             "Failed to persist the submitted chat messages",
             persistError
           );
-          await curioRuntime
-            .runPromise(
-              Effect.gen(function* failRun() {
-                const chatRunStore = yield* ChatRunStore;
-                yield* chatRunStore.finishRun(runId, "error");
-              })
-            )
-            .catch(() => null);
+          await failAdmittedRun(runId);
           return secureJson(
-            { error: "Failed to save the chat message" },
+            { error: "The Director hit a snag — your message was not sent" },
             { status: 500 }
           );
         }
 
-        let chatModel: LanguageModel;
+        // Model resolution is an Effect with a typed failure channel:
+        // ModelCredentialRequired answers 400 (the user must fix their
+        // endpoint settings), anything else answers 500. `Effect.result`
+        // keeps the narrowing inside the compiler instead of an instanceof.
+        let modelResolution: Result.Result<
+          LanguageModel,
+          ModelCredentialRequired | ModelOperationFailed
+        >;
         let customInstructions: string | null = null;
         try {
-          [chatModel, customInstructions] = await Promise.all([
-            createScopedModel(userId, chatId),
+          [modelResolution, customInstructions] = await Promise.all([
+            curioRuntime.runPromise(
+              Effect.result(resolveScopedModel(userId, chatId))
+            ),
             getScopedLearningInstructions(userId),
           ]);
-        } catch (modelError: unknown) {
-          const credentialMissing =
-            modelError instanceof ModelCredentialRequired;
-          if (credentialMissing) {
+        } catch (error: unknown) {
+          // Defects (programming errors) escape as promise rejections.
+          logger.error("Failed to resolve the chat model", error);
+          await failAdmittedRun(runId);
+          return secureJson(
+            { error: "The Director hit a snag — your message was not sent" },
+            { status: 500 }
+          );
+        }
+        if (modelResolution._tag === "Failure") {
+          const { failure } = modelResolution;
+          if (failure._tag === "ModelCredentialRequired") {
             // Misconfiguration, not a server defect: the user must supply the
             // key for their custom endpoint. Never retry against that host.
             logger.warn(
               "Chat model is missing a user credential",
-              modelError.message
+              failure.message
             );
-          } else {
-            logger.error("Failed to resolve the chat model", modelError);
+            await failAdmittedRun(runId);
+            return secureJson({ error: failure.message }, { status: 400 });
           }
-          await curioRuntime
-            .runPromise(
-              Effect.gen(function* failRun() {
-                const chatRunStore = yield* ChatRunStore;
-                yield* chatRunStore.finishRun(runId, "error");
-              })
-            )
-            .catch(() => null);
-          if (credentialMissing) {
-            return secureJson({ error: modelError.message }, { status: 400 });
-          }
+          logger.error("Failed to resolve the chat model", failure);
+          await failAdmittedRun(runId);
           return secureJson(
-            { error: "Failed to resolve the chat model" },
+            { error: "The Director hit a snag — your message was not sent" },
             { status: 500 }
           );
         }
+        const chatModel = modelResolution.success;
 
         return await createChatResponse({
           chatId,

@@ -181,5 +181,7 @@ export function appendGitHubRepoRefs(
     return text;
   }
 
-  return body.length === 0 ? missing.join("\n") : `${body}\n${missing.join("\n")}`;
+  return body.length === 0
+    ? missing.join("\n")
+    : `${body}\n${missing.join("\n")}`;
 }

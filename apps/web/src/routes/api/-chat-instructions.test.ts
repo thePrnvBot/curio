@@ -25,6 +25,15 @@ describe("buildChatInstructions", () => {
     expect(CHAT_BASE_INSTRUCTIONS).toContain(CURIO_ARTIFACT_DESIGN_RULES);
   });
 
+  it("keeps the text after an artifact very short", () => {
+    expect(CHAT_BASE_INSTRUCTIONS).toContain(
+      "reply with at most one short sentence or nothing at all"
+    );
+    expect(CHAT_BASE_INSTRUCTIONS).toContain(
+      "do not describe, summarise, list the controls, or explain how to use the artifact"
+    );
+  });
+
   it("caps preferences at the settings limit", () => {
     const tooLong = "a".repeat(MAX_CUSTOM_INSTRUCTIONS_LENGTH + 50);
     const result = buildChatInstructions(tooLong);

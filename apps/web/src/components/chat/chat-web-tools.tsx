@@ -12,7 +12,9 @@ import type { ReactNode } from "react";
 
 import {
   toWebReadToolOutput,
+  toWebReadToolUrl,
   toWebSearchToolOutput,
+  toWebSearchToolQuery,
 } from "@/utils/chat-schemas";
 import type {
   WebReadToolOutputView,
@@ -155,6 +157,37 @@ function webToolContent(part: ToolUIPart, toolName: string): ReactNode {
   );
 }
 
+/** Human one-liner for the call's input: the query or the page URL. */
+function webToolInputSummary(
+  toolName: string,
+  input: unknown
+): ReactNode | undefined {
+  if (toolName === "web_search") {
+    const query = toWebSearchToolQuery(input);
+    if (Option.isNone(query)) {
+      return undefined;
+    }
+    return (
+      <p className="text-muted-foreground truncate text-xs">
+        Searching for <span className="text-foreground">{query.value}</span>
+      </p>
+    );
+  }
+  if (toolName === "web_read") {
+    const url = toWebReadToolUrl(input);
+    if (Option.isNone(url)) {
+      return undefined;
+    }
+    return (
+      <p className="truncate text-xs">
+        <span className="text-muted-foreground">Reading </span>
+        <span className="text-foreground break-all">{url.value}</span>
+      </p>
+    );
+  }
+  return undefined;
+}
+
 export function WebToolView({ part }: { part: ToolUIPart }) {
   const { errorText, input, state, toolCallId, type } = part;
   // isToolUIPart guarantees type === `tool-${string}`.
@@ -166,7 +199,12 @@ export function WebToolView({ part }: { part: ToolUIPart }) {
     <Tool key={toolCallId}>
       <ToolHeader state={state} title={label} type={type} />
       <ToolContent>
-        <ToolInput input={input} />
+        {input !== undefined && (
+          <ToolInput
+            input={input}
+            summary={webToolInputSummary(toolName, input)}
+          />
+        )}
         {hasError && (
           <p className="bg-destructive/10 text-destructive ring-destructive/20 rounded-md p-3 text-xs ring-1">
             {errorText}

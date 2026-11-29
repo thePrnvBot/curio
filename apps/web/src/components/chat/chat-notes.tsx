@@ -1,5 +1,6 @@
 import { Skeleton } from "@curio/ui/components/skeleton";
 import { Link } from "@tanstack/react-router";
+import { Option } from "effect";
 import { BookOpenCheckIcon } from "lucide-react";
 import type { ReactElement } from "react";
 
@@ -8,6 +9,7 @@ export function CourseCreatedNote({
   courseData,
 }: {
   courseData: {
+    readonly courseId: Option.Option<string>;
     readonly lessonCount: number;
     readonly title: string;
   };
@@ -23,12 +25,24 @@ export function CourseCreatedNote({
         </p>
         <p className="text-muted-foreground text-xs">
           {courseData.lessonCount} lessons streaming in -
-          <Link
-            className="text-foreground decoration-brand/50 hover:decoration-brand ml-1 font-medium underline underline-offset-2 transition-colors"
-            to="/courses"
-          >
-            open the Courses tab
-          </Link>
+          {Option.isSome(courseData.courseId) ? (
+            <Link
+              className="text-foreground decoration-brand/50 hover:decoration-brand ml-1 font-medium underline underline-offset-2 transition-colors"
+              params={{ courseId: courseData.courseId.value }}
+              to="/courses/$courseId"
+            >
+              open the course
+            </Link>
+          ) : (
+            // Transcripts persisted before the scaffold reported its course
+            // id can still point at the Courses tab.
+            <Link
+              className="text-foreground decoration-brand/50 hover:decoration-brand ml-1 font-medium underline underline-offset-2 transition-colors"
+              to="/courses"
+            >
+              open the Courses tab
+            </Link>
+          )}
         </p>
       </div>
     </div>

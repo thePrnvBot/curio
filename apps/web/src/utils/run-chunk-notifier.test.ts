@@ -51,6 +51,7 @@ describe("run-chunk-notifier", () => {
     let resolved = false;
     const waited = waitForRunChunk("run-4", 1000).then(() => {
       resolved = true;
+      return true;
     });
 
     notifyRunChunk("run-other");

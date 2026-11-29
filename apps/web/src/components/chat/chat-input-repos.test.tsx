@@ -5,11 +5,12 @@ import {
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import type { GitHubRepoRef } from "@/utils/github-repos";
+
 import {
   PromptInputReposDisplay,
   PromptInputTextareaWithGitHubRepos,
 } from "./chat-input-repos";
-import type { GitHubRepoRef } from "@/utils/github-repos";
 
 function renderComposer(onStageRepos: () => void) {
   render(

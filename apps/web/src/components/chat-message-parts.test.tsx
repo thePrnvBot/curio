@@ -2,7 +2,11 @@ import type { UIMessage } from "ai";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { renderUserMessageParts } from "./chat";
+import {
+  renderUserMessageParts,
+  starterSuggestionsForChat,
+  starterSuggestionsForRotation,
+} from "./chat";
 
 function renderUserMessage(message: UIMessage): string {
   return renderToStaticMarkup(<div>{renderUserMessageParts(message)}</div>);
@@ -12,9 +16,7 @@ describe("user message GitHub links", () => {
   it("renders a pasted repository link as an owner/repo chip", () => {
     const markup = renderUserMessage({
       id: "user-github",
-      parts: [
-        { text: "https://github.com/vercel/next.js", type: "text" },
-      ],
+      parts: [{ text: "https://github.com/vercel/next.js", type: "text" }],
       role: "user",
     });
 
@@ -73,5 +75,34 @@ describe("user message attachments", () => {
 
     expect(markup).toContain("What is wrong in this screenshot?");
     expect(markup).toContain("<img");
+  });
+});
+
+describe("empty-state starter suggestions", () => {
+  it("returns the pool slice for a rotation offset, wrapping at the end", () => {
+    const fromTop = starterSuggestionsForRotation(0);
+    expect(fromTop).toHaveLength(4);
+
+    // Offsets wrap modulo the pool: rotation(10) is pool[10..11, 0..1].
+    const fromLate = starterSuggestionsForRotation(10);
+    expect(fromLate).toHaveLength(4);
+    expect(fromLate[3]).toBe(fromTop[1]);
+  });
+
+  it("treats negative rotations as counting back from the end", () => {
+    const fromTop = starterSuggestionsForRotation(0);
+    expect(starterSuggestionsForRotation(-12)).toEqual(fromTop);
+    // -2 wraps to offset 10, whose last entries mirror the pool's start.
+    expect(starterSuggestionsForRotation(-2)[3]).toBe(fromTop[1]);
+  });
+
+  it("serves the same set to the same chat and a fresh set to a new chat", () => {
+    const chatA = starterSuggestionsForChat("chat-a");
+    const chatB = starterSuggestionsForChat("chat-b");
+
+    expect(starterSuggestionsForChat("chat-a")).toEqual(chatA);
+    // Ids one character apart land on different rotations.
+    expect(chatB).not.toEqual(chatA);
+    expect(chatB).toHaveLength(4);
   });
 });

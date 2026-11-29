@@ -1,6 +1,6 @@
 import { withCurioArtifactBaseline } from "@curio/api/infrastructure/curio-baseline-style";
-import { useTheme } from "next-themes";
 import { Option } from "effect";
+import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
 
 import { decodeArtifactHeight } from "@/utils/chat-schemas";

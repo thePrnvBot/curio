@@ -15,9 +15,14 @@ import type { UIMessageChunk } from "ai";
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { RUN_TAIL_CAP_SIGNAL, isRunTailCapSignal } from "./chat-stream-signals";
 import type { CommitOutcome } from "./durable-chat";
 import {
+  RUN_TAIL_RUN_GONE_TEXT,
+  RUN_TAIL_STORE_FAILURE_TEXT,
   extractPartialAssistantMessage,
+  foldReplayStoreFailure,
+  foldReplayTailCap,
   foldStreamFailure,
   recoverStaleChatRun,
   resolveRunEndStatus,
@@ -92,13 +97,11 @@ function createRecoveryStores(
   };
 
   const chatStore: ChatStoreContract = {
-    createChat: () => Effect.die("createChat is not used by recovery"),
     deleteChat: () => Effect.void,
     ensureChatForUser: () => Effect.void,
     getChat: () => Effect.die("getChat is not used by recovery"),
     listChats: () => Effect.succeed([]),
     listMessageRecords: () => Effect.succeed(messageRecords),
-    renameChat: () => Effect.die("renameChat is not used by recovery"),
     replaceMessages: (conversation, userId) => {
       replacedConversations.push({ conversation, userId });
       messageRecords = conversation.messages.map((message) => ({
@@ -337,5 +340,43 @@ describe("resolveRunEndStatus", () => {
     expect(
       resolveRunEndStatus({ _tag: "stream-failed", cause: "boom" }, true)
     ).toBe("error");
+  });
+});
+
+describe("replay tail folds", () => {
+  const textChunk: UIMessageChunk = {
+    delta: "committed before the failure",
+    id: "text-1",
+    type: "text-delta",
+  };
+
+  it("folds a store failure into humanized product copy", () => {
+    const batch = foldReplayStoreFailure([textChunk]);
+
+    expect(batch).toEqual([
+      textChunk,
+      { errorText: RUN_TAIL_STORE_FAILURE_TEXT, type: "error" },
+    ]);
+    expect(RUN_TAIL_STORE_FAILURE_TEXT).toBe(
+      "The Director hit a snag. Your conversation is saved — try sending again."
+    );
+  });
+
+  it("folds the tail cap into the silent reconnect signal", () => {
+    const batch = foldReplayTailCap([textChunk]);
+
+    expect(batch).toEqual([
+      textChunk,
+      { errorText: RUN_TAIL_CAP_SIGNAL, type: "error" },
+    ]);
+    // The signal must stay machine-readable so the client reconnects
+    // instead of toasting it.
+    expect(isRunTailCapSignal(RUN_TAIL_CAP_SIGNAL)).toBe(true);
+  });
+
+  it("describes a vanished run record in product language", () => {
+    expect(RUN_TAIL_RUN_GONE_TEXT).toBe(
+      "The Director lost track of this run. Reload the page to see the saved conversation."
+    );
   });
 });

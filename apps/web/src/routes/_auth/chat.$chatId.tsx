@@ -2,6 +2,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { isTRPCClientError } from "@trpc/client";
 
 import Chat, { ChatSkeleton } from "@/components/chat";
+import { createRouteHead } from "@/utils/route-head";
 
 export const Route = createFileRoute("/_auth/chat/$chatId")({
   loader: async ({ context, params }) => {
@@ -22,6 +23,13 @@ export const Route = createFileRoute("/_auth/chat/$chatId")({
       throw error;
     }
   },
+  head: ({ loaderData }) =>
+    createRouteHead({
+      title: loaderData
+        ? `Chat — ${loaderData.chatDetail.summary.title}`
+        : "Chat",
+      description: "Continue this conversation with the Curio Director.",
+    })(),
   component: ExistingChatRoute,
   pendingComponent: ChatSkeleton,
 });

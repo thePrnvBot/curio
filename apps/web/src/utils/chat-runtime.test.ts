@@ -3,25 +3,58 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getChatInstance,
   getStreamingChatsSnapshot,
+  getUnsavedChatId,
   markChatIdle,
+  markChatStopped,
   markChatStreaming,
   resetChatRuntime,
+  rotateUnsavedChatId,
   subscribeToChatActivity,
   subscribeToNewChat,
 } from "./chat-runtime";
+import { RUN_TAIL_CAP_SIGNAL } from "./chat-stream-signals";
+
+interface MockChatInstance {
+  readonly id: string;
+  clearError: () => void;
+  onFinish?: (() => void) | undefined;
+  onError?: ((error: Error) => void) | undefined;
+  resumeStream: ReturnType<typeof vi.fn>;
+}
+
+const { chatInstances } = vi.hoisted(() => ({
+  chatInstances: [] as MockChatInstance[],
+}));
 
 vi.mock("@ai-sdk/react", () => ({
   Chat: class MockChat {
+    // oxlint-disable-next-line eslint/class-methods-use-this -- test double mirrors the SDK's instance API
+    clearError = (): void => {};
     readonly id: string;
-
-    constructor({ id }: { id: string }) {
+    onFinish?: (() => void) | undefined;
+    onError?: ((error: Error) => void) | undefined;
+    resumeStream = vi.fn(() => Promise.resolve());
+    constructor({
+      id,
+      onFinish,
+      onError,
+    }: {
+      id: string;
+      onFinish?: () => void;
+      onError?: (error: Error) => void;
+    }) {
       this.id = id;
+      this.onFinish = onFinish;
+      this.onError = onError;
+      chatInstances.push(this);
     }
   },
 }));
 
 afterEach(() => {
   resetChatRuntime();
+  chatInstances.length = 0;
+  vi.useRealTimers();
 });
 
 describe("chat activity store", () => {
@@ -85,5 +118,90 @@ describe("resetChatRuntime", () => {
     ]);
 
     unsubscribe();
+  });
+});
+
+describe("unsaved chat identity", () => {
+  it("keeps one identity until an explicit rotation", () => {
+    const first = getUnsavedChatId();
+    expect(getUnsavedChatId()).toBe(first);
+
+    const rotated = rotateUnsavedChatId();
+    expect(rotated).not.toBe(first);
+    expect(getUnsavedChatId()).toBe(rotated);
+  });
+
+  it("starts a fresh identity after a runtime reset", () => {
+    const first = getUnsavedChatId();
+    resetChatRuntime();
+    expect(getUnsavedChatId()).not.toBe(first);
+  });
+});
+
+/** The mocked Chat exposes its constructor callbacks for these tests. */
+function mockChatFor(chatId: string): MockChatInstance {
+  return getChatInstance(chatId, []) as unknown as MockChatInstance;
+}
+
+describe("stream error reconnect", () => {
+  it("retries a failed stream a bounded number of times", async () => {
+    vi.useFakeTimers();
+    const instance = mockChatFor("chat-retry");
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      instance.onError?.(new Error("fetch failed"));
+      // oxlint-disable-next-line eslint/no-await-in-loop -- fake timers advance sequentially per attempt
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+
+    // Three backoff slots exist; the fourth error and beyond do nothing.
+    expect(instance.resumeStream).toHaveBeenCalledTimes(3);
+  });
+
+  it("reconnects after the tail-cap signal without consuming a retry", async () => {
+    vi.useFakeTimers();
+    const instance = mockChatFor("chat-cap");
+
+    instance.onError?.(new Error(RUN_TAIL_CAP_SIGNAL));
+    await vi.advanceTimersByTimeAsync(750);
+    expect(instance.resumeStream).toHaveBeenCalledTimes(1);
+
+    // A capped tail is a continuation, not a failure: every cap keeps
+    // reconnecting even far beyond the failure retry budget.
+    for (let cap = 0; cap < 5; cap += 1) {
+      instance.onError?.(new Error(RUN_TAIL_CAP_SIGNAL));
+      // oxlint-disable-next-line eslint/no-await-in-loop -- fake timers advance sequentially per cap
+      await vi.advanceTimersByTimeAsync(750);
+    }
+    expect(instance.resumeStream).toHaveBeenCalledTimes(6);
+  });
+
+  it("still bounds real failures that follow capped tails", async () => {
+    vi.useFakeTimers();
+    const instance = mockChatFor("chat-mixed");
+
+    instance.onError?.(new Error(RUN_TAIL_CAP_SIGNAL));
+    await vi.advanceTimersByTimeAsync(750);
+    instance.onError?.(new Error(RUN_TAIL_CAP_SIGNAL));
+    await vi.advanceTimersByTimeAsync(750);
+    expect(instance.resumeStream).toHaveBeenCalledTimes(2);
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      instance.onError?.(new Error("server exploded"));
+      // oxlint-disable-next-line eslint/no-await-in-loop -- fake timers advance sequentially per attempt
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+
+    expect(instance.resumeStream).toHaveBeenCalledTimes(5);
+  });
+
+  it("does not schedule a reconnect for a deliberate stop", async () => {
+    vi.useFakeTimers();
+    const instance = mockChatFor("chat-stopped");
+
+    markChatStopped("chat-stopped");
+    instance.onError?.(new Error("aborted"));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(instance.resumeStream).not.toHaveBeenCalled();
   });
 });

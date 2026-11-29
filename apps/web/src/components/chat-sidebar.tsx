@@ -1,3 +1,14 @@
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@curio/ui/components/alert-dialog";
 import { Button } from "@curio/ui/components/button";
 import { Skeleton } from "@curio/ui/components/skeleton";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,7 +20,7 @@ import {
   TrashIcon,
   XIcon,
 } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 import { useChatSidebarLayout } from "@/components/chat-sidebar-layout";
@@ -19,6 +30,7 @@ import {
   subscribeToChatActivity,
 } from "@/utils/chat-runtime";
 import { playInteractionCue } from "@/utils/sound";
+import { shouldShowToast } from "@/utils/toast-dedupe";
 import { useTRPC } from "@/utils/trpc";
 
 function chatRowClass({
@@ -29,7 +41,7 @@ function chatRowClass({
   isStreamingRow: boolean;
 }): string {
   const base =
-    "hover:bg-muted min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-[13px] transition-colors duration-150";
+    "hover:bg-muted focus-visible:ring-ring min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-[13px] transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none";
   if (isActive) {
     return `${base} bg-muted text-foreground font-medium`;
   }
@@ -37,6 +49,68 @@ function chatRowClass({
     return `${base} text-foreground`;
   }
   return `${base} text-muted-foreground`;
+}
+
+const deleteTriggerClass =
+  "text-muted-foreground hover:bg-muted hover:text-foreground inline-flex h-6 shrink-0 items-center gap-1 rounded-sm px-2 text-[11px] font-medium transition-[background-color,color,opacity] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-50";
+
+/**
+ * Delete action with the same confirmation pattern as courses: the trash
+ * opens a dialog with clear copy, and only a confirmed action removes
+ * anything.
+ */
+function ChatDeleteAction({
+  chatId,
+  chatTitle,
+  isHidden,
+  onDelete,
+}: {
+  chatId: string;
+  chatTitle: string;
+  isHidden: boolean;
+  onDelete: (chatId: string) => void;
+}) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  return (
+    <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+      <AlertDialogTrigger
+        aria-label={`Delete chat ${chatTitle}`}
+        className={`${deleteTriggerClass} ${
+          isHidden ? "invisible" : ""
+        } opacity-0 transition-opacity group-hover/link:opacity-100 max-md:opacity-100`}
+        title="Delete chat"
+      >
+        <TrashIcon />
+        <span className="sr-only">Delete chat</span>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{`Delete "${chatTitle}"?`}</AlertDialogTitle>
+          <AlertDialogDescription>
+            The conversation and its transcript are removed permanently. This
+            cannot be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel
+            onClick={() => {
+              setConfirmOpen(false);
+            }}
+          >
+            Cancel
+          </AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() => {
+              onDelete(chatId);
+            }}
+          >
+            Delete chat
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
 }
 
 export default function ChatSidebar() {
@@ -47,6 +121,39 @@ export default function ChatSidebar() {
   const activeChatId = params.chatId ?? null;
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const { isLeftCollapsed: isCollapsed, toggleLeft } = useChatSidebarLayout();
+
+  // Mobile drawer focus management: the opener is remembered when the
+  // drawer opens, focus moves into the drawer, Escape closes it, and focus
+  // returns to the opener when it closes.
+  const drawerRef = useRef<HTMLElement>(null);
+  const drawerOpenerRef = useRef<HTMLElement | null>(null);
+  const wasMobileOpenRef = useRef(false);
+  useEffect(() => {
+    if (isMobileOpen) {
+      wasMobileOpenRef.current = true;
+      const drawer = drawerRef.current;
+      drawer?.querySelector<HTMLElement>("button")?.focus();
+      const handleKeyDown = (event: KeyboardEvent): void => {
+        if (event.key === "Escape") {
+          setIsMobileOpen(false);
+        }
+      };
+      window.addEventListener("keydown", handleKeyDown);
+      return () => {
+        window.removeEventListener("keydown", handleKeyDown);
+      };
+    }
+    if (wasMobileOpenRef.current) {
+      wasMobileOpenRef.current = false;
+      const drawer = drawerRef.current;
+      const focusInsideDrawer =
+        drawer?.contains(document.activeElement) ?? false;
+      const focusIsBody = document.activeElement === document.body;
+      if (focusInsideDrawer || focusIsBody) {
+        drawerOpenerRef.current?.focus();
+      }
+    }
+  }, [isMobileOpen]);
 
   function startNewChat(): void {
     setIsMobileOpen(false);
@@ -69,22 +176,40 @@ export default function ChatSidebar() {
   );
 
   const chatsQuery = useQuery(trpc.chats.list.queryOptions());
+  const chatsListQueryKey = trpc.chats.list.queryOptions().queryKey;
 
+  // Confirmed deletes remove the row optimistically and settle with the
+  // server; a rejection rolls the row back and keeps the chat intact.
   const deleteChatMutation = useMutation(
     trpc.chats.remove.mutationOptions({
+      onMutate: async ({ chatId }) => {
+        await queryClient.cancelQueries({ queryKey: chatsListQueryKey });
+        const previousChats = queryClient.getQueryData(chatsListQueryKey);
+        queryClient.setQueryData(chatsListQueryKey, (chats) =>
+          chats?.filter((chat) => chat.id !== chatId)
+        );
+        return { previousChats };
+      },
+      onError: (deleteError, _variables, context) => {
+        if (context?.previousChats !== undefined) {
+          queryClient.setQueryData(chatsListQueryKey, context.previousChats);
+        }
+        playInteractionCue("error", { emphasis: "subtle" });
+        if (shouldShowToast(deleteError.message)) {
+          toast.error(deleteError.message);
+        }
+      },
       onSuccess: async (_data, variables) => {
         playInteractionCue("close", { emphasis: "strong" });
-        await queryClient.invalidateQueries({
-          queryKey: trpc.chats.list.queryKey(),
-        });
+        toast.success("Chat deleted");
         if (window.location.pathname === `/chat/${variables.chatId}`) {
           await navigate({ to: "/chat" });
         }
-        toast.success("Chat deleted");
       },
-      onError: (error) => {
-        playInteractionCue("error", { emphasis: "subtle" });
-        toast.error(error.message);
+      onSettled: async () => {
+        await queryClient.invalidateQueries({
+          queryKey: chatsListQueryKey,
+        });
       },
     })
   );
@@ -140,7 +265,8 @@ export default function ChatSidebar() {
       <Button
         aria-label="Open chats"
         className="fixed top-16 left-3 z-40 md:hidden"
-        onClick={() => {
+        onClick={(event) => {
+          drawerOpenerRef.current = event.currentTarget;
           setIsMobileOpen(true);
         }}
         size="icon-sm"
@@ -161,11 +287,15 @@ export default function ChatSidebar() {
         type="button"
       />
       <aside
+        aria-label={isMobileOpen ? "Chats" : undefined}
+        aria-modal={isMobileOpen ? true : undefined}
         className={`bg-sidebar border-border/70 h-full w-64 shrink-0 flex-col border-r max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:flex max-md:w-72 max-md:shadow-xl max-md:transition-[transform,visibility] max-md:duration-300 max-md:ease-[cubic-bezier(0.32,0.72,0,1)] md:flex ${
           isMobileOpen
             ? "max-md:visible max-md:translate-x-0"
             : "max-md:pointer-events-none max-md:invisible max-md:-translate-x-full"
         }`}
+        ref={drawerRef}
+        role={isMobileOpen ? "dialog" : undefined}
       >
         <div className="flex items-center justify-between px-3 py-2.5">
           <Button
@@ -242,6 +372,7 @@ export default function ChatSidebar() {
                   </div>
                 )}
                 <Link
+                  aria-current={activeChatId === chat.id ? "page" : undefined}
                   className={chatRowClass({
                     isActive: activeChatId === chat.id,
                     isStreamingRow,
@@ -264,23 +395,14 @@ export default function ChatSidebar() {
                     ···
                   </span>
                 ) : (
-                  <Button
-                    aria-label={`Delete chat ${chat.title}`}
-                    className={`opacity-0 transition-opacity group-hover/link:opacity-100 focus-visible:opacity-100 max-md:opacity-100 ${
-                      activeChatDeletion ? "invisible" : ""
-                    }`}
-                    disabled={
-                      deleteChatMutation.isPending || activeChatDeletion
-                    }
-                    onClick={() => {
-                      deleteChatMutation.mutate({ chatId: chat.id });
+                  <ChatDeleteAction
+                    chatId={chat.id}
+                    chatTitle={chat.title}
+                    isHidden={activeChatDeletion}
+                    onDelete={(chatId) => {
+                      deleteChatMutation.mutate({ chatId });
                     }}
-                    size="xs"
-                    variant="ghost"
-                  >
-                    <TrashIcon />
-                    <span className="sr-only">Delete chat</span>
-                  </Button>
+                  />
                 )}
               </div>
             );
