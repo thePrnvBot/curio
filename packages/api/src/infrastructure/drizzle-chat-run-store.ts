@@ -1,7 +1,7 @@
 import type { Database } from "@curio/db";
 import { chat, chatRun, chatRunChunk } from "@curio/db/schema/chat";
 import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Effect, Option, Predicate } from "effect";
 
 import { ChatOperationFailed, ChatNotFound } from "../domain/chat";
 import { ChatRunInFlight } from "../domain/chat-run-in-flight";
@@ -12,6 +12,7 @@ import type {
   ChatRunStoreContract,
   CrashedChatRun,
 } from "../services/chat-run-store";
+import { withStoreError } from "./store-errors";
 
 const CHAT_RUN_STATUSES = [
   "running",
@@ -23,23 +24,34 @@ const CHAT_RUN_STATUSES = [
 
 /** DB text is untrusted; an out-of-contract status degrades to `error`
  * instead of leaking the raw string or crashing the run lookup. */
-function decodeRunStatus(status: string): ChatRunStatus {
+export function decodeRunStatus(status: string): ChatRunStatus {
   return CHAT_RUN_STATUSES.find((candidate) => candidate === status) ?? "error";
 }
 
-function toStoreError(operation: string) {
-  return (cause: unknown): ChatOperationFailed =>
-    new ChatOperationFailed({ cause, operation });
-}
+/** Run admission failures must keep their tag: routers answer 404 for a
+ * foreign chat id and 409 for a run already in flight, and the old
+ * `mapError` wrapper silently flattened both into a generic 500. */
+const isChatRunPreservedFailure = (
+  cause: unknown
+): cause is ChatNotFound | ChatRunInFlight =>
+  Predicate.isTagged(cause, "ChatNotFound") ||
+  Predicate.isTagged(cause, "ChatRunInFlight");
 
-function withStoreError(operation: string) {
-  return <Success>(
-    effect: Effect.Effect<Success, unknown, never>
-  ): Effect.Effect<Success, ChatOperationFailed, never> =>
-    Effect.mapError(effect, toStoreError(operation));
-}
+const withChatRunError = (operation: string) =>
+  withStoreError({
+    errorConstructor: ChatOperationFailed,
+    operation,
+  });
 
-function rowToRunRecord(row: {
+/** Only `createRun` raises admission failures inside the wrapped effect. */
+const withChatRunAdmissionError = (operation: string) =>
+  withStoreError({
+    errorConstructor: ChatOperationFailed,
+    isPreservedFailure: isChatRunPreservedFailure,
+    operation,
+  });
+
+export function rowToRunRecord(row: {
   readonly id: string;
   readonly chatId: string;
   readonly status: string;
@@ -57,12 +69,54 @@ function rowToRunRecord(row: {
 
 const RUN_ID_PREFIX = "run";
 
+/**
+ * Postgres reports unique-constraint violations with SQLSTATE 23505; drivers
+ * and query builders may wrap the original error in a `cause` chain, so the
+ * check walks outward from whatever was thrown.
+ */
+export function isUniqueViolation(cause: unknown): boolean {
+  let current: unknown = cause;
+  for (let depth = 0; depth < 5; depth += 1) {
+    if (current === null || typeof current !== "object") {
+      return false;
+    }
+    const candidate = current as {
+      readonly cause?: unknown;
+      readonly code?: unknown;
+    };
+    if (candidate.code === "23505") {
+      return true;
+    }
+    current = candidate.cause;
+  }
+  return false;
+}
+
 export function createDrizzleChatRunStore(
   database: Database
 ): ChatRunStoreContract {
+  /**
+   * In-memory cursor: the next chunk seq per run (seqs are 0-based and
+   * strictly increasing). The map removes the max(seq) round-trip from
+   * every batch; the unique (runId, seq) constraint remains the arbiter,
+   * and a violation re-reads max(seq) once — which also covers a server
+   * restart or another process writing the same run.
+   */
+  const nextSeqByRunId = new Map<string, number>();
+
+  const readHighestSeq = async (runId: string): Promise<number> => {
+    const highestRows = await database
+      .select({ seq: chatRunChunk.seq })
+      .from(chatRunChunk)
+      .where(eq(chatRunChunk.runId, runId))
+      .orderBy(desc(chatRunChunk.seq))
+      .limit(1);
+    return highestRows.at(0)?.seq ?? -1;
+  };
+
   return {
     createRun: (chatId, userId) =>
-      withStoreError("createRun")(
+      withChatRunAdmissionError("createRun")(
         Effect.gen(function* admitRun() {
           const ownedChatRows = yield* Effect.tryPromise(() =>
             database
@@ -93,47 +147,62 @@ export function createDrizzleChatRunStore(
       ),
 
     appendChunks: (runId, chunks) =>
-      withStoreError("appendChunks")(
+      withChatRunError("appendChunks")(
         Effect.tryPromise(async () => {
           if (chunks.length === 0) {
             return;
           }
-          await database.transaction(async (transactionDatabase) => {
-            const highestRows = await transactionDatabase
-              .select({ seq: chatRunChunk.seq })
-              .from(chatRunChunk)
-              .where(eq(chatRunChunk.runId, runId))
-              .orderBy(desc(chatRunChunk.seq))
-              .limit(1);
-            const baseSeq = highestRows.at(0)?.seq ?? -1;
-            await transactionDatabase.insert(chatRunChunk).values(
-              chunks.map((chunk, offset) => ({
-                chunk,
-                runId,
-                seq: baseSeq + offset + 1,
-              }))
-            );
-            // Touch the run so a live writer is never mistaken for a dead one.
-            await transactionDatabase
-              .update(chatRun)
-              .set({ updatedAt: new Date() })
-              .where(eq(chatRun.id, runId));
-          });
+          let startSeq = nextSeqByRunId.get(runId);
+          if (startSeq === undefined) {
+            // Restart recovery: no cursor in memory yet, sync from storage.
+            startSeq = (await readHighestSeq(runId)) + 1;
+          }
+          const insertBatch = async (baseSeq: number): Promise<void> => {
+            await database.transaction(async (transactionDatabase) => {
+              await transactionDatabase.insert(chatRunChunk).values(
+                chunks.map((chunk, offset) => ({
+                  chunk,
+                  runId,
+                  seq: baseSeq + offset,
+                }))
+              );
+              // Touch the run so a live writer is never mistaken for a dead one.
+              await transactionDatabase
+                .update(chatRun)
+                .set({ updatedAt: new Date() })
+                .where(eq(chatRun.id, runId));
+            });
+          };
+          try {
+            await insertBatch(startSeq);
+          } catch (error: unknown) {
+            if (!isUniqueViolation(error)) {
+              throw error;
+            }
+            // Lost an in-memory race or another process wrote this run:
+            // re-sync from the committed max once and retry.
+            const recoveredSeq = (await readHighestSeq(runId)) + 1;
+            await insertBatch(recoveredSeq);
+            startSeq = recoveredSeq;
+          }
+          nextSeqByRunId.set(runId, startSeq + chunks.length);
         })
       ),
 
     finishRun: (runId, status) =>
-      withStoreError("finishRun")(
-        Effect.tryPromise(() =>
-          database
+      withChatRunError("finishRun")(
+        Effect.tryPromise(async () => {
+          await database
             .update(chatRun)
             .set({ status })
-            .where(and(eq(chatRun.id, runId), eq(chatRun.status, "running")))
-        ).pipe(Effect.asVoid)
+            .where(and(eq(chatRun.id, runId), eq(chatRun.status, "running")));
+          // The run is terminal: forget the seq cursor so the map cannot leak.
+          nextSeqByRunId.delete(runId);
+        })
       ),
 
     findRunningRun: (chatId, userId) =>
-      withStoreError("findRunningRun")(
+      withChatRunError("findRunningRun")(
         Effect.tryPromise(() =>
           database
             .select({
@@ -163,7 +232,7 @@ export function createDrizzleChatRunStore(
       ),
 
     getRun: (runId) =>
-      withStoreError("getRun")(
+      withChatRunError("getRun")(
         Effect.tryPromise(() =>
           database
             .select({
@@ -184,7 +253,7 @@ export function createDrizzleChatRunStore(
       ),
 
     listChunks: (runId, afterSeq) =>
-      withStoreError("listChunks")(
+      withChatRunError("listChunks")(
         Effect.tryPromise(() =>
           database
             .select({
@@ -212,7 +281,7 @@ export function createDrizzleChatRunStore(
       ),
 
     crashStaleRuns: (stalenessMs) =>
-      withStoreError("crashStaleRuns")(
+      withChatRunError("crashStaleRuns")(
         Effect.tryPromise(async (): Promise<CrashedChatRun[]> => {
           const staleCutoff = new Date(Date.now() - stalenessMs);
           const staleRuns = await database
@@ -225,6 +294,10 @@ export function createDrizzleChatRunStore(
               )
             )
             .returning({ chatId: chatRun.chatId, id: chatRun.id });
+          // Their writers are gone; the cursors must not outlive them.
+          for (const staleRun of staleRuns) {
+            nextSeqByRunId.delete(staleRun.id);
+          }
           if (staleRuns.length === 0) {
             return [];
           }

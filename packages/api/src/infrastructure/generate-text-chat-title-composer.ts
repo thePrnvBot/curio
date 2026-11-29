@@ -8,6 +8,7 @@ import type {
   ChatTitleCompositionRequest,
   ChatTitleCompositionResult,
 } from "../domain/chat-title";
+import type { ModelCredentialRequired } from "../domain/model-settings";
 import type { ChatTitleComposerContract } from "../services/chat-title-composer";
 
 const TITLE_SCHEMA = z.object({
@@ -26,7 +27,10 @@ const TITLE_INSTRUCTIONS =
   "Do not use quotation marks, trailing punctuation, or prefixes like 'Chat:'.";
 
 export interface GenerateTextChatTitleComposerConfig {
-  readonly resolveChatModel: Effect.Effect<LanguageModel>;
+  readonly resolveChatModel: Effect.Effect<
+    LanguageModel,
+    ModelCredentialRequired
+  >;
 }
 
 export function createGenerateTextChatTitleComposer(
@@ -37,7 +41,16 @@ export function createGenerateTextChatTitleComposer(
       request: ChatTitleCompositionRequest
     ): Effect.Effect<ChatTitleCompositionResult, TitleCompositionFailed> =>
       Effect.gen(function* composeTitle() {
-        const model = yield* config.resolveChatModel;
+        const model = yield* config.resolveChatModel.pipe(
+          Effect.catchTag("ModelCredentialRequired", (credentialFailure) =>
+            Effect.fail(
+              new TitleCompositionFailed({
+                cause: credentialFailure,
+                chatId: request.chatId,
+              })
+            )
+          )
+        );
         const structuredTitle: ChatTitleCompositionResult =
           yield* Effect.tryPromise({
             catch: (cause: unknown) =>

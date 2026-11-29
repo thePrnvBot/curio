@@ -2,7 +2,7 @@ import type { Database } from "@curio/db";
 import { chat, chatMessage } from "@curio/db/schema/chat";
 import type { UIMessage } from "ai";
 import { and, asc, desc, eq } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Effect, Option, Predicate } from "effect";
 
 import type {
   ChatDetail,
@@ -16,6 +16,7 @@ import {
   normalizeChatRole,
 } from "../domain/chat";
 import type { ChatStoreContract } from "../services/chat-store";
+import { withStoreError } from "./store-errors";
 
 interface ChatRow {
   readonly id: string;
@@ -23,6 +24,33 @@ interface ChatRow {
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
+
+/** Chat ownership conflicts must keep their 404 answer, not flatten into a
+ * generic operation failure. */
+const isChatStorePreservedFailure = (cause: unknown): cause is ChatNotFound =>
+  Predicate.isTagged(cause, "ChatNotFound");
+
+const withChatError = (operation: string) =>
+  withStoreError({
+    errorConstructor: ChatOperationFailed,
+    operation,
+  });
+
+/** Used where a lookup failure is raised INSIDE the wrapped effect; methods
+ * that add the failure after the wrapper (flatMap) keep the plain helper. */
+const withChatLookupError = (operation: string) =>
+  withStoreError({
+    errorConstructor: ChatOperationFailed,
+    isPreservedFailure: isChatStorePreservedFailure,
+    operation,
+  });
+
+/**
+ * Personal-app scale: these reads feed sidebar lists, not analytics, so a
+ * hard ceiling keeps a runaway account from paging unbounded rows.
+ * Transcript reads stay complete by design.
+ */
+const CHAT_LIST_LIMIT = 200;
 
 function rowToChatSummary(row: ChatRow): ChatSummary {
   return {
@@ -33,21 +61,9 @@ function rowToChatSummary(row: ChatRow): ChatSummary {
   };
 }
 
-function toStoreError(operation: string) {
-  return (cause: unknown): ChatOperationFailed =>
-    new ChatOperationFailed({ cause, operation });
-}
-
-function withStoreError(operation: string) {
-  return <Success>(
-    effect: Effect.Effect<Success, unknown, never>
-  ): Effect.Effect<Success, ChatOperationFailed, never> =>
-    Effect.mapError(effect, toStoreError(operation));
-}
-
 export function createDrizzleChatStore(database: Database): ChatStoreContract {
   const requireChatRow = (chatId: string, userId: string) =>
-    withStoreError("requireChatRow")(
+    withChatError("requireChatRow")(
       Effect.tryPromise(() =>
         database
           .select({
@@ -72,7 +88,7 @@ export function createDrizzleChatStore(database: Database): ChatStoreContract {
     );
 
   const listMessageRecordsFor = (chatId: string) =>
-    withStoreError("listMessageRecords")(
+    withChatError("listMessageRecords")(
       Effect.tryPromise(() =>
         database
           .select({
@@ -83,7 +99,13 @@ export function createDrizzleChatStore(database: Database): ChatStoreContract {
           })
           .from(chatMessage)
           .where(eq(chatMessage.chatId, chatId))
-          .orderBy(asc(chatMessage.createdAt))
+          // seq is the transcript order; createdAt and id only break ties
+          // for rows written before seq existed.
+          .orderBy(
+            asc(chatMessage.seq),
+            asc(chatMessage.createdAt),
+            asc(chatMessage.id)
+          )
       )
     ).pipe(
       Effect.map((rows): ChatMessageRecord[] =>
@@ -98,7 +120,7 @@ export function createDrizzleChatStore(database: Database): ChatStoreContract {
 
   return {
     listChats: (userId) =>
-      withStoreError("listChats")(
+      withChatError("listChats")(
         Effect.tryPromise(() =>
           database
             .select({
@@ -110,6 +132,7 @@ export function createDrizzleChatStore(database: Database): ChatStoreContract {
             .from(chat)
             .where(eq(chat.userId, userId))
             .orderBy(desc(chat.updatedAt))
+            .limit(CHAT_LIST_LIMIT)
         )
       ).pipe(Effect.map((rows) => rows.map(rowToChatSummary))),
 
@@ -125,73 +148,8 @@ export function createDrizzleChatStore(database: Database): ChatStoreContract {
         )
       ),
 
-    createChat: (chatId, userId, title) =>
-      withStoreError("createChat")(
-        Effect.tryPromise(async () => {
-          const insertedRows = await database
-            .insert(chat)
-            .values({ id: chatId, title, userId })
-            .onConflictDoNothing({ target: chat.id })
-            .returning({
-              id: chat.id,
-              title: chat.title,
-              createdAt: chat.createdAt,
-              updatedAt: chat.updatedAt,
-            });
-          const insertedRow = insertedRows.at(0);
-          if (insertedRow) {
-            return rowToChatSummary(insertedRow);
-          }
-          const existingRows = await database
-            .select({
-              id: chat.id,
-              title: chat.title,
-              createdAt: chat.createdAt,
-              updatedAt: chat.updatedAt,
-            })
-            .from(chat)
-            .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
-            .limit(1);
-          const existingRow = existingRows.at(0);
-          if (existingRow) {
-            return rowToChatSummary(existingRow);
-          }
-          throw new ChatOperationFailed({
-            cause: new Error(
-              `Chat ${chatId} already exists for a different user`
-            ),
-            operation: "createChat",
-          });
-        })
-      ),
-
-    renameChat: (chatId, userId, title) =>
-      withStoreError("renameChat")(
-        Effect.tryPromise(() =>
-          database
-            .update(chat)
-            .set({ title })
-            .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
-            .returning({
-              id: chat.id,
-              title: chat.title,
-              createdAt: chat.createdAt,
-              updatedAt: chat.updatedAt,
-            })
-        )
-      ).pipe(
-        Effect.flatMap((rows) =>
-          Option.fromNullishOr(rows.at(0)).pipe(
-            Option.match({
-              onNone: () => Effect.fail(new ChatNotFound({ chatId })),
-              onSome: (row) => Effect.succeed(rowToChatSummary(row)),
-            })
-          )
-        )
-      ),
-
     deleteChat: (chatId, userId) =>
-      withStoreError("deleteChat")(
+      withChatError("deleteChat")(
         Effect.tryPromise(() =>
           database
             .delete(chat)
@@ -207,7 +165,7 @@ export function createDrizzleChatStore(database: Database): ChatStoreContract {
       ),
 
     ensureChatForUser: (chatId, userId) =>
-      withStoreError("ensureChatForUser")(
+      withChatLookupError("ensureChatForUser")(
         Effect.gen(function* ensureChat() {
           const insertedRows = yield* Effect.tryPromise(() =>
             database
@@ -236,7 +194,7 @@ export function createDrizzleChatStore(database: Database): ChatStoreContract {
       ),
 
     setMessageTitle: (chatId, userId, title) =>
-      withStoreError("setMessageTitle")(
+      withChatError("setMessageTitle")(
         Effect.tryPromise(() =>
           database
             .update(chat)
@@ -251,7 +209,7 @@ export function createDrizzleChatStore(database: Database): ChatStoreContract {
     ) =>
       requireChatRow(chatId, userId).pipe(
         Effect.flatMap(() =>
-          withStoreError("replaceMessages")(
+          withChatError("replaceMessages")(
             Effect.tryPromise(() =>
               database.transaction(async (transactionDatabase) => {
                 await transactionDatabase
@@ -260,13 +218,19 @@ export function createDrizzleChatStore(database: Database): ChatStoreContract {
                 if (messages.length === 0) {
                   return;
                 }
+                // seq is the message index (0-based): timestamps cannot
+                // order a transcript rewritten in one statement.
                 await transactionDatabase.insert(chatMessage).values(
                   messages.map(
-                    (message: Pick<UIMessage, "id" | "role" | "parts">) => ({
+                    (
+                      message: Pick<UIMessage, "id" | "role" | "parts">,
+                      index
+                    ) => ({
                       chatId,
                       id: message.id,
                       parts: message.parts,
                       role: message.role,
+                      seq: index,
                     })
                   )
                 );

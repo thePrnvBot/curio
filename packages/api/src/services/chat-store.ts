@@ -18,16 +18,6 @@ export interface ChatStoreContract {
     chatId: string,
     userId: string
   ) => Effect.Effect<ChatDetail, ChatNotFound | ChatOperationFailed>;
-  readonly createChat: (
-    chatId: string,
-    userId: string,
-    title: string
-  ) => Effect.Effect<ChatSummary, ChatOperationFailed>;
-  readonly renameChat: (
-    chatId: string,
-    userId: string,
-    title: string
-  ) => Effect.Effect<ChatSummary, ChatNotFound | ChatOperationFailed>;
   readonly deleteChat: (
     chatId: string,
     userId: string

@@ -2,26 +2,18 @@ import { Effect } from "effect";
 import { z } from "zod";
 
 import type { CurioRuntime } from "../composition/runtime";
+import { createSlidingWindowLimiter } from "../infrastructure/rate-limiter";
 import { ChatStore } from "../services/chat-store";
 import {
   protectedProcedure,
   respondInternalError,
   respondNotFound,
   router,
+  enforceRateLimit,
 } from "./trpc";
 
 const chatIdInputSchema = z.object({
   chatId: z.string().min(1).max(64),
-});
-
-const renameChatInputSchema = z.object({
-  chatId: z.string().min(1).max(64),
-  title: z.string().min(1).max(200),
-});
-
-const createChatInputSchema = z.object({
-  chatId: z.string().min(1).max(64),
-  title: z.string().min(1).max(200),
 });
 
 /** The chats store fails with exactly these two domain errors. */
@@ -30,23 +22,14 @@ const chatsErrorMapping = Effect.catchTags({
   ChatOperationFailed: respondInternalError,
 });
 
+/** Chat mutations are cheap writes; the window only stops runaway clients. */
+const chatMutationLimiter = createSlidingWindowLimiter({
+  limit: 30,
+  windowMs: 60_000,
+});
+
 export function createChatsRouter(runtime: CurioRuntime) {
   return router({
-    create: protectedProcedure
-      .input(createChatInputSchema)
-      .mutation(({ ctx, input }) =>
-        runtime.runPromise(
-          Effect.gen(function* create() {
-            const chatStore = yield* ChatStore;
-            return yield* chatStore.createChat(
-              input.chatId,
-              ctx.session.user.id,
-              input.title
-            );
-          }).pipe(chatsErrorMapping)
-        )
-      ),
-
     get: protectedProcedure.input(chatIdInputSchema).query(({ ctx, input }) =>
       runtime.runPromise(
         Effect.gen(function* get() {
@@ -75,8 +58,9 @@ export function createChatsRouter(runtime: CurioRuntime) {
 
     remove: protectedProcedure
       .input(chatIdInputSchema)
-      .mutation(({ ctx, input }) =>
-        runtime.runPromise(
+      .mutation(({ ctx, input }) => {
+        enforceRateLimit(chatMutationLimiter(ctx.session.user.id));
+        return runtime.runPromise(
           Effect.gen(function* remove() {
             const chatStore = yield* ChatStore;
             return yield* chatStore.deleteChat(
@@ -84,22 +68,7 @@ export function createChatsRouter(runtime: CurioRuntime) {
               ctx.session.user.id
             );
           }).pipe(chatsErrorMapping)
-        )
-      ),
-
-    rename: protectedProcedure
-      .input(renameChatInputSchema)
-      .mutation(({ ctx, input }) =>
-        runtime.runPromise(
-          Effect.gen(function* rename() {
-            const chatStore = yield* ChatStore;
-            return yield* chatStore.renameChat(
-              input.chatId,
-              ctx.session.user.id,
-              input.title
-            );
-          }).pipe(chatsErrorMapping)
-        )
-      ),
+        );
+      }),
   });
 }
