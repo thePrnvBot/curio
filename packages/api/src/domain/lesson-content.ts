@@ -1,4 +1,8 @@
-import type { LessonContent } from "@curio/db/schema/course";
+import type {
+  GuidedExplanationCursor,
+  GuidedExplanationFocus,
+  LessonContent,
+} from "@curio/db/schema/course";
 import { z } from "zod";
 
 /**
@@ -208,6 +212,77 @@ export type LessonContentToolPayload = z.infer<typeof lessonContentSchema>;
  * kind list in ./course. */
 export { lessonKindSchema } from "./course";
 
+/** 1-based lines and columns; storage rows are not schema-validated, so every
+ * authored number is clamped into the excerpt before the player sees it. */
+function clampInto(value: number, min: number, max: number): number {
+  return Math.min(Math.max(Math.round(value), min), max);
+}
+
+function normalizeGuidedCursor(
+  cursor: GuidedExplanationCursor | undefined,
+  source: string,
+  lines: readonly string[]
+): GuidedExplanationCursor | undefined {
+  if (cursor === undefined) {
+    return undefined;
+  }
+  const lineCount = Math.max(lines.length, 1);
+  const line = clampInto(cursor.line ?? 1, 1, lineCount);
+  const lineText = lines[line - 1] ?? "";
+  // A token the excerpt does not contain would pin the cursor nowhere, so it is
+  // dropped and the runtime resolver falls back to the narration.
+  const token =
+    cursor.token !== undefined &&
+    source.toLowerCase().includes(cursor.token.toLowerCase())
+      ? cursor.token
+      : undefined;
+  const column =
+    cursor.column === undefined
+      ? undefined
+      : clampInto(cursor.column, 1, Math.max(lineText.length + 1, 1));
+  // A cursor with neither a findable token nor a column has no target left.
+  if (token === undefined && column === undefined) {
+    return undefined;
+  }
+  return {
+    column,
+    length:
+      cursor.length === undefined
+        ? undefined
+        : clampInto(cursor.length, 0, Math.max(lineText.length, 1)),
+    line,
+    token,
+  };
+}
+
+/**
+ * Focus that points outside the excerpt is worse than no focus: the player
+ * dims every line and the floating cursor never lands. Lines outside the
+ * excerpt are dropped, the cursor is clamped to a real line, and a token the
+ * source does not contain is removed so the narration-based resolver takes
+ * over instead of a wrong target. Focus with no line left is dropped whole.
+ */
+export function normalizeGuidedFocus(
+  focus: GuidedExplanationFocus | undefined,
+  source: string
+): GuidedExplanationFocus | undefined {
+  if (focus === undefined) {
+    return undefined;
+  }
+  const lines = source.split("\n");
+  const lineCount = Math.max(lines.length, 1);
+  const focusLines = [...new Set(focus.lines)]
+    .filter((line) => line >= 1 && line <= lineCount)
+    .toSorted((left, right) => left - right);
+  if (focusLines.length === 0) {
+    return undefined;
+  }
+  const cursor = normalizeGuidedCursor(focus.cursor, source, lines);
+  return cursor === undefined
+    ? { lines: focusLines }
+    : { cursor, lines: focusLines };
+}
+
 /**
  * Maps a schema-validated content payload onto the stored `LessonContent`
  * shape (kinds normalize; optional fields get their stored defaults and
@@ -252,18 +327,13 @@ export function toStoredLessonContent(
               focus:
                 step.visual.focus === undefined
                   ? undefined
-                  : {
-                      cursor:
-                        step.visual.focus.cursor === undefined
-                          ? undefined
-                          : {
-                              column: step.visual.focus.cursor.column,
-                              length: step.visual.focus.cursor.length,
-                              line: step.visual.focus.cursor.line,
-                              token: step.visual.focus.cursor.token,
-                            },
-                      lines: step.visual.focus.lines,
-                    },
+                  : normalizeGuidedFocus(
+                      {
+                        cursor: step.visual.focus.cursor,
+                        lines: step.visual.focus.lines,
+                      },
+                      source
+                    ),
               kind: step.visual.kind,
               language: step.visual.language ?? rawContent.code?.language,
               source,
