@@ -24,6 +24,7 @@ When writing Effect code, consult the installed package sources under `node_modu
 - Do not configure Vitest to pass when no tests are found: an empty suite must fail the gate instead of passing vacuously.
 - When adding new pure helpers (e.g. parsers, validators, URL filters), export them and add unit tests in the same directory using the existing `.test.ts` convention.
 - `packages/db` includes a drift test that compares the Drizzle schema against the newest migration snapshot; if it fails after a schema change, run `pnpm db:generate` and commit the migration.
+- Local databases are **push-managed** (created with `drizzle-kit push`, no migration history), so `db:migrate` will fail on them with "already exists". After a schema change run `pnpm db:push` to apply it locally; the generated migration is for deployed databases.
 
 ## Dependencies
 
