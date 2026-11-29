@@ -494,7 +494,7 @@ function narrationCandidates(narration: string): NarrationCandidate[] {
     }
   }
 
-  const prose = narration.replace(BACKTICK_PATTERN, " ");
+  const prose = narration.replaceAll(BACKTICK_PATTERN, " ");
   for (const token of prose.split(/[^A-Za-z0-9_$]+/u)) {
     push(token, false);
   }
@@ -761,7 +761,7 @@ function chooseCursor(options: {
  *   points at a dimmed line.
  */
 export function resolveGuidedCodeFocus(options: {
-  readonly focus?: GuidedExplanationFocus;
+  readonly focus?: GuidedExplanationFocus | undefined;
   readonly narration: string;
   readonly source: string;
 }): GuidedCodeFocus | null {

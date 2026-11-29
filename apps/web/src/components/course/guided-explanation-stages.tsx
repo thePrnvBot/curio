@@ -355,7 +355,7 @@ function useGuidedCursorLayout(options: {
 /** Code stage with shiki highlighting, contrast-based line focus, and a
  * floating cursor that springs to the token being explained. */
 export function GuidedCodeStage(props: {
-  focus?: GuidedExplanationFocus;
+  focus?: GuidedExplanationFocus | undefined;
   language: string;
   narration: string;
   source: string;

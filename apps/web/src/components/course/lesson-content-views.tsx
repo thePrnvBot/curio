@@ -3,14 +3,104 @@ import type { LessonContent } from "@curio/api/domain/course";
 import { MessageResponse } from "@curio/ui/components/ai-elements/message";
 import { Button } from "@curio/ui/components/button";
 import { CheckIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { toEmbeddableVideo } from "./lesson-video";
 
+/** Why a lesson's content is missing, so the empty state tells the truth
+ * instead of guessing at one explanation for every gap. */
+export type LessonEmptyReason =
+  | "generating"
+  | "queue-failed"
+  | "stalled"
+  | "legacy";
+
+export interface LessonEmptyState {
+  readonly reason: LessonEmptyReason;
+  /** Queue the Director's generation run again ("queue-failed"). */
+  readonly onRetryGeneration?: () => void;
+  /** Refetch the course structure now ("stalled"). */
+  readonly onRefresh?: () => void;
+}
+
+function LessonEmptyView({
+  emptyState,
+}: {
+  emptyState: LessonEmptyState;
+}): ReactElement {
+  if (emptyState.reason === "generating") {
+    return (
+      <div className="surface-card flex flex-col items-center gap-1.5 p-6 text-center">
+        <p className="flex items-center gap-2 font-medium">
+          <span
+            aria-hidden="true"
+            className="bg-brand size-2 shrink-0 rounded-full motion-safe:animate-pulse"
+          />
+          The Director is still writing this lesson
+        </p>
+        <p className="text-muted-foreground text-sm">
+          It will appear here as it lands — keep this page open or check back
+          shortly.
+        </p>
+      </div>
+    );
+  }
+  if (emptyState.reason === "queue-failed") {
+    return (
+      <div className="surface-card flex flex-col items-center gap-1.5 p-6 text-center">
+        <p className="font-medium">Couldn&apos;t queue this lesson</p>
+        <p className="text-muted-foreground text-sm">
+          The Director didn&apos;t start writing it. Try queueing it again.
+        </p>
+        <Button
+          className="mt-2"
+          onClick={() => {
+            emptyState.onRetryGeneration?.();
+          }}
+          size="sm"
+          variant="outline"
+        >
+          Try queueing again
+        </Button>
+      </div>
+    );
+  }
+  if (emptyState.reason === "stalled") {
+    return (
+      <div className="surface-card flex flex-col items-center gap-1.5 p-6 text-center">
+        <p className="font-medium">Still generating — check back or refresh</p>
+        <p className="text-muted-foreground text-sm">
+          This lesson is taking longer than usual, so the page stopped checking
+          automatically. Refresh to pick up the latest.
+        </p>
+        <Button
+          className="mt-2"
+          onClick={() => {
+            emptyState.onRefresh?.();
+          }}
+          size="sm"
+          variant="outline"
+        >
+          Refresh now
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="surface-card p-6 text-center">
+      <p className="font-medium">This lesson has no content yet</p>
+      <p className="text-muted-foreground mt-1 text-sm">
+        It was created before the full course pages shipped. Ask the Director to
+        rebuild it for finished content.
+      </p>
+    </div>
+  );
+}
+
 interface RecapQuestion {
   readonly answerIndex: number;
-  readonly explanation?: string;
+  readonly explanation?: string | undefined;
   readonly options: readonly string[];
   readonly prompt: string;
 }
@@ -34,7 +124,7 @@ function optionClass({
     if (isPicked) {
       return `${OPTION_BASE_CLASS} border-destructive/50 bg-destructive/5 text-destructive`;
     }
-    return `${OPTION_BASE_CLASS} text-muted-foreground/60`;
+    return `${OPTION_BASE_CLASS} text-muted-foreground`;
   }
   return isPicked
     ? `${OPTION_BASE_CLASS} border-brand/40 bg-brand/10 text-foreground`
@@ -76,6 +166,17 @@ function RecapExerciseView(props: {
     Record<number, number | undefined>
   >({});
   const [checked, setChecked] = useState(false);
+  // Set by the "Check answers" button so the score summary takes focus once
+  // the radios become disabled — without this, focus silently drops to <body>.
+  const focusSummaryRef = useRef(false);
+  const statusTextRef = useRef<HTMLOutputElement | null>(null);
+
+  useEffect(() => {
+    if (checked && focusSummaryRef.current) {
+      focusSummaryRef.current = false;
+      statusTextRef.current?.focus();
+    }
+  }, [checked]);
 
   const allAnswered = props.questions.every(
     (_question, questionIndex) => pickedOptions[questionIndex] !== undefined
@@ -160,18 +261,18 @@ function RecapExerciseView(props: {
                     }}
                     type="radio"
                   />
-                  <span className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere">
+                  <span className="min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap">
                     {option}
                   </span>
                   {checked && optionIndex === question.answerIndex && (
-                    <span className="shrink-0 pt-0.5 text-xs font-medium opacity-70">
+                    <span className="text-muted-foreground shrink-0 pt-0.5 text-xs font-medium">
                       correct
                     </span>
                   )}
                   {checked &&
                     pickedOption === optionIndex &&
                     !isPickedCorrect && (
-                      <span className="shrink-0 pt-0.5 text-xs font-medium opacity-70">
+                      <span className="text-muted-foreground shrink-0 pt-0.5 text-xs font-medium">
                         your answer
                       </span>
                     )}
@@ -197,7 +298,13 @@ function RecapExerciseView(props: {
       })}
 
       <div className="mt-3 flex items-center justify-between gap-4">
-        <p className="text-muted-foreground text-xs">{statusText}</p>
+        <output
+          className="text-muted-foreground focus-visible:ring-ring rounded-sm text-xs focus-visible:ring-2 focus-visible:outline-none"
+          ref={statusTextRef}
+          tabIndex={-1}
+        >
+          {statusText}
+        </output>
         <div className="flex items-center gap-2">
           {checked && !allCorrect ? (
             <Button onClick={resetAnswers} size="sm" variant="outline">
@@ -208,6 +315,7 @@ function RecapExerciseView(props: {
             <Button
               disabled={!allAnswered}
               onClick={() => {
+                focusSummaryRef.current = true;
                 setChecked(true);
               }}
               size="sm"
@@ -222,6 +330,10 @@ function RecapExerciseView(props: {
 }
 
 export function LessonContentView(props: {
+  /** How to explain a lesson with no content yet. The route supplies the
+   * reason it believes applies; omitted falls back to the common case
+   * (the Director is writing the lesson right now). */
+  emptyState?: LessonEmptyState | undefined;
   lesson: {
     readonly completed: boolean;
     readonly content: LessonContent | null;
@@ -237,13 +349,9 @@ export function LessonContentView(props: {
 
   if (content === null) {
     return (
-      <div className="surface-card p-6 text-center">
-        <p className="font-medium">Content for this lesson is on its way</p>
-        <p className="text-muted-foreground mt-1 text-sm">
-          This lesson was created before the full course pages shipped. Ask the
-          Director to rebuild it for finished content.
-        </p>
-      </div>
+      <LessonEmptyView
+        emptyState={props.emptyState ?? { reason: "generating" }}
+      />
     );
   }
 

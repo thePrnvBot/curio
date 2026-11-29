@@ -126,7 +126,7 @@ export function CardActions({
         <AlertDialogHeader>
           <AlertDialogTitle>{`Delete "${title}"?`}</AlertDialogTitle>
           <AlertDialogDescription>
-            The course and its lessons - including progress - are removed
+            The course and its lessons — including progress — are removed
             permanently. This cannot be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -145,7 +145,7 @@ export function CardActions({
               confirmDelete();
             }}
           >
-            {deleteCourse.isPending ? "Deleting..." : "Delete course"}
+            {deleteCourse.isPending ? "Deleting…" : "Delete course"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

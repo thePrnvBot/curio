@@ -1,8 +1,9 @@
 import type { LessonContent } from "@curio/api/domain/course";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { LessonContentView } from "./lesson-content-views";
+import type { LessonEmptyState } from "./lesson-content-views";
 
 const LONG_OPTION =
   "The number of Durable Objects a single container can host across every region and every deployment, out of the documented total of 28";
@@ -40,6 +41,65 @@ function renderRecap(content: LessonContent = RECAP_CONTENT) {
     />
   );
 }
+
+function renderEmptyLesson(emptyState: LessonEmptyState) {
+  return render(
+    <LessonContentView
+      emptyState={emptyState}
+      lesson={{
+        completed: false,
+        content: null,
+        id: "lesson-empty",
+        kind: "cards",
+        position: 2,
+        title: "Empty lesson",
+      }}
+    />
+  );
+}
+
+describe("lesson empty states", () => {
+  it("says the Director is still writing while the lesson generates", () => {
+    renderEmptyLesson({ reason: "generating" });
+
+    expect(
+      screen.getByText("The Director is still writing this lesson")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/It will appear here as it lands/u)
+    ).toBeInTheDocument();
+  });
+
+  it("offers a retry when queueing the generation failed", () => {
+    const onRetryGeneration = vi.fn();
+    renderEmptyLesson({ onRetryGeneration, reason: "queue-failed" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Try queueing again" }));
+
+    expect(onRetryGeneration).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers a refresh when polling has stopped", () => {
+    const onRefresh = vi.fn();
+    renderEmptyLesson({ onRefresh, reason: "stalled" });
+
+    expect(
+      screen.getByText("Still generating — check back or refresh")
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh now" }));
+
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the rebuild suggestion for a genuine legacy lesson", () => {
+    renderEmptyLesson({ reason: "legacy" });
+
+    expect(
+      screen.getByText(/created before the full course pages shipped/u)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/still writing this lesson/iu)).toBeNull();
+  });
+});
 
 describe("recap exercise options", () => {
   it("renders long option text in full", () => {
@@ -84,5 +144,20 @@ describe("recap exercise options", () => {
       screen.getByText("All correct - move on when ready.")
     ).toBeInTheDocument();
     expect(screen.getByText("correct")).toBeInTheDocument();
+  });
+
+  it("moves focus to the score summary after checking answers", () => {
+    renderRecap();
+
+    fireEvent.click(
+      screen.getByText(
+        "It fences off stale owners, so only the current owner's writes commit"
+      )
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Check answers" }));
+
+    // The radios become disabled on check, which would otherwise drop
+    // focus to <body>; the summary owns it instead.
+    expect(screen.getByRole("status")).toHaveFocus();
   });
 });

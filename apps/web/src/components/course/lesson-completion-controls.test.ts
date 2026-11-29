@@ -60,9 +60,9 @@ describe("completionReducer", () => {
   it("ignores terminal actions from completed state", () => {
     const state: CompletionState = { kind: "completed", badgeLabel: null };
     expect(completionReducer(state, { type: "start" })).toBe(state);
-    expect(
-      completionReducer(state, { type: "success", badgeLabel: "X" })
-    ).toBe(state);
+    expect(completionReducer(state, { type: "success", badgeLabel: "X" })).toBe(
+      state
+    );
     expect(completionReducer(state, { type: "error" })).toBe(state);
   });
 });

@@ -15,10 +15,16 @@ import type {
 } from "@/components/courses-index/section-shared";
 import { PageContainer, PageHeader } from "@/components/page-layout";
 import { CoursesPageSkeleton } from "@/components/page-skeletons";
+import { createRouteHead } from "@/utils/route-head";
 import { useTRPC } from "@/utils/trpc";
 
 export const Route = createFileRoute("/_auth/courses/")({
   component: CoursesRoute,
+  head: createRouteHead({
+    description:
+      "Courses the Director built for you, with progress that picks up where you left off.",
+    title: "Courses",
+  }),
   pendingComponent: CoursesPageSkeleton,
 });
 
