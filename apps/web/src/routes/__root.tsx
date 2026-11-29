@@ -30,6 +30,44 @@ export interface RouterAppContext {
   queryClient: QueryClient;
 }
 
+/** Mirrors the `--background` token in packages/ui globals.css so browser
+ * chrome matches the page in both modes. */
+const THEME_COLOR_LIGHT = "oklch(0.976 0.006 150)";
+const THEME_COLOR_DARK = "oklch(0.105 0.004 160)";
+
+const SITE_DESCRIPTION =
+  "Curio turns any prompt into a personal course — guided teaching, exercises on the go, and progress that keeps track of itself.";
+
+/**
+ * Runs before hydration so dark-mode users never see a light flash.
+ *
+ * It replicates what next-themes (attribute="class", defaultTheme "system",
+ * storage key "theme") does on mount: resolve the stored preference — system
+ * falls back to `prefers-color-scheme` — then set the `light`/`dark` class
+ * and `color-scheme` on the root element. next-themes takes over afterwards
+ * and lands on the same state, so hydration never fights this script.
+ */
+const THEME_BOOT_SCRIPT = `
+(function () {
+  try {
+    var stored = localStorage.getItem("theme");
+    var theme = stored === null ? "system" : stored;
+    var resolved =
+      theme === "system"
+        ? window.matchMedia("(prefers-color-scheme: dark)").matches
+          ? "dark"
+          : "light"
+        : theme;
+    var root = document.documentElement;
+    root.classList.remove("light", "dark");
+    root.classList.add(resolved);
+    if (resolved === "light" || resolved === "dark") {
+      root.style.colorScheme = resolved;
+    }
+  } catch (_error) {}
+})();
+`;
+
 export const Route = createRootRouteWithContext<RouterAppContext>()({
   head: () => ({
     meta: [
@@ -40,8 +78,39 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
         name: "viewport",
         content: "width=device-width, initial-scale=1",
       },
+      // Fallback only: every content route sets its own title.
       {
         title: "Curio",
+      },
+      {
+        name: "description",
+        content: SITE_DESCRIPTION,
+      },
+      {
+        property: "og:title",
+        content: "Curio",
+      },
+      {
+        property: "og:description",
+        content: SITE_DESCRIPTION,
+      },
+      {
+        property: "og:site_name",
+        content: "Curio",
+      },
+      {
+        name: "twitter:card",
+        content: "summary",
+      },
+      {
+        media: "(prefers-color-scheme: light)",
+        name: "theme-color",
+        content: THEME_COLOR_LIGHT,
+      },
+      {
+        media: "(prefers-color-scheme: dark)",
+        name: "theme-color",
+        content: THEME_COLOR_DARK,
       },
       {
         httpEquiv: "Content-Security-Policy",
@@ -52,6 +121,16 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
       {
         rel: "stylesheet",
         href: appCss,
+      },
+      {
+        rel: "icon",
+        type: "image/svg+xml",
+        href: "/favicon.svg",
+      },
+    ],
+    scripts: [
+      {
+        children: THEME_BOOT_SCRIPT,
       },
     ],
   }),
@@ -79,12 +158,22 @@ function RootDocument() {
         <HeadContent />
       </head>
       <body suppressHydrationWarning>
+        {/* First tab stop: keyboard users can jump past the nav dock. */}
+        <a
+          className="bg-background focus-visible:ring-ring sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-100 focus:rounded-md focus:px-3 focus:py-1.5 focus:text-[13px] focus:font-medium focus:shadow-md focus:outline-none focus-visible:ring-2"
+          href="#main-content"
+        >
+          Skip to content
+        </a>
         <ThemeProvider {...themeProviderProps}>
           <div className="flex h-svh flex-col">
             {/* Floating nav dock: fixed, so the content column owns the
               full viewport height and clears the dock with pt-14. */}
             <Header />
-            <main className="flex min-h-0 flex-1 flex-col pt-14">
+            <main
+              className="flex min-h-0 flex-1 flex-col pt-14"
+              id="main-content"
+            >
               <Outlet />
             </main>
           </div>

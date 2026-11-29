@@ -4,7 +4,6 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@curio/ui/components/dropdown-menu";
@@ -21,16 +20,25 @@ import { playInteractionCue } from "@/utils/sound";
 function AccountMenuContent({
   session,
 }: {
-  session: { user: { email: string } };
+  session: { user: { email: string; name?: string | null } };
 }): ReactElement {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   return (
     <DropdownMenuContent className="bg-card">
       <DropdownMenuGroup>
-        <DropdownMenuLabel>My Account</DropdownMenuLabel>
+        {/* Signed-in identity: inert text, not a menu item pretending to be
+          one. Menu items announce themselves as actionable; the email is
+          informational. */}
+        <div className="px-2 pt-1.5 pb-1 text-left">
+          <p className="text-foreground truncate text-[13px] font-medium">
+            {session.user.name}
+          </p>
+          <p className="text-muted-foreground truncate text-xs">
+            {session.user.email}
+          </p>
+        </div>
         <DropdownMenuSeparator />
-        <DropdownMenuItem>{session.user.email}</DropdownMenuItem>
         <DropdownMenuItem
           variant="destructive"
           onClick={() => {
@@ -48,7 +56,7 @@ function AccountMenuContent({
             });
           }}
         >
-          Sign Out
+          Sign out
         </DropdownMenuItem>
       </DropdownMenuGroup>
     </DropdownMenuContent>

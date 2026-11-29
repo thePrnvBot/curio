@@ -6,26 +6,38 @@ import { AppPageSkeleton } from "@/components/page-skeletons";
 import { VoiceBackgroundService } from "@/components/voice-background-service";
 import { getUser } from "@/functions/get-user";
 import { subscribeToChatFinish } from "@/utils/chat-runtime";
+import { createRouteHead } from "@/utils/route-head";
 import { useTRPC } from "@/utils/trpc";
 
 export const Route = createFileRoute("/_auth")({
   component: AuthLayout,
+  // Fallback head for authenticated pages: a route with its own head
+  // (every content route has one) overrides this title and description.
+  head: createRouteHead({
+    description:
+      "Your chats, courses and progress in Curio — pick up where you left off.",
+    title: "",
+  }),
   // The session check gates every authenticated page; keep the shell filled
   // while it resolves instead of a blank frame.
   pendingComponent: () => <AppPageSkeleton />,
-  beforeLoad: async () => {
+  beforeLoad: async ({ location }) => {
     const session = await getUser();
     if (!session) {
+      // Deep links survive the sign-in detour: the destination rides the
+      // login search params and the login page follows it afterwards.
       throw redirect({
         to: "/login",
+        search: { redirect: location.href },
       });
     }
     return { session };
   },
-  loader: ({ context }) => {
+  loader: ({ context, location }) => {
     if (!context.session) {
       throw redirect({
         to: "/login",
+        search: { redirect: location.href },
       });
     }
   },

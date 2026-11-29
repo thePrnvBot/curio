@@ -2,7 +2,7 @@ export interface PublicSessionUser {
   readonly id: string;
   readonly name: string;
   readonly email: string;
-  readonly image?: string | null;
+  readonly image?: string | null | undefined;
 }
 
 export interface PublicSession {

@@ -5,6 +5,16 @@ export const PALETTE_GROUPS = ["Pages", "Actions", "Chats", "Courses"] as const;
 export type PaletteGroup = (typeof PALETTE_GROUPS)[number];
 
 /**
+ * Chat id from a /chat/<id> pathname, or null when the learner is not
+ * inside a specific conversation (the palette only offers "delete this
+ * chat" for the chat being viewed).
+ */
+export function currentChatId(pathname: string): string | null {
+  const match = /^\/chat\/(?<chatId>[^/]+)/u.exec(pathname);
+  return match === null ? null : (match.groups?.chatId ?? null);
+}
+
+/**
  * Order groups by where the learner is: chats first inside a conversation,
  * courses first inside a course, everything else by importance.
  */

@@ -157,10 +157,11 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
         const isActive = navLinkIndex === activeIndex;
         return (
           <Link
+            aria-current={isActive ? "page" : undefined}
             className={
               isActive
-                ? "text-primary-foreground relative z-10 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors"
-                : "text-muted-foreground hover:text-foreground relative z-10 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors"
+                ? "text-primary-foreground focus-visible:ring-ring relative z-10 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2"
+                : "text-muted-foreground hover:text-foreground focus-visible:ring-ring relative z-10 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2"
             }
             data-cue="navigate"
             key={navLink.to}
@@ -260,13 +261,14 @@ function MobileDock({ onOpenCommand }: { onOpenCommand: () => void }) {
               // always contrasts with the menu surface; the item keeps that
               // fill while highlighted instead of swapping in the hover tint.
               const itemClassName = isActive
-                ? "bg-primary! text-primary-foreground! data-[highlighted]:bg-primary!"
-                : "text-muted-foreground data-[highlighted]:text-foreground data-[highlighted]:bg-foreground/[0.06]!";
+                ? "bg-primary! text-primary-foreground! focus-visible:ring-ring data-[highlighted]:bg-primary! rounded-md outline-none focus-visible:ring-2"
+                : "text-muted-foreground focus-visible:ring-ring rounded-md data-[highlighted]:text-foreground data-[highlighted]:bg-foreground/[0.06]! outline-none focus-visible:ring-2";
               return (
                 <DropdownMenuItem
                   key={navLink.to}
                   render={
                     <Link
+                      aria-current={isActive ? "page" : undefined}
                       className={itemClassName}
                       data-cue="navigate"
                       to={navLink.to}

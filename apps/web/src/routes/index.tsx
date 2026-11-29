@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   ArrowRightIcon,
   ArrowUpRightIcon,
@@ -8,10 +8,22 @@ import {
   Trophy,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { useState } from "react";
 
 import AnimatedContent from "@/components/animated-content";
 import { LandingBackground } from "@/components/landing-background";
 import SplitText from "@/components/split-text";
+import { authClient } from "@/lib/auth-client";
+
+/**
+ * The chat route consumes (and clears) this key after landing on it: the
+ * prompt typed on the landing page starts the learner's first conversation.
+ */
+const PENDING_PROMPT_STORAGE_KEY = "curio:pending-prompt";
+
+const LANDING_TITLE = "Curio — Learn anything, your way";
+const LANDING_DESCRIPTION =
+  "Name any topic and Curio builds a course for it — guided teaching, exercises on the go, and progress that remembers.";
 
 const FEATURES: {
   icon: LucideIcon;
@@ -73,6 +85,66 @@ const EXAMPLE_COURSES = [
 
 const CURRENT_YEAR = new Date().getFullYear();
 
+/**
+ * The hero affordance is a real input: whatever the learner types is carried
+ * through to the chat (across the sign-in detour when logged out), so the
+ * first message is already waiting when the Director opens.
+ */
+function HeroPromptForm() {
+  const navigate = useNavigate();
+  const { data: session } = authClient.useSession();
+  const [prompt, setPrompt] = useState("");
+
+  function handleSubmit(): void {
+    const trimmed = prompt.trim();
+    if (trimmed !== "") {
+      window.localStorage.setItem(PENDING_PROMPT_STORAGE_KEY, trimmed);
+    }
+    if (session === null || session === undefined) {
+      void navigate({
+        search: { redirect: "/chat" },
+        to: "/login",
+      });
+      return;
+    }
+    void navigate({ to: "/chat" });
+  }
+
+  return (
+    <form
+      className="group border-border bg-card hover:border-foreground/20 focus-within:border-ring flex items-center gap-3 rounded-xl border p-1 pl-3.5 text-left shadow-xs shadow-black/[0.03] transition-[border-color,box-shadow] duration-200 focus-within:shadow-xs focus-within:shadow-black/[0.05]"
+      data-cue="navigate"
+      onSubmit={(event) => {
+        event.preventDefault();
+        handleSubmit();
+      }}
+    >
+      <Sparkles className="text-brand size-4 shrink-0" aria-hidden="true" />
+      <input
+        aria-label="What do you want to learn?"
+        className="text-foreground placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+        maxLength={2000}
+        onChange={(event) => {
+          setPrompt(event.target.value);
+        }}
+        placeholder="What do you want to learn?"
+        type="text"
+        value={prompt}
+      />
+      <button
+        className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none"
+        type="submit"
+      >
+        Start
+        <ArrowRightIcon
+          aria-hidden="true"
+          className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
+        />
+      </button>
+    </form>
+  );
+}
+
 function HomeComponent() {
   return (
     <div className="bg-background text-foreground">
@@ -102,23 +174,7 @@ function HomeComponent() {
             distance={24}
             className="mt-10 w-full max-w-lg"
           >
-            <Link
-              className="group border-border bg-card hover:border-foreground/20 focus-visible:ring-ring flex items-center gap-3 rounded-xl border p-1 pl-3.5 text-left shadow-xs shadow-black/[0.03] transition-[border-color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:outline-none"
-              data-cue="navigate"
-              to="/chat"
-            >
-              <Sparkles className="text-brand size-4 shrink-0" />
-              <span className="text-muted-foreground group-hover:text-foreground min-w-0 flex-1 truncate text-[13px] transition-colors">
-                What do you want to learn?
-              </span>
-              <span className="bg-primary text-primary-foreground flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium">
-                Start
-                <ArrowRightIcon
-                  aria-hidden="true"
-                  className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
-                />
-              </span>
-            </Link>
+            <HeroPromptForm />
           </AnimatedContent>
 
           <AnimatedContent delay={0.8} distance={16} className="mt-5">
@@ -289,5 +345,15 @@ function HomeComponent() {
 }
 
 export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: LANDING_TITLE },
+      { name: "description", content: LANDING_DESCRIPTION },
+      { property: "og:title", content: LANDING_TITLE },
+      { property: "og:description", content: LANDING_DESCRIPTION },
+      { property: "og:site_name", content: "Curio" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: HomeComponent,
 });

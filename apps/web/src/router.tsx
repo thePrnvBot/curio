@@ -13,13 +13,21 @@ import {
   RouteNotFoundComponent,
 } from "./components/route-fallbacks";
 import { routeTree } from "./routeTree.gen";
+import { shouldShowToast } from "./utils/toast-dedupe";
 import { TRPCProvider } from "./utils/trpc";
 
 function createQueryClient() {
   return new QueryClient({
     queryCache: new QueryCache({
       onError: (error, query) => {
-        toast.error(error.message, {
+        // Shared queries re-error per route and streams re-fire per
+        // reconnection; identical failures collapse into one toast instead
+        // of stacking duplicates.
+        const message = error.message || "Could not load this data.";
+        if (!shouldShowToast(`query-error:${message}`)) {
+          return;
+        }
+        toast.error(message, {
           action: {
             label: "retry",
             onClick: () => {
@@ -90,7 +98,18 @@ async function serverFetch(
 }
 
 const trpcClient = createTRPCClient<AppRouter>({
-  links: [httpBatchLink({ url: "/api/trpc", fetch: serverFetch })],
+  links: [
+    httpBatchLink({
+      url: "/api/trpc",
+      // tRPC's FetchEsque accepts a wider init (signal: AbortSignal | undefined)
+      // than the DOM lib's RequestInit models under exactOptionalPropertyTypes.
+      // The adapter's fetch implementations all tolerate an undefined signal,
+      // so the narrow cast is the honest boundary rather than widening the
+      // whole function signature.
+      fetch: (input, init) =>
+        serverFetch(input, init as RequestInit | undefined),
+    }),
+  ],
 });
 export const getRouter = () => {
   const queryClient = createQueryClient();

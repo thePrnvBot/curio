@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  currentChatId,
   filterPaletteEntries,
   matchesPaletteQuery,
   paletteGroupOrder,
@@ -67,5 +68,17 @@ describe("command palette", () => {
       "Chats",
       "Courses",
     ]);
+  });
+
+  it("extracts the chat id from a conversation pathname", () => {
+    expect(currentChatId("/chat/abc-123")).toBe("abc-123");
+    expect(currentChatId("/chat/abc/def")).toBe("abc");
+  });
+
+  it("returns null outside a specific conversation", () => {
+    expect(currentChatId("/chat")).toBeNull();
+    expect(currentChatId("/chat/")).toBeNull();
+    expect(currentChatId("/courses/abc")).toBeNull();
+    expect(currentChatId("/settings")).toBeNull();
   });
 });
