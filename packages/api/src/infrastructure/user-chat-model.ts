@@ -1,6 +1,7 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel } from "ai";
+import { Effect } from "effect";
 
 import { ModelCredentialRequired } from "../domain/model-settings";
 
@@ -36,35 +37,45 @@ export interface ServerFallbacks {
 }
 
 /**
- * Builds the LanguageModel for one user's provider choice.
+ * Builds the LanguageModel for one user's provider choice as an Effect, so
+ * the credential guard surfaces as a typed failure instead of a throw: a
+ * thrown ModelCredentialRequired inside a gen would become a defect and
+ * answer 500 instead of the actionable 400.
  *
  * The discriminated config makes a credential-less compatible endpoint
- * unrepresentable, and the runtime guard fails closed for values that bypassed
- * the type (persisted rows written before validation, untyped callers). Server
- * fallbacks are only accepted by the fixed OpenAI overload, so the compatible
- * branch has no deployment-key parameter at all.
+ * unrepresentable, and the runtime guard fails closed for values that
+ * bypassed the type (persisted rows written before validation, untyped
+ * callers). Server fallbacks are only accepted by the fixed OpenAI
+ * overload, so the compatible branch has no deployment-key parameter at
+ * all.
  */
 export function createUserChatModel(
   settings: OpenAiChatModelConfig,
   chatId: string,
   fallbacks: ServerFallbacks
-): LanguageModel;
+): Effect.Effect<LanguageModel>;
 export function createUserChatModel(
   settings: OpenAiCompatibleChatModelConfig,
   chatId: string
-): LanguageModel;
+): Effect.Effect<LanguageModel, ModelCredentialRequired>;
 export function createUserChatModel(
   settings: UserChatModelConfig,
   chatId: string,
   fallbacks?: ServerFallbacks
-): LanguageModel {
+): Effect.Effect<LanguageModel, ModelCredentialRequired> {
   if (settings.provider === "openai") {
     if (fallbacks === undefined) {
-      throw new Error("The fixed OpenAI provider requires server fallbacks");
+      // Programming error (miscomposed server layer), not a user-facing
+      // failure: die so it is loud in the logs instead of answerable.
+      return Effect.die(
+        new Error("The fixed OpenAI provider requires server fallbacks")
+      );
     }
-    return createOpenAI({
-      apiKey: settings.apiKey ?? fallbacks.serverOpenAiApiKey,
-    })(settings.model);
+    return Effect.sync(() =>
+      createOpenAI({
+        apiKey: settings.apiKey ?? fallbacks.serverOpenAiApiKey,
+      })(settings.model)
+    );
   }
 
   if (
@@ -73,18 +84,22 @@ export function createUserChatModel(
     typeof settings.baseUrl !== "string" ||
     settings.baseUrl.trim() === ""
   ) {
-    throw new ModelCredentialRequired({
-      baseUrl: typeof settings.baseUrl === "string" ? settings.baseUrl : "",
-      provider: settings.provider,
-    });
+    return Effect.fail(
+      new ModelCredentialRequired({
+        baseUrl: typeof settings.baseUrl === "string" ? settings.baseUrl : "",
+        provider: settings.provider,
+      })
+    );
   }
 
-  const compatible = createOpenAICompatible({
-    apiKey: settings.apiKey,
-    baseURL: settings.baseUrl,
-    headers: { [settings.sessionHeaderName]: chatId },
-    includeUsage: true,
-    name: "curio-openai-compatible",
+  return Effect.sync(() => {
+    const compatible = createOpenAICompatible({
+      apiKey: settings.apiKey,
+      baseURL: settings.baseUrl,
+      headers: { [settings.sessionHeaderName]: chatId },
+      includeUsage: true,
+      name: "curio-openai-compatible",
+    });
+    return compatible.chatModel(settings.model);
   });
-  return compatible.chatModel(settings.model);
 }

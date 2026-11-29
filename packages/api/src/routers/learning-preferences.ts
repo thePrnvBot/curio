@@ -3,8 +3,14 @@ import { z } from "zod";
 
 import type { CurioRuntime } from "../composition/runtime";
 import { MAX_CUSTOM_INSTRUCTIONS_LENGTH } from "../domain/learning-preferences";
+import { createSlidingWindowLimiter } from "../infrastructure/rate-limiter";
 import { LearningPreferencesStore } from "../services/learning-preferences-store";
-import { protectedProcedure, respondInternalError, router } from "./trpc";
+import {
+  protectedProcedure,
+  respondInternalError,
+  router,
+  enforceRateLimit,
+} from "./trpc";
 
 const customInstructionsInputSchema = z.object({
   customInstructions: z
@@ -17,6 +23,12 @@ const customInstructionsInputSchema = z.object({
 
 const learningPreferencesErrorMapping = Effect.catchTags({
   LearningPreferencesOperationFailed: respondInternalError,
+});
+
+/** Preferences saves are rare; the window only stops runaway clients. */
+const learningPreferencesMutationLimiter = createSlidingWindowLimiter({
+  limit: 30,
+  windowMs: 60_000,
 });
 
 export function createLearningPreferencesRouter(runtime: CurioRuntime) {
@@ -32,8 +44,11 @@ export function createLearningPreferencesRouter(runtime: CurioRuntime) {
 
     set: protectedProcedure
       .input(customInstructionsInputSchema)
-      .mutation(({ ctx, input }) =>
-        runtime.runPromise(
+      .mutation(({ ctx, input }) => {
+        enforceRateLimit(
+          learningPreferencesMutationLimiter(ctx.session.user.id)
+        );
+        return runtime.runPromise(
           Effect.gen(function* setLearningPreferences() {
             const store = yield* LearningPreferencesStore;
             return yield* store.set({
@@ -41,7 +56,7 @@ export function createLearningPreferencesRouter(runtime: CurioRuntime) {
               userId: ctx.session.user.id,
             });
           }).pipe(learningPreferencesErrorMapping)
-        )
-      ),
+        );
+      }),
   });
 }

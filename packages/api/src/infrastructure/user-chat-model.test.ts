@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ModelCredentialRequired } from "../domain/model-settings";
@@ -37,7 +38,7 @@ describe("createUserChatModel", () => {
     });
   });
 
-  it("refuses to build a compatible model without a user key", () => {
+  it("refuses to build a compatible model without a user key", async () => {
     // The type forbids this shape; old persisted rows and untyped callers can
     // still produce it, so the runtime guard must fail closed.
     const unsafeConfig = {
@@ -48,13 +49,18 @@ describe("createUserChatModel", () => {
       sessionHeaderName: SESSION_HEADER,
     } as unknown as OpenAiCompatibleChatModelConfig;
 
-    expect(() =>
-      createUserChatModel(unsafeConfig, "chat-1")
-    ).toThrow(ModelCredentialRequired);
+    const outcome = await Effect.runPromise(
+      Effect.result(createUserChatModel(unsafeConfig, "chat-1"))
+    );
+
+    expect(outcome._tag).toBe("Failure");
+    if (outcome._tag === "Failure") {
+      expect(outcome.failure).toBeInstanceOf(ModelCredentialRequired);
+    }
     expect(sdkMocks.createOpenAICompatible).not.toHaveBeenCalled();
   });
 
-  it("refuses to build a compatible model without a base URL", () => {
+  it("refuses to build a compatible model without a base URL", async () => {
     const unsafeConfig = {
       apiKey: USER_KEY,
       baseUrl: null,
@@ -63,22 +69,29 @@ describe("createUserChatModel", () => {
       sessionHeaderName: SESSION_HEADER,
     } as unknown as OpenAiCompatibleChatModelConfig;
 
-    expect(() =>
-      createUserChatModel(unsafeConfig, "chat-1")
-    ).toThrow(ModelCredentialRequired);
+    const outcome = await Effect.runPromise(
+      Effect.result(createUserChatModel(unsafeConfig, "chat-1"))
+    );
+
+    expect(outcome._tag).toBe("Failure");
+    if (outcome._tag === "Failure") {
+      expect(outcome.failure).toBeInstanceOf(ModelCredentialRequired);
+    }
     expect(sdkMocks.createOpenAICompatible).not.toHaveBeenCalled();
   });
 
-  it("builds a compatible model with the user's key and base URL", () => {
-    const model = createUserChatModel(
-      {
-        apiKey: USER_KEY,
-        baseUrl: CUSTOM_BASE_URL,
-        model: "test-model",
-        provider: "openai-compatible",
-        sessionHeaderName: SESSION_HEADER,
-      },
-      "chat-42"
+  it("builds a compatible model with the user's key and base URL", async () => {
+    const model = await Effect.runPromise(
+      createUserChatModel(
+        {
+          apiKey: USER_KEY,
+          baseUrl: CUSTOM_BASE_URL,
+          model: "test-model",
+          provider: "openai-compatible",
+          sessionHeaderName: SESSION_HEADER,
+        },
+        "chat-42"
+      )
     );
 
     expect(model).toBe(compatibleModel);
@@ -94,16 +107,18 @@ describe("createUserChatModel", () => {
     expect(sdkMocks.createOpenAI).not.toHaveBeenCalled();
   });
 
-  it("lets the fixed OpenAI provider fall back to the server key", () => {
-    const model = createUserChatModel(
-      {
-        apiKey: null,
-        model: "gpt-4o-mini",
-        provider: "openai",
-        sessionHeaderName: SESSION_HEADER,
-      },
-      "chat-7",
-      { serverOpenAiApiKey: SERVER_KEY }
+  it("lets the fixed OpenAI provider fall back to the server key", async () => {
+    const model = await Effect.runPromise(
+      createUserChatModel(
+        {
+          apiKey: null,
+          model: "gpt-4o-mini",
+          provider: "openai",
+          sessionHeaderName: SESSION_HEADER,
+        },
+        "chat-7",
+        { serverOpenAiApiKey: SERVER_KEY }
+      )
     );
 
     expect(model).toBe(openAiModel);
@@ -112,18 +127,36 @@ describe("createUserChatModel", () => {
     expect(sdkMocks.createOpenAICompatible).not.toHaveBeenCalled();
   });
 
-  it("lets the fixed OpenAI provider use a personal key", () => {
-    createUserChatModel(
-      {
-        apiKey: USER_KEY,
-        model: "gpt-4o-mini",
-        provider: "openai",
-        sessionHeaderName: SESSION_HEADER,
-      },
-      "chat-7",
-      { serverOpenAiApiKey: SERVER_KEY }
+  it("lets the fixed OpenAI provider use a personal key", async () => {
+    await Effect.runPromise(
+      createUserChatModel(
+        {
+          apiKey: USER_KEY,
+          model: "gpt-4o-mini",
+          provider: "openai",
+          sessionHeaderName: SESSION_HEADER,
+        },
+        "chat-7",
+        { serverOpenAiApiKey: SERVER_KEY }
+      )
     );
 
     expect(sdkMocks.createOpenAI).toHaveBeenCalledWith({ apiKey: USER_KEY });
+  });
+
+  it("dies when the fixed OpenAI provider is composed without server fallbacks", async () => {
+    // Bypassing the discriminated config: an openai-shaped record reaching
+    // the compatible overload is a miscomposed server layer, not user input.
+    const unsafeConfig = {
+      apiKey: null,
+      model: "gpt-4o-mini",
+      provider: "openai",
+      sessionHeaderName: SESSION_HEADER,
+    } as unknown as OpenAiCompatibleChatModelConfig;
+
+    await expect(
+      Effect.runPromise(createUserChatModel(unsafeConfig, "chat-1"))
+    ).rejects.toThrow();
+    expect(sdkMocks.createOpenAI).not.toHaveBeenCalled();
   });
 });

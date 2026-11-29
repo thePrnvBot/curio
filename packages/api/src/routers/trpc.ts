@@ -2,6 +2,7 @@ import { initTRPC, TRPCError } from "@trpc/server";
 import { Effect } from "effect";
 
 import type { Context } from "../context";
+import type { SlidingWindowRateLimitDecision } from "../infrastructure/rate-limiter";
 
 /**
  * The ONE tRPC builder for the package — the package used to instantiate
@@ -65,3 +66,23 @@ export const respondInternalError = (
       message: domainError.message,
     })
   );
+
+/**
+ * Throws the 429 answer for a denied rate-limit decision. Mutating
+ * procedures call this before doing any work, so a denied request costs
+ * nothing beyond the window bookkeeping.
+ */
+export function enforceRateLimit(
+  decision: SlidingWindowRateLimitDecision
+): void {
+  if (decision.allowed) {
+    return;
+  }
+  const seconds = decision.retryAfterSeconds;
+  throw new TRPCError({
+    code: "TOO_MANY_REQUESTS",
+    message: `Too many requests — try again in ${seconds} second${
+      seconds === 1 ? "" : "s"
+    }.`,
+  });
+}

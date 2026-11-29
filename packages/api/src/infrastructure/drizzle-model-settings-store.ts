@@ -10,6 +10,7 @@ import type {
   UserModelSettingsRecord,
 } from "../services/model-settings-store";
 import type { ApiKeyCipher } from "./api-key-cipher";
+import { withStoreError } from "./store-errors";
 
 interface UserModelSettingsRow {
   readonly apiKey: string | null;
@@ -20,6 +21,24 @@ interface UserModelSettingsRow {
 
 function normalizeProvider(provider: string): UserModelProvider {
   return provider === "openai" ? "openai" : "openai-compatible";
+}
+
+/**
+ * The apiKey upsert tri-state: `undefined` preserves the stored key, `null`
+ * (or an empty string) clears it, any other value is encrypted and replaces
+ * it. Never let undefined collapse into null.
+ */
+export function resolveStoredApiKey(
+  apiKey: string | null | undefined,
+  cipher: Pick<ApiKeyCipher, "encrypt">
+): string | null | undefined {
+  if (apiKey === undefined) {
+    return undefined;
+  }
+  if (apiKey === null || apiKey === "") {
+    return null;
+  }
+  return cipher.encrypt(apiKey);
 }
 
 function rowToRecord(
@@ -37,15 +56,11 @@ function rowToRecord(
   };
 }
 
-function withModelError(operation: string) {
-  return <Success>(
-    effect: Effect.Effect<Success, unknown, never>
-  ): Effect.Effect<Success, ModelOperationFailed, never> =>
-    Effect.mapError(
-      effect,
-      (cause: unknown) => new ModelOperationFailed({ cause, operation })
-    );
-}
+const withModelError = (operation: string) =>
+  withStoreError({
+    errorConstructor: ModelOperationFailed,
+    operation,
+  });
 
 const settingsSelection = {
   apiKey: userModelSettings.apiKey,
@@ -78,16 +93,7 @@ export function createDrizzleModelSettingsStore(
     setUserModelSettings: ({ apiKey, baseUrl, model, provider, userId }) =>
       withModelError("setUserModelSettings")(
         Effect.tryPromise(async () => {
-          // undefined preserves the stored key; null clears it; any other
-          // value replaces it. Never let undefined collapse into null here.
-          let storedApiKey: string | null | undefined;
-          if (apiKey === undefined) {
-            storedApiKey = undefined;
-          } else if (apiKey === null || apiKey === "") {
-            storedApiKey = null;
-          } else {
-            storedApiKey = cipher.encrypt(apiKey);
-          }
+          const storedApiKey = resolveStoredApiKey(apiKey, cipher);
           const insertedRows = await database
             .insert(userModelSettings)
             .values({

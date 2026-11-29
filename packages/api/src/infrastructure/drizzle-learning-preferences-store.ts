@@ -8,17 +8,13 @@ import type {
   LearningPreferencesStoreContract,
   LearningPreferencesRecord,
 } from "../services/learning-preferences-store";
+import { withStoreError } from "./store-errors";
 
-function withLearningError(operation: string) {
-  return <Success>(
-    effect: Effect.Effect<Success, unknown, never>
-  ): Effect.Effect<Success, LearningPreferencesOperationFailed, never> =>
-    Effect.mapError(
-      effect,
-      (cause: unknown) =>
-        new LearningPreferencesOperationFailed({ cause, operation })
-    );
-}
+const withLearningError = (operation: string) =>
+  withStoreError({
+    errorConstructor: LearningPreferencesOperationFailed,
+    operation,
+  });
 
 const preferencesSelection = {
   customInstructions: userLearningPreferences.customInstructions,
