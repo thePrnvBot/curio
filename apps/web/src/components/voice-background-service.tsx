@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useTRPCClient } from "@/utils/trpc";
+import {
+  hasVoiceDownloadConsent,
+  subscribeToVoiceDownloadConsent,
+} from "@/utils/voice-download-consent";
 import { runVoiceBackgroundSweep } from "@/utils/voice/voice-background";
 import {
   getOrSynthesizeUtterance,
@@ -24,16 +28,29 @@ const RESWEEP_INTERVAL_MS = 10 * 60 * 1000;
  * never tears down the worker or the prefill queue. It also owns the GPU
  * preference lifecycle: changing the adapter restarts the worker so the next
  * load uses the new device.
+ *
+ * The model weights only download after the learner accepts the
+ * disclosure in Settings; until then this service stays idle even when
+ * narration is enabled.
  */
 export function VoiceBackgroundService(): null {
   const trpcClient = useTRPCClient();
   const [preferences, setPreferences] =
     useState<VoicePreferences>(readVoicePreferences);
+  const [modelConsent, setModelConsent] = useState(hasVoiceDownloadConsent);
 
   useEffect(
     () =>
       subscribeToVoicePreferences(() => {
         setPreferences(readVoicePreferences());
+      }),
+    []
+  );
+
+  useEffect(
+    () =>
+      subscribeToVoiceDownloadConsent(() => {
+        setModelConsent(hasVoiceDownloadConsent());
       }),
     []
   );
@@ -62,6 +79,13 @@ export function VoiceBackgroundService(): null {
     const { enabled, gpuPreference, speed, voiceId } = preferences;
     if (!enabled) {
       stopVoiceWorker("narration disabled");
+      return;
+    }
+    if (!modelConsent) {
+      // The settings page owns the disclosure; nothing downloads until the
+      // learner accepts it, and the sweep would boot (and download) the
+      // worker just like a warm, so it stays idle too.
+      narrationLog("narration enabled, waiting for model download consent");
       return;
     }
     narrationLog(
@@ -127,7 +151,7 @@ export function VoiceBackgroundService(): null {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [preferences, trpcClient]);
+  }, [modelConsent, preferences, trpcClient]);
 
   return null;
 }

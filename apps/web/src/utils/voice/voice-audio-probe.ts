@@ -89,7 +89,7 @@ export function probeAudioSamples(samples: Float32Array): AudioProbeStats {
   let columnIndex = 0;
 
   for (let sampleIndex = 0; sampleIndex < probeLength; sampleIndex += 1) {
-    const value = samples[sampleIndex];
+    const value = samples[sampleIndex] ?? 0;
     min = Math.min(min, value);
     max = Math.max(max, value);
     squaredSum += value * value;

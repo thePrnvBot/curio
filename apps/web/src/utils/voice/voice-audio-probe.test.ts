@@ -34,9 +34,7 @@ describe("probeAudioSamples", () => {
   it("measures speech statistics", () => {
     const stats = probeAudioSamples(makeSpeechSamples());
     expect(stats.probeLength).toBe(9600);
-    expect(stats.loudestWindowRms).toBeGreaterThan(
-      3 * stats.quietestWindowRms
-    );
+    expect(stats.loudestWindowRms).toBeGreaterThan(3 * stats.quietestWindowRms);
     expect(stats.rms).toBeGreaterThan(0.01);
   });
 

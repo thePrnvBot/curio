@@ -4,8 +4,10 @@
  * Replaces cuelume: the cue set (navigate/toggle/select/tap/ready/error/
  * close/success) is rendered by a single triangle PolySynth, with per-cue
  * note tables and an emphasis-to-velocity mapping. The app owns the
- * preference (localStorage); the AudioContext is unlocked on the first user
- * gesture and cues are skipped while the context is still suspended.
+ * preference (localStorage); sounds are OPT-IN — a first run stays silent
+ * until the learner turns them on in Settings. The AudioContext is unlocked
+ * on the first user gesture and cues are skipped while the context is still
+ * suspended.
  */
 
 import { PolySynth, Synth, Volume, getContext, now, start } from "tone";
@@ -30,14 +32,33 @@ export interface PlayOptions {
 
 const SOUND_PREFERENCE_KEY = "curio-sound-enabled";
 
-export function soundSettingEnabled(): boolean {
+/**
+ * Memoised preference so the per-gesture and per-cue paths never touch
+ * localStorage. `null` means "not read yet". Only the exported setters and a
+ * `storage` event (another tab) invalidate it.
+ */
+let preferenceCache: boolean | null = null;
+
+function readPreference(): boolean {
   if (typeof window === "undefined") {
     return false;
   }
-  return window.localStorage.getItem(SOUND_PREFERENCE_KEY) !== "disabled";
+  return window.localStorage.getItem(SOUND_PREFERENCE_KEY) === "enabled";
+}
+
+function preferenceEnabled(): boolean {
+  if (preferenceCache === null) {
+    preferenceCache = readPreference();
+  }
+  return preferenceCache;
+}
+
+export function soundSettingEnabled(): boolean {
+  return preferenceEnabled();
 }
 
 export function disableInteractionSounds(): void {
+  preferenceCache = false;
   window.localStorage.setItem(SOUND_PREFERENCE_KEY, "disabled");
 }
 
@@ -66,13 +87,28 @@ function ensureEngine(): PolySynth<Synth> | null {
   return cueSynth;
 }
 
+let unlockAttempt: Promise<boolean> | null = null;
+
 async function unlockSounds(): Promise<boolean> {
+  // One in-flight attempt at a time: rapid gestures (pointerdown + keydown)
+  // join the same promise instead of stacking `start()` calls.
+  if (unlockAttempt !== null) {
+    return await unlockAttempt;
+  }
+  const attempt = (async () => {
+    try {
+      await start();
+      ensureEngine();
+      return getContext().state === "running";
+    } catch {
+      return false;
+    }
+  })();
+  unlockAttempt = attempt;
   try {
-    await start();
-    ensureEngine();
-    return getContext().state === "running";
-  } catch {
-    return false;
+    return await attempt;
+  } finally {
+    unlockAttempt = null;
   }
 }
 
@@ -158,7 +194,7 @@ export function playInteractionCue(
   name: SoundName,
   options?: PlayOptions
 ): void {
-  if (!soundSettingEnabled() || getContext().state !== "running") {
+  if (!preferenceEnabled() || getContext().state !== "running") {
     return;
   }
   const synth = ensureEngine();
@@ -182,18 +218,28 @@ export function playInteractionCue(
  * browser actually unlocked audio. */
 export async function enableInteractionSounds(): Promise<boolean> {
   window.localStorage.setItem(SOUND_PREFERENCE_KEY, "enabled");
+  preferenceCache = true;
   return await unlockSounds();
 }
 
 const gestureUnlockHandler = (): void => {
-  if (!soundSettingEnabled()) {
+  // The context survives for the tab once unlocked: skip every later
+  // gesture. The disabled path is a cached boolean, so this is two property
+  // reads instead of a localStorage hit per pointerdown.
+  if (getContext().state === "running" || !preferenceEnabled()) {
     return;
   }
   void unlockSounds();
 };
 
+const storageSyncHandler = (event: StorageEvent): void => {
+  if (event.key === SOUND_PREFERENCE_KEY) {
+    preferenceCache = null;
+  }
+};
+
 const delegatedClickHandler = (event: MouseEvent): void => {
-  if (!soundSettingEnabled()) {
+  if (!preferenceEnabled()) {
     return;
   }
   const target = event.target as HTMLElement | null;
@@ -211,9 +257,11 @@ export function bindInteractionSounds(): () => void {
   });
   window.addEventListener("keydown", gestureUnlockHandler, { passive: true });
   document.addEventListener("click", delegatedClickHandler);
+  window.addEventListener("storage", storageSyncHandler);
   return () => {
     window.removeEventListener("pointerdown", gestureUnlockHandler);
     window.removeEventListener("keydown", gestureUnlockHandler);
     document.removeEventListener("click", delegatedClickHandler);
+    window.removeEventListener("storage", storageSyncHandler);
   };
 }

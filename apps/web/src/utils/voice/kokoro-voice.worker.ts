@@ -245,6 +245,9 @@ async function loadFirstAvailableEngine(): Promise<LoadedEngine> {
       continue;
     }
     const plan = ENGINE_PLAN[planIndex];
+    if (plan === undefined) {
+      continue;
+    }
     if (
       plan.device === "webgpu" &&
       (gpuPreference === "wasm" || !isWebGpuAvailable())
@@ -339,7 +342,8 @@ function encodeWavPcm16(
 
   let sampleIndex = 0;
   while (sampleIndex < sampleCount) {
-    const clamped = Math.max(-1, Math.min(1, samples[sampleIndex]));
+    const sample = samples[sampleIndex] ?? 0;
+    const clamped = Math.max(-1, Math.min(1, sample));
     view.setInt16(
       44 + sampleIndex * bytesPerSample,
       clamped * PCM16_MAX_AMPLITUDE,
@@ -358,10 +362,10 @@ function encodeWavPcm16(
 function resolveKokoroVoice(
   tts: KokoroTTS,
   requestedVoiceId: string
-): GenerateOptions["voice"] {
+): NonNullable<GenerateOptions["voice"]> {
   return Object.hasOwn(tts.voices, requestedVoiceId)
-    ? (requestedVoiceId as GenerateOptions["voice"])
-    : undefined;
+    ? (requestedVoiceId as NonNullable<GenerateOptions["voice"]>)
+    : "af_heart";
 }
 
 /** Synthesizes on the given engine (already probe-verified or WASM). */
