@@ -26,6 +26,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   BookOpenIcon,
+  EyeOffIcon,
   HighlighterIcon,
   Loader2Icon,
   Maximize2Icon,
@@ -42,6 +43,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent as ReactFormEvent } from "react";
 import { toast } from "sonner";
 
+import { trapTabKey } from "@/utils/rabbit-hole-focus";
+
 interface EndPayload {
   readonly digest: string;
   /** Raw deterministic trail sent to the Director as source material. */
@@ -56,6 +59,14 @@ type Phase = "loading" | "live" | "ending" | "wrapup" | "error";
 interface NavigationState {
   readonly index: number;
   readonly urls: readonly string[];
+}
+
+/** A note the learner just pinned: on screen before the route answers, with
+ * the Director's acknowledgement patched in once it does. */
+interface PendingNote {
+  readonly id: string;
+  readonly text: string;
+  readonly url: string;
 }
 
 interface TrackerMessage {
@@ -76,11 +87,14 @@ const MAX_NAVIGATION_ENTRIES = 50;
 
 function postJson(url: string, body?: unknown): Promise<Response> {
   return fetch(url, {
-    body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "include",
-    headers:
-      body === undefined ? undefined : { "Content-Type": "application/json" },
     method: "POST",
+    ...(body === undefined
+      ? {}
+      : {
+          body: JSON.stringify(body),
+          headers: { "Content-Type": "application/json" },
+        }),
   });
 }
 
@@ -147,6 +161,8 @@ export function RabbitHoleWindow({
   const [browser, setBrowser] = useState<RabbitHoleState | null>(null);
   const [visits, setVisits] = useState<readonly RabbitHoleVisit[]>([]);
   const [notes, setNotes] = useState<readonly RabbitHoleNote[]>([]);
+  /** Optimistic pins: rendered immediately, replaced by the route's note. */
+  const [pendingNotes, setPendingNotes] = useState<readonly PendingNote[]>([]);
   const [highlights, setHighlights] = useState<readonly RabbitHoleHighlight[]>(
     []
   );
@@ -159,12 +175,24 @@ export function RabbitHoleWindow({
   const [errorMessage, setErrorMessage] = useState("Session unavailable");
   const [iframeUrl, setIframeUrl] = useState<string | null>(null);
   const [frameReady, setFrameReady] = useState(false);
+  // Bumped on every user navigation; a snapshot that resolves after one must
+  // not clobber the URL the learner already moved to.
+  const navigationEpochRef = useRef(0);
   const [navigation, setNavigation] = useState<NavigationState>({
     index: -1,
     urls: [],
   });
+  // The X button opens this instead of ending outright, so a digest is never
+  // triggered by a stray click.
+  const [isConfirmingEnd, setIsConfirmingEnd] = useState(false);
+  // Set when the SSE stream gave up (readyState CLOSED) rather than retrying.
+  const [liveUpdatesPaused, setLiveUpdatesPaused] = useState(false);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const addressInputRef = useRef<HTMLInputElement | null>(null);
+  const keepBrowsingRef = useRef<HTMLButtonElement | null>(null);
+  const focusedAddressOnceRef = useRef(false);
   const finishGuardRef = useRef(false);
   const selectionRef = useRef<{
     readonly requestId: string;
@@ -225,9 +253,87 @@ export function RabbitHoleWindow({
     }
   }, [sessionId]);
 
+  /** Hides the overlay without ending anything: the server-side browser keeps
+   * running, and the chat's Rabbit Hole tool card reopens the window (a page
+   * reload also re-attaches to the live session). */
+  const hideWindow = useCallback((): void => {
+    onClose();
+  }, [onClose]);
+
+  // The window is a real modal without native showModal(): focus enters with
+  // it, Tab is trapped inside (below), and closing returns focus to whatever
+  // the learner was on before the window opened.
+  useEffect(() => {
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    dialogRef.current?.focus();
+    return () => {
+      if (previouslyFocused !== null && previouslyFocused.isConnected) {
+        previouslyFocused.focus();
+      }
+    };
+  }, []);
+
+  // Keyboard for the whole overlay: Escape dismisses — hiding a live session,
+  // never ending it (the X is the only path to an end) — and Tab wraps inside
+  // the dialog so focus cannot reach the page behind it. The capture listener
+  // also catches focus that escaped to <body> and pulls it back.
+  useEffect(() => {
+    function onKeyDown(keyboardEvent: KeyboardEvent): void {
+      const dialog = dialogRef.current;
+      if (dialog === null) {
+        return;
+      }
+      if (keyboardEvent.key === "Escape") {
+        keyboardEvent.preventDefault();
+        if (isConfirmingEnd) {
+          setIsConfirmingEnd(false);
+          return;
+        }
+        if (phase === "live" || phase === "loading") {
+          hideWindow();
+          return;
+        }
+        if (phase === "wrapup" || phase === "error") {
+          onClose();
+        }
+        // phase === "ending": the digest is already in flight; let it land.
+        return;
+      }
+      if (keyboardEvent.key === "Tab") {
+        trapTabKey(dialog, keyboardEvent);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [isConfirmingEnd, onClose, phase, hideWindow]);
+
+  // Browsing focus lands in the omnibox as soon as it exists; after that the
+  // learner's focus is left alone.
+  useEffect(() => {
+    if (phase !== "live" || focusedAddressOnceRef.current) {
+      return;
+    }
+    focusedAddressOnceRef.current = true;
+    addressInputRef.current?.focus();
+  }, [phase]);
+
+  // The end confirmation focuses its safe action, so Enter keeps the session
+  // alive and ending stays a deliberate choice.
+  useEffect(() => {
+    if (isConfirmingEnd) {
+      keepBrowsingRef.current?.focus();
+    }
+  }, [isConfirmingEnd]);
+
   // Initial snapshot, so a reload can reattach before the stream opens.
   useEffect(() => {
     let cancelled = false;
+    const epochAtStart = navigationEpochRef.current;
 
     async function loadSession(): Promise<void> {
       try {
@@ -255,7 +361,14 @@ export function RabbitHoleWindow({
         if (cancelled) {
           return;
         }
-        setBrowser(payload.state);
+        // A navigation that happened while the snapshot was in flight wins:
+        // keep its URL and leave the history/iframe to the navigation path.
+        const navigatedDuringLoad = navigationEpochRef.current !== epochAtStart;
+        setBrowser((current) =>
+          navigatedDuringLoad && current !== null
+            ? { ...payload.state, url: current.url }
+            : payload.state
+        );
         setVisits(payload.visits);
         setNotes(payload.notes);
         setHighlights(payload.highlights ?? []);
@@ -263,7 +376,7 @@ export function RabbitHoleWindow({
           void finish();
           return;
         }
-        if (payload.state.url !== "") {
+        if (!navigatedDuringLoad && payload.state.url !== "") {
           const base = proxyBasePath(sessionId, payload.state.proxyToken);
           setIframeUrl(buildProxyUrl(base, payload.state.url));
           setNavigation({ index: 0, urls: [payload.state.url] });
@@ -311,6 +424,14 @@ export function RabbitHoleWindow({
           notes: readonly RabbitHoleNote[];
         };
         setNotes(payload.notes);
+        // A note that landed server-side supersedes its optimistic
+        // placeholder (the acknowledgement arrives with this list).
+        setPendingNotes((current) =>
+          current.filter(
+            (pending) =>
+              !payload.notes.some((note) => note.text === pending.text)
+          )
+        );
       } catch {
         // Ignore.
       }
@@ -321,16 +442,26 @@ export function RabbitHoleWindow({
         void finish();
       }
     };
+    const onStreamError = (): void => {
+      // EventSource retries transient drops on its own; CLOSED means the
+      // stream ended for good (server closed it or the session is gone).
+      // Say so instead of letting the sidebar silently freeze.
+      if (source.readyState === EventSource.CLOSED) {
+        setLiveUpdatesPaused(true);
+      }
+    };
 
     source.addEventListener("state", onState as EventListener);
     source.addEventListener("visits", onVisits as EventListener);
     source.addEventListener("notes", onNotes as EventListener);
     source.addEventListener("ended", onEnded);
+    source.addEventListener("error", onStreamError);
     return () => {
       source.removeEventListener("state", onState as EventListener);
       source.removeEventListener("visits", onVisits as EventListener);
       source.removeEventListener("notes", onNotes as EventListener);
       source.removeEventListener("ended", onEnded);
+      source.removeEventListener("error", onStreamError);
       source.close();
     };
   }, [finish, sessionId]);
@@ -469,6 +600,7 @@ export function RabbitHoleWindow({
       if (url === null) {
         return;
       }
+      navigationEpochRef.current += 1;
       setNavigation((current) => pushNavigation(current, url));
       if (currentUrl === url) {
         sendCommand("reload");
@@ -546,7 +678,9 @@ export function RabbitHoleWindow({
   const submitAddress = (event: ReactFormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     navigate(address);
-    (document.activeElement as HTMLElement | null)?.blur();
+    // Focus stays in the omnibox — submitting used to blur to <body>,
+    // dropping the learner out of the window mid-browsing.
+    addressInputRef.current?.focus();
   };
 
   const submitNote = async (): Promise<void> => {
@@ -554,7 +688,24 @@ export function RabbitHoleWindow({
     if (text === "" || notePending) {
       return;
     }
+    // The pin is on screen immediately; the Director's acknowledgement is
+    // patched in when the route answers.
+    const placeholderId = `pending_${Date.now()}_${Math.random()
+      .toString(36)
+      .slice(2)}`;
+    setPendingNotes((current) => [
+      ...current,
+      { id: placeholderId, text, url: currentUrl },
+    ]);
+    setNoteText("");
     setNotePending(true);
+    const releasePlaceholder = (): void => {
+      setPendingNotes((current) =>
+        current.filter((pending) => pending.id !== placeholderId)
+      );
+    };
+    // No try/finally here: the React Compiler does not lower finalizers in
+    // component bodies.
     try {
       const response = await postJson(
         `/api/rabbit-hole/${encodeURIComponent(sessionId)}/note`,
@@ -562,17 +713,23 @@ export function RabbitHoleWindow({
       );
       if (response.ok) {
         const payload = (await response.json()) as { note: RabbitHoleNote };
+        releasePlaceholder();
         setNotes((current) =>
           current.some((note) => note.id === payload.note.id)
             ? current
             : [...current, payload.note]
         );
-        setNoteText("");
       } else {
-        toast.error("Couldn't save the note");
+        releasePlaceholder();
+        // Only refill the box if the learner has not typed since — the
+        // failed text belongs to them, not to the input's current draft.
+        setNoteText((current) => (current === "" ? text : current));
+        toast.error("Couldn't save the note — try again");
       }
     } catch {
-      toast.error("Couldn't save the note");
+      releasePlaceholder();
+      setNoteText((current) => (current === "" ? text : current));
+      toast.error("Couldn't save the note — try again");
     }
     setNotePending(false);
   };
@@ -654,6 +811,8 @@ export function RabbitHoleWindow({
             : "h-[88vh] max-h-[980px] max-w-[1540px] rounded-2xl"
         )}
         open
+        ref={dialogRef}
+        tabIndex={-1}
       >
         {/* Top bar */}
         <header className="border-border/70 flex shrink-0 items-center gap-2 border-b px-3.5 py-2">
@@ -713,10 +872,8 @@ export function RabbitHoleWindow({
                   onChange={(event) => {
                     setAddressDraft(event.target.value);
                   }}
-                  onFocus={() => {
-                    setAddressDraft(address);
-                  }}
                   placeholder="Search or enter a URL"
+                  ref={addressInputRef}
                   spellCheck={false}
                   value={address}
                 />
@@ -741,6 +898,17 @@ export function RabbitHoleWindow({
               <SparklesIcon className="size-3" />
               {visits.length} pages
             </span>
+            {phase === "live" ? (
+              <Button
+                aria-label="Hide Rabbit Hole window"
+                onClick={hideWindow}
+                size="icon-sm"
+                title="Hide window — the session keeps running in chat"
+                variant="ghost"
+              >
+                <EyeOffIcon aria-hidden="true" />
+              </Button>
+            ) : null}
             <Button
               aria-label={expanded ? "Restore window size" : "Expand window"}
               onClick={() => {
@@ -752,13 +920,22 @@ export function RabbitHoleWindow({
               {expanded ? <Minimize2Icon /> : <Maximize2Icon />}
             </Button>
             <Button
-              aria-label={phase === "wrapup" ? "Close" : "End session"}
+              aria-label={
+                phase === "wrapup" || phase === "error"
+                  ? "Close"
+                  : "End session"
+              }
               onClick={() => {
                 if (phase === "wrapup" || phase === "error") {
                   onClose();
                   return;
                 }
-                void finish();
+                if (phase === "ending") {
+                  // The digest is already running; there is nothing to undo.
+                  return;
+                }
+                // Ending digests and freezes the session — ask first.
+                setIsConfirmingEnd((current) => !current);
               }}
               size="icon-sm"
               variant="ghost"
@@ -767,6 +944,18 @@ export function RabbitHoleWindow({
             </Button>
           </div>
         </header>
+
+        {liveUpdatesPaused && phase === "live" ? (
+          <div className="border-warning/30 bg-warning/10 flex shrink-0 items-center gap-2 border-b px-3.5 py-2">
+            <TriangleAlertIcon
+              aria-hidden="true"
+              className="text-warning size-3.5 shrink-0"
+            />
+            <p className="text-xs leading-relaxed">
+              Live updates paused — re-open the Rabbit Hole to reconnect.
+            </p>
+          </div>
+        ) : null}
 
         {phase === "wrapup" && endPayload !== null ? (
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-none">
@@ -915,6 +1104,53 @@ export function RabbitHoleWindow({
                   </div>
                 </div>
               )}
+
+              {isConfirmingEnd && (phase === "live" || phase === "loading") ? (
+                <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-6">
+                  <div
+                    aria-describedby="rabbit-hole-end-confirm-description"
+                    aria-labelledby="rabbit-hole-end-confirm-title"
+                    className="bg-background text-foreground w-full max-w-sm rounded-xl border p-5 shadow-2xl"
+                    role="alertdialog"
+                  >
+                    <p
+                      className="text-sm font-semibold"
+                      id="rabbit-hole-end-confirm-title"
+                    >
+                      End this session?
+                    </p>
+                    <p
+                      className="text-muted-foreground mt-1.5 text-xs leading-relaxed"
+                      id="rabbit-hole-end-confirm-description"
+                    >
+                      The Director will digest the pages you visited into a
+                      recap. You can keep browsing if you&apos;re not done.
+                    </p>
+                    <div className="mt-4 flex justify-end gap-2">
+                      <Button
+                        onClick={() => {
+                          setIsConfirmingEnd(false);
+                          dialogRef.current?.focus();
+                        }}
+                        ref={keepBrowsingRef}
+                        size="sm"
+                        variant="outline"
+                      >
+                        Keep browsing
+                      </Button>
+                      <Button
+                        onClick={() => {
+                          setIsConfirmingEnd(false);
+                          void finish();
+                        }}
+                        size="sm"
+                      >
+                        End and digest
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             {/* Director sidebar */}
@@ -924,7 +1160,7 @@ export function RabbitHoleWindow({
                   Director notes
                 </p>
                 <span className="text-muted-foreground text-[10px]">
-                  {notes.length} pinned
+                  {notes.length + pendingNotes.length} pinned
                 </span>
               </div>
               <div className="flex shrink-0 gap-1.5 px-3 pb-2">
@@ -960,31 +1196,51 @@ export function RabbitHoleWindow({
               </div>
 
               <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-none px-3 pb-2">
-                {notes.length === 0 ? (
+                {notes.length === 0 && pendingNotes.length === 0 ? (
                   <p className="text-muted-foreground text-[11px] leading-relaxed">
                     Notes are pinned to the page you are looking at and weighted
                     in the digest. They are private to this session.
                   </p>
                 ) : (
-                  notes.map((note) => (
-                    <div
-                      className="bg-muted/40 rounded-lg border p-2"
-                      key={note.id}
-                    >
-                      <p className="text-xs leading-snug">{note.text}</p>
-                      {note.reply !== undefined && note.reply !== "" && (
-                        <p className="text-muted-foreground mt-1 text-[11px] leading-snug">
-                          <span className="text-foreground font-medium">
-                            Curio:
-                          </span>{" "}
-                          {note.reply}
+                  <>
+                    {notes.map((note) => (
+                      <div
+                        className="bg-muted/40 rounded-lg border p-2"
+                        key={note.id}
+                      >
+                        <p className="text-xs leading-snug">{note.text}</p>
+                        {note.reply !== undefined && note.reply !== "" && (
+                          <p className="text-muted-foreground mt-1 text-[11px] leading-snug">
+                            <span className="text-foreground font-medium">
+                              Curio:
+                            </span>{" "}
+                            {note.reply}
+                          </p>
+                        )}
+                        <p className="text-muted-foreground mt-1 truncate text-[10px]">
+                          {rabbitHoleHost(note.url)}
                         </p>
-                      )}
-                      <p className="text-muted-foreground mt-1 truncate text-[10px]">
-                        {rabbitHoleHost(note.url)}
-                      </p>
-                    </div>
-                  ))
+                      </div>
+                    ))}
+                    {pendingNotes.map((pending) => (
+                      <div
+                        className="bg-muted/40 rounded-lg border border-dashed p-2"
+                        key={pending.id}
+                      >
+                        <p className="text-xs leading-snug">{pending.text}</p>
+                        <p className="text-muted-foreground mt-1 flex items-center gap-1.5 text-[11px] leading-snug">
+                          <Loader2Icon
+                            aria-hidden="true"
+                            className="size-3 animate-spin"
+                          />
+                          Director is reading…
+                        </p>
+                        <p className="text-muted-foreground mt-1 truncate text-[10px]">
+                          {rabbitHoleHost(pending.url)}
+                        </p>
+                      </div>
+                    ))}
+                  </>
                 )}
               </div>
 
