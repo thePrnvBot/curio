@@ -1,7 +1,9 @@
+import { fileURLToPath } from "node:url";
+
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
-import { defineConfig } from "vite-plus";
+import { defineConfig } from "vite";
 
 // ONNX Runtime only uses multiple WASM threads when `SharedArrayBuffer` is
 // available, which requires cross-origin isolation. COEP can block
@@ -24,7 +26,11 @@ export default defineConfig({
     port: 3001,
   },
   resolve: {
-    tsconfigPaths: true,
+    // Mirrors the tsconfig "@/*" path mapping (Vite has no tsconfig-paths
+    // support built in; workspace packages resolve through pnpm links).
+    alias: {
+      "@": fileURLToPath(new URL("src", import.meta.url)),
+    },
   },
   build: {
     // The WebGPU landing shader and the local voice worker are intentionally

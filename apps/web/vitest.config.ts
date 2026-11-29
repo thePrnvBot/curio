@@ -9,6 +9,10 @@ export default defineProject({
     },
   },
   test: {
+    // NOTE: vitest suggests pool: "vmThreads" to reuse jsdom per worker, but
+    // the VM sandbox has no Web Streams globals, so the AI SDK's
+    // eventsource-parser import fails at module load. Correctness wins over
+    // the ~25% environment-setup saving; keep the default worker pool.
     environment: "jsdom",
     globals: true,
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],

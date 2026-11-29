@@ -10,6 +10,8 @@ export default defineConfig({
     "apps/web/.tanstack/**",
     "apps/web/.vinxi/**",
     "packages/db/src/schema/auth.ts",
+    // Vendored checkout that is not part of the workspace source.
+    "artifact-server/**",
   ],
   rules: {
     "eslint/func-style": "off",
@@ -23,17 +25,13 @@ export default defineConfig({
       },
     },
     {
+      // input-group.tsx implements the upstream shadcn pattern of a
+      // click-to-focus proxy container (role="group"). The keyboard
+      // equivalent is implemented (Enter/Space focuses the control);
+      // this rule fires on the container interaction pattern itself.
       files: ["packages/ui/src/components/input-group.tsx"],
       rules: {
-        "jsx-a11y/click-events-have-key-events": "off",
         "jsx-a11y/no-noninteractive-element-interactions": "off",
-        "jsx-a11y/prefer-tag-over-role": "off",
-      },
-    },
-    {
-      files: ["packages/ui/src/components/label.tsx"],
-      rules: {
-        "jsx-a11y/label-has-associated-control": "off",
       },
     },
     {
@@ -50,6 +48,23 @@ export default defineConfig({
         "react-hooks/set-state-in-effect": "off",
         "react/refs": "off",
         "unicorn/prefer-add-event-listener": "off",
+      },
+    },
+    {
+      // TanStack Start route files define the Route object before the
+      // component it references; the generator requires this layout and the
+      // referenced functions are hoisted declarations, not TDZ accessors.
+      files: ["apps/web/src/routes/**"],
+      rules: {
+        "eslint/no-use-before-define": "off",
+      },
+    },
+    {
+      // FNV-1a is bitwise by definition; the disable-next-line in the file
+      // covers it, but a scoped override keeps the intent at config level.
+      files: ["packages/ui/src/lib/hash.ts"],
+      rules: {
+        "eslint/no-bitwise": "off",
       },
     },
     {

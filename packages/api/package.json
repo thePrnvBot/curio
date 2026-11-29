@@ -15,17 +15,18 @@
     "@ai-sdk/openai-compatible": "catalog:",
     "@curio/auth": "workspace:*",
     "@curio/db": "workspace:*",
-    "@modelcontextprotocol/sdk": "catalog:",
     "@trpc/client": "catalog:",
     "@trpc/server": "catalog:",
     "ai": "catalog:",
     "drizzle-orm": "catalog:",
     "effect": "catalog:",
-    "parse5": "^8.0.1",
+    "parse5": "^8.1.1",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@curio/config": "workspace:*",
-    "typescript": "catalog:"
+    "jsdom": "^31.0.1",
+    "typescript": "catalog:",
+    "vitest": "^5.1.1"
   }
 }
