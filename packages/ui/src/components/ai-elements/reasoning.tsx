@@ -5,8 +5,8 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@curio/ui/components/collapsible";
-import { cn } from "@curio/ui/lib/utils";
 import { cjk } from "@streamdown/cjk";
+import { cn } from "cn";
 import { BrainIcon, ChevronDownIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import {
@@ -153,6 +153,7 @@ export const Reasoning = memo(
       <ReasoningContext.Provider value={contextValue}>
         <Collapsible
           className={cn("not-prose mb-1", className)}
+          data-slot="reasoning"
           onOpenChange={handleOpenChange}
           open={isOpen}
           {...props}
@@ -195,6 +196,7 @@ export const ReasoningTrigger = memo(
           "text-muted-foreground hover:text-foreground flex w-full items-center gap-2 text-sm transition-colors",
           className
         )}
+        data-slot="reasoning-trigger"
         {...props}
       >
         {children ?? (
@@ -230,6 +232,7 @@ export const ReasoningContent = memo(
         "text-muted-foreground mt-4 text-sm outline-none",
         className
       )}
+      data-slot="reasoning-content"
       {...props}
     >
       <Streamdown plugins={streamdownPlugins}>{children}</Streamdown>

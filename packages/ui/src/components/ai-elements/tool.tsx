@@ -95,7 +95,7 @@ export const ToolHeader = ({
     >
       <div className="flex min-w-0 items-center gap-1.5">
         <WrenchIcon className="text-muted-foreground size-3.5 shrink-0" />
-        <span className="truncate text-xs font-medium text-foreground">
+        <span className="text-foreground truncate text-xs font-medium">
           {title ?? derivedName}
         </span>
         {getStatusBadge(state)}
@@ -109,7 +109,9 @@ export type ToolContentProps = ComponentProps<typeof CollapsibleContent>;
 
 export const ToolContent = ({ className, ...props }: ToolContentProps) => (
   <CollapsibleContent
-    keepMounted
+    // Deliberately NOT keepMounted: expanded content mounts on demand, so a
+    // streaming tool call never pretty-prints and re-highlights its input
+    // per chunk while the card is collapsed.
     className={cn(
       "text-popover-foreground border-border/70 space-y-3 border-t p-3 outline-none",
       className
@@ -135,16 +137,49 @@ export const ToolErrorDisplay = ({
 
 export type ToolInputProps = ComponentProps<"div"> & {
   input: ToolPart["input"];
+  /**
+   * Human-readable rendering of the input (compact description, size,
+   * preview hints). When provided the raw JSON is never rendered — for
+   * artifact-sized inputs, stringifying per chunk is the whole problem.
+   */
+  summary?: ReactNode;
 };
 
-export const ToolInput = ({ className, input, ...props }: ToolInputProps) => (
+/** JSON rendering is a last resort for unknown tools; cap it so an
+ * artifact-sized input can never flood the transcript. */
+const MAX_TOOL_INPUT_JSON_CHARS = 2048;
+
+/** Pretty-prints an unknown tool's input, capped to a readable preview. */
+function formatToolInputJson(input: unknown): string {
+  let printed: string;
+  try {
+    printed = JSON.stringify(input, null, 2) ?? "undefined";
+  } catch {
+    return "[input could not be displayed]";
+  }
+  if (printed.length <= MAX_TOOL_INPUT_JSON_CHARS) {
+    return printed;
+  }
+  return `${printed.slice(0, MAX_TOOL_INPUT_JSON_CHARS)}\n… (${printed.length.toLocaleString()} characters total)`;
+}
+
+export const ToolInput = ({
+  className,
+  input,
+  summary,
+  ...props
+}: ToolInputProps) => (
   <div className={cn("space-y-2 overflow-hidden", className)} {...props}>
     <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
       Parameters
     </h4>
-    <div className="bg-muted/50">
-      <CodeBlock code={JSON.stringify(input, null, 2)} language="json" />
-    </div>
+    {summary === undefined ? (
+      <div className="bg-muted/50">
+        <CodeBlock code={formatToolInputJson(input)} language="json" />
+      </div>
+    ) : (
+      summary
+    )}
   </div>
 );
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { cn } from "@curio/ui/lib/utils";
+import { cn } from "cn";
 import { memo } from "react";
 
 export interface ShimmerProps {
@@ -19,6 +19,7 @@ const ShimmerComponent = ({
 }: ShimmerProps) => (
   <Tag
     className={cn("inline-block animate-pulse text-inherit", className)}
+    data-slot="shimmer"
     style={{ animationDuration: `${duration}s` }}
   >
     {children}

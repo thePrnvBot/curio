@@ -1,30 +1,27 @@
 "use client";
 
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
-import type { ReactElement } from "react";
-
 import { cn } from "cn";
+import type { ComponentProps, ReactElement } from "react";
 
 export function AlertDialog(
-  props: React.ComponentProps<typeof AlertDialogPrimitive.Root>
+  props: ComponentProps<typeof AlertDialogPrimitive.Root>
 ): ReactElement {
-  return (
-    <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
-  );
+  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
 }
 
 export function AlertDialogTrigger(
-  props: React.ComponentProps<typeof AlertDialogPrimitive.Trigger>
+  props: ComponentProps<typeof AlertDialogPrimitive.Trigger>
 ): ReactElement {
   return (
     <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />
   );
 }
 
-export function AlertDialogContent(props: {
-  children: React.ReactNode;
-  className?: string;
-}): ReactElement {
+export function AlertDialogContent({
+  className,
+  ...props
+}: ComponentProps<typeof AlertDialogPrimitive.Popup>): ReactElement {
   return (
     <AlertDialogPrimitive.Portal>
       <AlertDialogPrimitive.Backdrop
@@ -34,12 +31,11 @@ export function AlertDialogContent(props: {
       <AlertDialogPrimitive.Popup
         className={cn(
           "bg-background fixed top-1/2 left-1/2 z-50 grid w-[min(92vw,28rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border p-6 shadow-lg",
-          props.className
+          className
         )}
         data-slot="alert-dialog-content"
-      >
-        {props.children}
-      </AlertDialogPrimitive.Popup>
+        {...props}
+      />
     </AlertDialogPrimitive.Portal>
   );
 }
@@ -47,7 +43,7 @@ export function AlertDialogContent(props: {
 export function AlertDialogHeader({
   className,
   ...props
-}: React.ComponentProps<"div">): ReactElement {
+}: ComponentProps<"div">): ReactElement {
   return (
     <div
       className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
@@ -60,7 +56,7 @@ export function AlertDialogHeader({
 export function AlertDialogFooter({
   className,
   ...props
-}: React.ComponentProps<"div">): ReactElement {
+}: ComponentProps<"div">): ReactElement {
   return (
     <div
       className={cn(
@@ -76,7 +72,7 @@ export function AlertDialogFooter({
 export function AlertDialogTitle({
   className,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Title>): ReactElement {
+}: ComponentProps<typeof AlertDialogPrimitive.Title>): ReactElement {
   return (
     <AlertDialogPrimitive.Title
       className={cn("text-lg font-semibold", className)}
@@ -89,7 +85,7 @@ export function AlertDialogTitle({
 export function AlertDialogDescription({
   className,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Description>): ReactElement {
+}: ComponentProps<typeof AlertDialogPrimitive.Description>): ReactElement {
   return (
     <AlertDialogPrimitive.Description
       className={cn("text-muted-foreground text-sm", className)}
@@ -102,11 +98,11 @@ export function AlertDialogDescription({
 export function AlertDialogAction({
   className,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Close>): ReactElement {
+}: ComponentProps<typeof AlertDialogPrimitive.Close>): ReactElement {
   return (
     <AlertDialogPrimitive.Close
       className={cn(
-        "focus-visible:ring-ring/30 bg-destructive/10 hover:bg-destructive/20 focus-visible:ring-destructive/20 inline-flex h-9 items-center justify-center gap-2 rounded-md border border-transparent px-4 text-sm font-medium text-destructive transition-colors outline-none focus-visible:border-destructive/40 focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
+        "focus-visible:ring-ring/30 bg-destructive/10 hover:bg-destructive/20 focus-visible:ring-destructive/20 text-destructive focus-visible:border-destructive/40 inline-flex h-9 items-center justify-center gap-2 rounded-md border border-transparent px-4 text-sm font-medium transition-colors outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
         className
       )}
       data-slot="alert-dialog-action"
@@ -118,7 +114,7 @@ export function AlertDialogAction({
 export function AlertDialogCancel({
   className,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Close>): ReactElement {
+}: ComponentProps<typeof AlertDialogPrimitive.Close>): ReactElement {
   return (
     <AlertDialogPrimitive.Close
       className={cn(

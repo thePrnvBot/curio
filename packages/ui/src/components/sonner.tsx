@@ -1,3 +1,5 @@
+"use client";
+
 import {
   IconCircleCheck,
   IconInfoCircle,
@@ -6,14 +8,19 @@ import {
   IconLoader,
 } from "@tabler/icons-react";
 import { useTheme } from "next-themes";
+import * as React from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme();
+  const { theme } = useTheme();
+  // next-themes types the resolved theme as a plain string; sonner only
+  // accepts its three known values, so unknown/unset falls back to system.
+  const toasterTheme: NonNullable<ToasterProps["theme"]> =
+    theme === "light" || theme === "dark" ? theme : "system";
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={toasterTheme}
       className="toaster group"
       icons={{
         success: <IconCircleCheck className="size-4" />,
@@ -32,6 +39,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }
       toastOptions={{
         classNames: {
+          // Paired with the .cn-toast rule in globals.css: sonner pins its
+          // own system font stack on the toaster, so toasts need the hook to
+          // pick the app's typography back up.
           toast: "cn-toast",
         },
       }}

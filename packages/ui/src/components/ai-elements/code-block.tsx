@@ -1,7 +1,8 @@
 "use client";
 
 import { Button } from "@curio/ui/components/button";
-import { cn } from "@curio/ui/lib/utils";
+import { fnv1a32 } from "@curio/ui/lib/hash";
+import { cn } from "cn";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import type { ComponentProps, CSSProperties, HTMLAttributes } from "react";
 import {
@@ -225,11 +226,12 @@ const tokensCache = new Map<string, TokenizedCode>();
 
 const subscribers = new Map<string, Set<(result: TokenizedCode) => void>>();
 
-const getTokensCacheKey = (code: string, language: BundledLanguage) => {
-  const start = code.slice(0, 100);
-  const end = code.length > 100 ? code.slice(-100) : "";
-  return `${language}:${code.length}:${start}:${end}`;
-};
+const getTokensCacheKey = (code: string, language: BundledLanguage) =>
+  // Length plus an FNV-1a hash of the full body. The previous key used the
+  // first and last 100 characters, which collided for distinct large bodies
+  // with matching ends; the hash keeps the key exact without storing the
+  // content.
+  `${language}:${code.length}:${fnv1a32(code)}`;
 
 const getHighlighter = (
   language: SupportedLanguage
@@ -317,6 +319,8 @@ export const highlightCode = (
         }
         subscribers.delete(tokensCacheKey);
       }
+
+      return tokenized;
     })
     // oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-then)
     .catch((error) => {
@@ -356,6 +360,7 @@ const CodeBlockBody = memo(
           "m-0 p-4 text-sm dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)]",
           className
         )}
+        data-slot="code-block-body"
         style={preStyle}
       >
         <code
@@ -395,6 +400,7 @@ export const CodeBlockContainer = ({
       className
     )}
     data-language={language}
+    data-slot="code-block"
     style={{
       containIntrinsicSize: "auto 200px",
       contentVisibility: "auto",
@@ -414,6 +420,7 @@ export const CodeBlockHeader = ({
       "bg-muted/80 text-muted-foreground flex items-center justify-between border-b px-3 py-2 text-xs",
       className
     )}
+    data-slot="code-block-header"
     {...props}
   >
     {children}
@@ -425,7 +432,11 @@ export const CodeBlockTitle = ({
   className,
   ...props
 }: HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex items-center gap-2", className)} {...props}>
+  <div
+    className={cn("flex items-center gap-2", className)}
+    data-slot="code-block-title"
+    {...props}
+  >
     {children}
   </div>
 );
@@ -435,7 +446,11 @@ export const CodeBlockFilename = ({
   className,
   ...props
 }: HTMLAttributes<HTMLSpanElement>) => (
-  <span className={cn("font-mono", className)} {...props}>
+  <span
+    className={cn("font-mono", className)}
+    data-slot="code-block-filename"
+    {...props}
+  >
     {children}
   </span>
 );
@@ -445,7 +460,11 @@ export const CodeBlockActions = ({
   className,
   ...props
 }: HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex items-center gap-2", className)} {...props}>
+  <div
+    className={cn("flex items-center gap-2", className)}
+    data-slot="code-block-actions"
+    {...props}
+  >
     {children}
   </div>
 );
@@ -501,7 +520,7 @@ export const CodeBlockContent = ({
   const tokenized = asyncTokens ?? syncTokens;
 
   return (
-    <div className="relative overflow-auto">
+    <div className="relative overflow-auto" data-slot="code-block-content">
       <CodeBlockBody showLineNumbers={showLineNumbers} tokenized={tokenized} />
     </div>
   );

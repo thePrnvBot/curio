@@ -11,9 +11,9 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@curio/ui/components/tooltip";
-import { cn } from "@curio/ui/lib/utils";
 import { cjk } from "@streamdown/cjk";
 import type { UIMessage } from "ai";
+import { cn } from "cn";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
 import {
@@ -39,6 +39,7 @@ export type MessageProps = HTMLAttributes<HTMLDivElement> & {
 
 export const Message = ({ className, from, ...props }: MessageProps) => (
   <div
+    data-slot="message"
     className={cn(
       "group flex w-full max-w-[92%] flex-col gap-2.5",
       from === "user" ? "is-user ml-auto justify-end" : "is-assistant",
@@ -56,6 +57,7 @@ export const MessageContent = ({
   ...props
 }: MessageContentProps) => (
   <div
+    data-slot="message-content"
     className={cn(
       "flex w-fit max-w-full min-w-0 flex-col gap-2 overflow-hidden text-[15px] leading-7",
       "group-[.is-user]:bg-secondary group-[.is-user]:text-foreground group-[.is-user]:ml-auto group-[.is-user]:rounded-xl group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[14px] group-[.is-user]:leading-6",
@@ -75,7 +77,11 @@ export const MessageActions = ({
   children,
   ...props
 }: MessageActionsProps) => (
-  <div className={cn("flex items-center gap-1", className)} {...props}>
+  <div
+    data-slot="message-actions"
+    className={cn("flex items-center gap-1", className)}
+    {...props}
+  >
     {children}
   </div>
 );
@@ -188,6 +194,7 @@ export const MessageBranch = ({
   return (
     <MessageBranchContext.Provider value={contextValue}>
       <div
+        data-slot="message-branch"
         className={cn("grid w-full gap-2 [&>div]:pb-0", className)}
         {...props}
       />
@@ -221,11 +228,12 @@ export const MessageBranchContent = ({
 
   return childrenArray.map((branch, index) => (
     <div
+      key={branch.key}
+      data-slot="message-branch-content"
       className={cn(
         "grid gap-2 overflow-hidden [&>div]:pb-0",
         index === currentBranch ? "block" : "hidden"
       )}
-      key={branch.key}
       {...props}
     >
       {branch}
@@ -358,15 +366,14 @@ const streamdownComponents = {
 export const MessageResponse = memo(
   ({ className, components, ...props }: MessageResponseProps) => (
     <Streamdown
+      data-slot="message-response"
       className={cn(
         "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         className
       )}
       // Callers can swap individual renderers while the image-safety default
       // stays in place for everything else.
-      components={
-        { ...streamdownComponents, ...components } as Components
-      }
+      components={{ ...streamdownComponents, ...components } as Components}
       plugins={streamdownPlugins}
       {...props}
     />
@@ -386,6 +393,7 @@ export const MessageToolbar = ({
   ...props
 }: MessageToolbarProps) => (
   <div
+    data-slot="message-toolbar"
     className={cn(
       "mt-4 flex w-full items-center justify-between gap-4",
       className

@@ -8,27 +8,28 @@ import {
   AttachmentMedia,
   AttachmentTitle,
 } from "@curio/ui/components/attachment";
-import { cn } from "@curio/ui/lib/utils";
+import { cn } from "cn";
 import { FileTextIcon, XIcon } from "lucide-react";
+import type { ComponentProps } from "react";
 
 export interface ChatAttachmentData {
   readonly id?: string;
-  readonly filename?: string;
+  readonly filename?: string | undefined;
   readonly mediaType?: string;
   readonly url?: string;
 }
 
-export type AttachmentsProps = React.ComponentProps<"div">;
+export type AttachmentsProps = ComponentProps<"div">;
 
 export const Attachments = ({ className, ...props }: AttachmentsProps) => (
   <div
-    data-slot="chat-attachments"
+    data-slot="attachments"
     className={cn("flex flex-wrap items-center gap-2", className)}
     {...props}
   />
 );
 
-export type ChatAttachmentProps = React.ComponentProps<typeof Attachment> & {
+export type ChatAttachmentProps = ComponentProps<typeof Attachment> & {
   attachment: ChatAttachmentData;
   onRemove?: (id: string) => void;
 };

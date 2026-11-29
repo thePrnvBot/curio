@@ -1,10 +1,10 @@
 "use client";
 
 import { Button } from "@curio/ui/components/button";
-import { cn } from "@curio/ui/lib/utils";
 import type { UIMessage } from "ai";
+import { cn } from "cn";
 import { ArrowDownIcon, DownloadIcon } from "lucide-react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useCallback } from "react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
@@ -16,6 +16,7 @@ export const Conversation = ({ className, ...props }: ConversationProps) => (
       "relative flex-1 overflow-y-hidden overscroll-none",
       className
     )}
+    data-slot="conversation"
     initial="smooth"
     resize="smooth"
     role="log"
@@ -33,6 +34,7 @@ export const ConversationContent = ({
 }: ConversationContentProps) => (
   <StickToBottom.Content
     className={cn("flex flex-col gap-7 p-4", className)}
+    data-slot="conversation-content"
     {...props}
   />
 );
@@ -40,7 +42,7 @@ export const ConversationContent = ({
 export type ConversationEmptyStateProps = ComponentProps<"div"> & {
   title?: string;
   description?: string;
-  icon?: React.ReactNode;
+  icon?: ReactNode;
 };
 
 export const ConversationEmptyState = ({
@@ -56,6 +58,7 @@ export const ConversationEmptyState = ({
       "flex size-full flex-col items-center justify-center gap-4 p-8 text-center",
       className
     )}
+    data-slot="conversation-empty-state"
     {...props}
   >
     {children ?? (

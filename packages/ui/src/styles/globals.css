@@ -6,7 +6,23 @@
 @source "../../../apps/**/*.{ts,tsx}";
 @source "../**/*.{ts,tsx}";
 
+/*
+ * This sheet builds both the design system and the Curio app's utility
+ * classes: the `@source` line above scans the apps so that classes used only
+ * by app code (see "Curio app utilities" below) are still emitted here, and
+ * apps/web/src/index.css imports this file as its only Tailwind entry. That
+ * coupling is why app-level utilities live in a shared package today; a
+ * split must move the @source scan (or those classes) together.
+ */
+
 @custom-variant dark (&:is(.dark *));
+
+/* ---------------------------------------------------------------------------
+ * Design system: tokens, theme mapping, element defaults
+ * Everything below in this section is product-agnostic: tokens, theme
+ * variables and base element styling shared by every app that imports this
+ * sheet. No Curio-specific concepts belong here.
+ * ------------------------------------------------------------------------- */
 
 /*
  * Curio design tokens
@@ -187,8 +203,16 @@
   }
 }
 
-/* One shared page frame: Courses, Settings and every future page. */
+/* ---------------------------------------------------------------------------
+ * Curio app utilities
+ * Layout primitives and surface classes consumed directly by apps/web (found
+ * via the @source scan at the top of this file). These are app concepts, not
+ * design-system tokens: page frames (page-container, page-title), Curio's
+ * card surface, hairline rules and the section eyebrow label. Moving them
+ * into an app-owned sheet requires resolving the @source coupling first.
+ * ------------------------------------------------------------------------- */
 @layer components {
+  /* One shared page frame: Courses, Settings and every future page. */
   .page-container {
     @apply mx-auto w-full max-w-5xl flex-1 px-6 pt-10 pb-24;
   }
@@ -212,7 +236,8 @@
   }
 }
 
-/* Thin, warm scrollbars where the browser exposes them. */
+/* Design system (continued): thin, warm scrollbars where the browser
+ * exposes them. */
 @layer base {
   * {
     scrollbar-width: thin;
@@ -239,6 +264,12 @@
   }
 }
 
+/* ---------------------------------------------------------------------------
+ * Curio app motion
+ * Keyframes and animation utilities for app-specific indicators: the chat
+ * generation sweep and the guided explanation entrances. Like the utilities
+ * above, these are consumed via classes in apps/web.
+ * ------------------------------------------------------------------------- */
 /* Left-to-right sweep used to show a chat generating in the background. */
 @keyframes chat-activity-sweep {
   0% {
@@ -280,4 +311,14 @@
     animation-duration: 0.01ms;
     animation-delay: 0ms;
   }
+}
+
+/*
+ * Sonner toast typography. The library pins its own system font stack on
+ * [data-sonner-toaster] (and defaults its radius, already overridden via
+ * --border-radius on the shared Toaster). The Toaster applies .cn-toast to
+ * every toast so they pick the app's Geist font back up.
+ */
+.cn-toast {
+  @apply font-sans;
 }

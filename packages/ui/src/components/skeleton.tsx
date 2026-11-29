@@ -1,11 +1,12 @@
 import { cn } from "cn";
+import * as React from "react";
 
 function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="skeleton"
       className={cn(
-        "bg-muted motion-safe:animate-pulse rounded-lg [animation-duration:1.8s]",
+        "bg-muted rounded-lg [animation-duration:1.8s] motion-safe:animate-pulse",
         className
       )}
       {...props}
