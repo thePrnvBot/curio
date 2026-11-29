@@ -86,7 +86,7 @@ const SplitText: React.FC<SplitTextProps> = ({
         return;
       }
       const el = ref.current as HTMLElement & {
-        _rbsplitInstance?: GSAPSplitText;
+        _rbsplitInstance?: GSAPSplitText | undefined;
       };
 
       if (el._rbsplitInstance) {
@@ -216,7 +216,7 @@ const SplitText: React.FC<SplitTextProps> = ({
         wordWrap: "break-word",
         willChange: "transform, opacity",
       }}
-      className={`split-parent overflow-hidden inline-block whitespace-normal ${className}`}
+      className={`split-parent inline-block overflow-hidden whitespace-normal ${className}`}
     >
       {text}
     </Tag>
