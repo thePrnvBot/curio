@@ -998,43 +998,35 @@ export const PromptInputSubmit = ({
   ...props
 }: PromptInputSubmitProps) => {
   const isGenerating = status === "submitted" || status === "streaming";
-
-  // While a response streams, the composer stays active: Enter queues the
-  // message for the moment the run settles, and Stop sits beside the submit
-  // so interrupting never costs the follow-up text.
+  // One control, two states: while the Director answers it stops the run,
+  // otherwise it submits. Enter still queues a follow-up during a run, so the
+  // composer never loses the typed text.
+  const canStop = isGenerating && onStop !== undefined;
   let icon = <ArrowUpIcon className="size-4" />;
-  if (status === "error") {
+  if (canStop) {
+    icon = <SquareIcon className="size-4" />;
+  } else if (status === "error") {
     icon = <XIcon className="size-4" />;
   }
 
   return (
-    <div className="flex items-center gap-1">
-      {isGenerating && onStop && (
-        <InputGroupButton
-          aria-label="Stop"
-          disabled={props.disabled}
-          onClick={(e) => {
-            e.preventDefault();
-            onStop();
-          }}
-          size={size}
-          type="button"
-          variant={variant}
-        >
-          <SquareIcon className="size-4" />
-        </InputGroupButton>
-      )}
-      <InputGroupButton
-        aria-label={isGenerating ? "Queue message" : "Submit"}
-        className={cn(className)}
-        onClick={onClick}
-        size={size}
-        type="submit"
-        variant={variant}
-        {...props}
-      >
-        {children ?? icon}
-      </InputGroupButton>
-    </div>
+    <InputGroupButton
+      {...props}
+      aria-label={canStop ? "Stop" : "Submit"}
+      className={cn(className)}
+      onClick={(event) => {
+        if (canStop) {
+          event.preventDefault();
+          onStop();
+          return;
+        }
+        onClick?.(event);
+      }}
+      size={size}
+      type={canStop ? "button" : "submit"}
+      variant={variant}
+    >
+      {children ?? icon}
+    </InputGroupButton>
   );
 };

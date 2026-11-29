@@ -3,59 +3,87 @@ import {
   PromptInputSubmit,
 } from "@curio/ui/components/ai-elements/prompt-input";
 import { fireEvent, render, screen } from "@testing-library/react";
+import type { ChatStatus } from "ai";
 import { describe, expect, it, vi } from "vitest";
 
-function renderSubmit(status: "ready" | "streaming", onStop?: () => void) {
-  let submitted = false;
-  const stopSpy = onStop ?? vi.fn();
-  render(
+/** The submit control lives inside the composer form, like the real chat. */
+function SubmitHarness(props: {
+  readonly onStop: () => void;
+  readonly onSubmit: () => void;
+  readonly status: ChatStatus;
+}) {
+  return (
     <PromptInputProvider>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          submitted = true;
+          props.onSubmit();
         }}
       >
-        <PromptInputSubmit status={status} onStop={stopSpy} />
+        <PromptInputSubmit onStop={props.onStop} status={props.status} />
       </form>
     </PromptInputProvider>
   );
-  return { isSubmitted: () => submitted, stopSpy };
 }
 
-describe("PromptInputSubmit while the Director streams", () => {
-  it("keeps a live submit (queue) button beside Stop", () => {
-    const { isSubmitted, stopSpy } = renderSubmit("streaming");
+describe("PromptInputSubmit", () => {
+  it("submits when no run is active", () => {
+    const onSubmit = vi.fn();
+    render(
+      <SubmitHarness onStop={vi.fn()} onSubmit={onSubmit} status="ready" />
+    );
 
-    const stopButton = screen.getByRole("button", { name: "Stop" });
-    expect(stopButton).toHaveAttribute("type", "button");
+    const submit = screen.getByRole("button", { name: "Submit" });
+    expect(submit).toHaveAttribute("type", "submit");
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
 
-    // Enter's target stays a real submit control, so a queued follow-up
-    // flows through the normal submit path.
-    const queueButton = screen.getByRole("button", { name: "Queue message" });
-    expect(queueButton).toHaveAttribute("type", "submit");
-
-    fireEvent.click(queueButton);
-    expect(isSubmitted()).toBe(true);
-    expect(stopSpy).not.toHaveBeenCalled();
+    fireEvent.click(submit);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it("stops the run from the Stop button without submitting", () => {
-    const { isSubmitted, stopSpy } = renderSubmit("streaming", vi.fn());
+  it("becomes the stop control while the Director is streaming", () => {
+    const onSubmit = vi.fn();
+    const onStop = vi.fn();
+    render(
+      <SubmitHarness onStop={onStop} onSubmit={onSubmit} status="streaming" />
+    );
 
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    expect(stopSpy).toHaveBeenCalledTimes(1);
-    expect(isSubmitted()).toBe(false);
-  });
-
-  it("renders a single Submit button when no run is active", () => {
-    const { isSubmitted } = renderSubmit("ready");
-
+    const stop = screen.getByRole("button", { name: "Stop" });
+    expect(stop).toHaveAttribute("type", "button");
+    // One control, one state: no submit or queue button beside it.
+    expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Queue message" })).toBeNull();
-    const submitButton = screen.getByRole("button", { name: "Submit" });
-    expect(submitButton).toHaveAttribute("type", "submit");
 
-    fireEvent.click(submitButton);
-    expect(isSubmitted()).toBe(true);
+    fireEvent.click(stop);
+    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("swaps back to submit once the run settles", () => {
+    const onSubmit = vi.fn();
+    const onStop = vi.fn();
+    const { rerender } = render(
+      <SubmitHarness onStop={onStop} onSubmit={onSubmit} status="submitted" />
+    );
+
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+
+    rerender(
+      <SubmitHarness onStop={onStop} onSubmit={onSubmit} status="ready" />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  it("keeps submitting when a run ended in error", () => {
+    const onSubmit = vi.fn();
+    render(
+      <SubmitHarness onStop={vi.fn()} onSubmit={onSubmit} status="error" />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });
