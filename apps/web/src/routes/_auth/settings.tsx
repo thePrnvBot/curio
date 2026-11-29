@@ -1,4 +1,14 @@
-import { MAX_CUSTOM_INSTRUCTIONS_LENGTH } from "@curio/api/domain/learning-preferences";
+import {
+  COURSE_LESSON_KINDS,
+  COURSE_LESSON_KIND_DETAILS,
+} from "@curio/api/domain/course";
+import type { CourseLessonKind } from "@curio/api/domain/course";
+import {
+  DEFAULT_MODULE_KINDS,
+  MAX_CUSTOM_INSTRUCTIONS_LENGTH,
+  sameModuleKinds,
+  withModuleKindToggled,
+} from "@curio/api/domain/learning-preferences";
 import { Badge } from "@curio/ui/components/badge";
 import { Button } from "@curio/ui/components/button";
 import { Input } from "@curio/ui/components/input";
@@ -770,6 +780,8 @@ function LearningPreferencesSection(): ReactElement {
     trpc.learningPreferences.get.queryOptions()
   );
   const [instructions, setInstructions] = useState("");
+  const [moduleKinds, setModuleKinds] =
+    useState<readonly CourseLessonKind[]>(DEFAULT_MODULE_KINDS);
   const [initialized, setInitialized] = useState(false);
 
   // Initialize once from the server value; deriving the textarea from query
@@ -781,6 +793,9 @@ function LearningPreferencesSection(): ReactElement {
     const frame = requestAnimationFrame(() => {
       setInitialized(true);
       setInstructions(preferencesQuery.data?.customInstructions ?? "");
+      setModuleKinds(
+        preferencesQuery.data?.moduleKinds ?? DEFAULT_MODULE_KINDS
+      );
     });
     return () => cancelAnimationFrame(frame);
   }, [initialized, preferencesQuery.data]);
@@ -813,12 +828,16 @@ function LearningPreferencesSection(): ReactElement {
   }
 
   const savedInstructions = preferencesQuery.data?.customInstructions ?? "";
-  const isDirty = instructions.trim() !== savedInstructions.trim();
+  const savedModuleKinds =
+    preferencesQuery.data?.moduleKinds ?? DEFAULT_MODULE_KINDS;
+  const isDirty =
+    instructions.trim() !== savedInstructions.trim() ||
+    !sameModuleKinds(moduleKinds, savedModuleKinds);
   const isTooLong = instructions.length > MAX_CUSTOM_INSTRUCTIONS_LENGTH;
 
   function savePreferences(): void {
     setMutation.mutate(
-      { customInstructions: instructions },
+      { customInstructions: instructions, moduleKinds: [...moduleKinds] },
       {
         onError: (mutationError) => {
           toast.error(mutationError.message);
@@ -829,6 +848,7 @@ function LearningPreferencesSection(): ReactElement {
             saved
           );
           setInstructions(saved.customInstructions);
+          setModuleKinds(saved.moduleKinds);
           playInteractionCue("success");
           toast.success("Learning preferences saved");
         },
@@ -837,19 +857,19 @@ function LearningPreferencesSection(): ReactElement {
   }
 
   return (
-    <div className="space-y-3">
-      <Textarea
-        aria-label="Learning preferences for the Director"
-        className="min-h-28"
-        maxLength={MAX_CUSTOM_INSTRUCTIONS_LENGTH}
-        onChange={(changeEvent) => {
-          setInstructions(changeEvent.target.value);
-        }}
-        placeholder="e.g. Explain with analogies and concrete examples. Keep lessons under 10 minutes. Quiz me every few lessons. Avoid jargon until I ask for it."
-        rows={5}
-        value={instructions}
-      />
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-5">
+      <div className="space-y-3">
+        <Textarea
+          aria-label="Learning preferences for the Director"
+          className="min-h-28"
+          maxLength={MAX_CUSTOM_INSTRUCTIONS_LENGTH}
+          onChange={(changeEvent) => {
+            setInstructions(changeEvent.target.value);
+          }}
+          placeholder="e.g. Explain with analogies and concrete examples. Keep lessons under 10 minutes. Quiz me every few lessons. Avoid jargon until I ask for it."
+          rows={5}
+          value={instructions}
+        />
         <p className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
           <span className="font-mono tabular-nums">
             {`${instructions.length}/${MAX_CUSTOM_INSTRUCTIONS_LENGTH}`}
@@ -857,6 +877,70 @@ function LearningPreferencesSection(): ReactElement {
           <span aria-hidden="true">·</span>
           <span>Applied to every Director chat.</span>
         </p>
+      </div>
+
+      <fieldset className="space-y-2">
+        <legend className="text-foreground text-[13px] font-medium">
+          Course modules
+        </legend>
+        <p className="text-muted-foreground text-xs">
+          The Director can plan a course only with the module kinds you leave
+          on. Keep at least one enabled.
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {COURSE_LESSON_KINDS.map((kind) => {
+            const detail = COURSE_LESSON_KIND_DETAILS[kind];
+            const isEnabled = moduleKinds.includes(kind);
+            const isLastEnabled = isEnabled && moduleKinds.length === 1;
+            return (
+              <button
+                aria-label={detail.label}
+                aria-pressed={isEnabled}
+                className={cn(
+                  "focus-visible:ring-ring/40 flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-2",
+                  isEnabled
+                    ? "border-border bg-muted/40"
+                    : "border-border/70 hover:bg-muted/20 border-dashed",
+                  isLastEnabled
+                    ? "cursor-not-allowed opacity-60"
+                    : "cursor-pointer"
+                )}
+                disabled={isLastEnabled}
+                key={kind}
+                onClick={() => {
+                  setModuleKinds((current) =>
+                    withModuleKindToggled(current, kind)
+                  );
+                }}
+                title={
+                  isLastEnabled
+                    ? "Keep at least one course module enabled"
+                    : undefined
+                }
+                type="button"
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "mt-1.5 size-1.5 shrink-0 rounded-full",
+                    isEnabled ? "bg-brand" : "bg-muted-foreground/40"
+                  )}
+                />
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-[13px] leading-tight font-medium">
+                    {detail.label}
+                  </span>
+                  <span className="text-muted-foreground text-[11px] leading-snug">
+                    {detail.summary}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <Button
           disabled={!isDirty || isTooLong || setMutation.isPending}
           onClick={savePreferences}

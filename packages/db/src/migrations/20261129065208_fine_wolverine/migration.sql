@@ -1,0 +1,1 @@
+ALTER TABLE "user_learning_preferences" ADD COLUMN "module_kinds" text[] DEFAULT ARRAY['video', 'cards', 'animation', 'recap', 'guided-explanation']::text[] NOT NULL;

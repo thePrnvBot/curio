@@ -1,5 +1,6 @@
 import { toUIMessage } from "@curio/api/domain/chat";
 import { deriveFallbackChatTitle } from "@curio/api/domain/chat-title";
+import type { CourseLessonKind } from "@curio/api/domain/course";
 import type {
   ModelCredentialRequired,
   ModelOperationFailed,
@@ -48,7 +49,7 @@ import {
   createScopedCourseLesson,
   createScopedCourseScaffold,
   curioRuntime,
-  getScopedLearningInstructions,
+  getScopedLearningPreferences,
   resolveScopedModel,
 } from "../../services";
 import { requestSession, unauthorizedResponse } from "../../utils/api-session";
@@ -122,14 +123,17 @@ const MAX_STREAM_STEPS = 60;
 /**
  * Tools the Director may call while it is still filling a course. Video
  * lessons need research BEFORE their create_lesson call, so the step lock has
- * to keep the video + web tools reachable instead of forcing create_lesson
- * every single step.
+ * to keep the research tools reachable instead of forcing create_lesson every
+ * single step. Video lookup is only offered when the learner allows video
+ * modules.
  */
-const COURSE_CHUNK_SIDE_TOOLS: readonly string[] = [
-  FIND_VIDEO_TOOL_NAME,
-  VERIFY_VIDEO_TOOL_NAME,
+const COURSE_CHUNK_RESEARCH_TOOLS: readonly string[] = [
   WEB_SEARCH_TOOL_NAME,
   WEB_READ_TOOL_NAME,
+];
+const COURSE_CHUNK_VIDEO_TOOLS: readonly string[] = [
+  FIND_VIDEO_TOOL_NAME,
+  VERIFY_VIDEO_TOOL_NAME,
 ];
 
 /** One completed tool result inside a generation step (pre-decode). */
@@ -152,42 +156,49 @@ interface CourseChunkStep {
  * restore normal flow once every lesson is filled (or no course is being
  * built).
  */
-function prepareCourseChunkStep({
-  stepNumber,
-  steps,
-}: {
-  stepNumber: number;
-  steps: readonly CourseChunkStep[];
-}): { activeTools: string[]; toolChoice: "required" } | undefined {
-  if (stepNumber === 0) {
-    return undefined;
-  }
-  let scaffoldLessonCount = 0;
-  let filledLessonCount = 0;
-  for (const step of steps) {
-    for (const toolResult of step.toolResults) {
-      if (toolResult.toolName === CREATE_COURSE_TOOL_NAME) {
-        // The scaffold shape is the same untrusted payload the chat renders;
-        // decode it once instead of trusting an ad-hoc cast on the server.
-        scaffoldLessonCount += Option.match(
-          toCourseCreatedData(toolResult.output),
-          {
-            onNone: () => 0,
-            onSome: (scaffold) => scaffold.lessonCount,
-          }
-        );
-      }
-      if (toolResult.toolName === CREATE_LESSON_TOOL_NAME) {
-        filledLessonCount += 1;
+function createCourseChunkStepPreparer(options: {
+  readonly videoEnabled: boolean;
+}) {
+  const sideTools = options.videoEnabled
+    ? [...COURSE_CHUNK_VIDEO_TOOLS, ...COURSE_CHUNK_RESEARCH_TOOLS]
+    : [...COURSE_CHUNK_RESEARCH_TOOLS];
+  return function prepareCourseChunkStep({
+    stepNumber,
+    steps,
+  }: {
+    stepNumber: number;
+    steps: readonly CourseChunkStep[];
+  }): { activeTools: string[]; toolChoice: "required" } | undefined {
+    if (stepNumber === 0) {
+      return undefined;
+    }
+    let scaffoldLessonCount = 0;
+    let filledLessonCount = 0;
+    for (const step of steps) {
+      for (const toolResult of step.toolResults) {
+        if (toolResult.toolName === CREATE_COURSE_TOOL_NAME) {
+          // The scaffold shape is the same untrusted payload the chat renders;
+          // decode it once instead of trusting an ad-hoc cast on the server.
+          scaffoldLessonCount += Option.match(
+            toCourseCreatedData(toolResult.output),
+            {
+              onNone: () => 0,
+              onSome: (scaffold) => scaffold.lessonCount,
+            }
+          );
+        }
+        if (toolResult.toolName === CREATE_LESSON_TOOL_NAME) {
+          filledLessonCount += 1;
+        }
       }
     }
-  }
-  if (scaffoldLessonCount === 0 || filledLessonCount >= scaffoldLessonCount) {
-    return undefined;
-  }
-  return {
-    activeTools: [CREATE_LESSON_TOOL_NAME, ...COURSE_CHUNK_SIDE_TOOLS],
-    toolChoice: "required",
+    if (scaffoldLessonCount === 0 || filledLessonCount >= scaffoldLessonCount) {
+      return undefined;
+    }
+    return {
+      activeTools: [CREATE_LESSON_TOOL_NAME, ...sideTools],
+      toolChoice: "required",
+    };
   };
 }
 
@@ -371,6 +382,7 @@ async function createChatResponse({
   conversation,
   customInstructions,
   modelMessages,
+  moduleKinds,
   runId,
   tools,
   userId,
@@ -380,6 +392,7 @@ async function createChatResponse({
   conversation: UIMessage[];
   customInstructions: string | null;
   modelMessages: ModelMessage[];
+  moduleKinds: readonly CourseLessonKind[];
   runId: string;
   tools: Parameters<typeof streamText>[0]["tools"];
   userId: string;
@@ -397,7 +410,7 @@ async function createChatResponse({
       // Aborts come from the stop button via the abort route, not from the
       // HTTP request: the agent keeps working when the chat is closed.
       abortSignal: runAbortController.signal,
-      instructions: buildChatInstructions(customInstructions),
+      instructions: buildChatInstructions({ customInstructions, moduleKinds }),
       messages: modelMessages,
       model: chatModel,
       // When the stop button aborts the stream, mark the run here. The
@@ -407,7 +420,9 @@ async function createChatResponse({
         markRunAborted(runId);
       },
       stopWhen: isStepCount(MAX_STREAM_STEPS),
-      prepareStep: prepareCourseChunkStep,
+      prepareStep: createCourseChunkStepPreparer({
+        videoEnabled: moduleKinds.includes("video"),
+      }),
       ...(tools === undefined ? {} : { tools }),
     });
 
@@ -667,17 +682,26 @@ export const Route = createFileRoute("/api/chat")({
           );
         }
 
+        // Preferences decide which module kinds a generated course may use, so
+        // they load before the course tool is built (its schema is the guard).
+        const learningPreferences = await getScopedLearningPreferences(userId);
+
         const artifactTools = createArtifactTool();
 
-        const courseTools = createCourseTool({
-          createScopedCourseLesson: (lessonRequest) =>
-            createScopedCourseLesson(userId, lessonRequest),
-          createScopedCourseScaffold: (planRequest) =>
-            createScopedCourseScaffold(userId, planRequest),
-        });
+        const courseTools = createCourseTool(
+          {
+            createScopedCourseLesson: (lessonRequest) =>
+              createScopedCourseLesson(userId, lessonRequest),
+            createScopedCourseScaffold: (planRequest) =>
+              createScopedCourseScaffold(userId, planRequest),
+          },
+          { moduleKinds: learningPreferences.moduleKinds }
+        );
         const questionTools = createAskUserTool();
         const webTools = createWebTools();
-        const videoTools = createVideoTools();
+        const videoTools = learningPreferences.moduleKinds.includes("video")
+          ? createVideoTools()
+          : {};
         const rabbitHoleTools = createRabbitHoleTool({ chatId, userId });
 
         const sanitizedConversation =
@@ -746,14 +770,10 @@ export const Route = createFileRoute("/api/chat")({
           LanguageModel,
           ModelCredentialRequired | ModelOperationFailed
         >;
-        let customInstructions: string | null = null;
         try {
-          [modelResolution, customInstructions] = await Promise.all([
-            curioRuntime.runPromise(
-              Effect.result(resolveScopedModel(userId, chatId))
-            ),
-            getScopedLearningInstructions(userId),
-          ]);
+          modelResolution = await curioRuntime.runPromise(
+            Effect.result(resolveScopedModel(userId, chatId))
+          );
         } catch (error: unknown) {
           // Defects (programming errors) escape as promise rejections.
           logger.error("Failed to resolve the chat model", error);
@@ -788,8 +808,9 @@ export const Route = createFileRoute("/api/chat")({
           chatId,
           chatModel,
           conversation: sanitizedConversation,
-          customInstructions,
+          customInstructions: learningPreferences.customInstructions,
           modelMessages,
+          moduleKinds: learningPreferences.moduleKinds,
           runId,
           tools: {
             ...courseTools,

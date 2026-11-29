@@ -3,7 +3,10 @@ import { userLearningPreferences } from "@curio/db/schema/learning-preferences";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
-import { LearningPreferencesOperationFailed } from "../domain/learning-preferences";
+import {
+  normalizeModuleKinds,
+  LearningPreferencesOperationFailed,
+} from "../domain/learning-preferences";
 import type {
   LearningPreferencesStoreContract,
   LearningPreferencesRecord,
@@ -18,7 +21,20 @@ const withLearningError = (operation: string) =>
 
 const preferencesSelection = {
   customInstructions: userLearningPreferences.customInstructions,
+  moduleKinds: userLearningPreferences.moduleKinds,
 } as const;
+
+/** Stored text rows are untrusted (older builds, manual edits): keep only
+ * module kinds the product still ships, defaulting to all of them. */
+function toRecord(row: {
+  readonly customInstructions: string;
+  readonly moduleKinds: readonly string[];
+}): LearningPreferencesRecord {
+  return {
+    customInstructions: row.customInstructions,
+    moduleKinds: normalizeModuleKinds(row.moduleKinds),
+  };
+}
 
 export function createDrizzleLearningPreferencesStore(
   database: Database
@@ -37,23 +53,18 @@ export function createDrizzleLearningPreferencesStore(
         Effect.map((rows) =>
           Option.getOrNull(Option.fromNullishOr(rows.at(0)))
         ),
-        Effect.map((row) =>
-          row === null
-            ? null
-            : ({
-                customInstructions: row.customInstructions,
-              } satisfies LearningPreferencesRecord)
-        )
+        Effect.map((row) => (row === null ? null : toRecord(row)))
       ),
 
-    set: ({ customInstructions, userId }) =>
+    set: ({ customInstructions, moduleKinds, userId }) =>
       withLearningError("setLearningPreferences")(
         Effect.tryPromise(async () => {
+          const storedKinds = normalizeModuleKinds(moduleKinds);
           const insertedRows = await database
             .insert(userLearningPreferences)
-            .values({ customInstructions, userId })
+            .values({ customInstructions, moduleKinds: storedKinds, userId })
             .onConflictDoUpdate({
-              set: { customInstructions },
+              set: { customInstructions, moduleKinds: storedKinds },
               target: userLearningPreferences.userId,
             })
             .returning(preferencesSelection);
@@ -61,9 +72,7 @@ export function createDrizzleLearningPreferencesStore(
           if (insertedRow === undefined) {
             throw new Error("Learning preferences upsert returned no rows");
           }
-          return {
-            customInstructions: insertedRow.customInstructions,
-          } satisfies LearningPreferencesRecord;
+          return toRecord(insertedRow);
         })
       ),
   };

@@ -25,6 +25,28 @@ export const lessonKindSchema = z.enum(COURSE_LESSON_KINDS);
 
 export type CourseLessonKind = z.infer<typeof lessonKindSchema>;
 
+/** Human-facing label and one-line summary of each module kind, shared by the
+ * settings checklist and the Director's `create_course` tool description. */
+export const COURSE_LESSON_KIND_DETAILS: Record<
+  CourseLessonKind,
+  { readonly label: string; readonly summary: string }
+> = {
+  video: {
+    label: "Video walkthrough",
+    summary: "a taught walkthrough with an embedded video",
+  },
+  cards: { label: "Card deck", summary: "bite-sized reads" },
+  animation: {
+    label: "Interactive animation",
+    summary: "an interactive HTML explainer",
+  },
+  recap: { label: "Recap quiz", summary: "a graded quiz" },
+  "guided-explanation": {
+    label: "Guided explanation",
+    summary: "a narrated step-by-step reveal",
+  },
+};
+
 /** The model supplies lesson kinds as free strings and storage rows may hold
  * legacy values; anything outside the union degrades to `cards` rather than
  * failing the whole operation. `safeParse` keeps the coercion a validated

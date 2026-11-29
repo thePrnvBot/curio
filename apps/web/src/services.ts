@@ -1,4 +1,9 @@
 import { createCurioRuntime } from "@curio/api/composition/runtime";
+import type { CourseLessonKind } from "@curio/api/domain/course";
+import {
+  DEFAULT_MODULE_KINDS,
+  normalizeModuleKinds,
+} from "@curio/api/domain/learning-preferences";
 import { toStoredLessonContent } from "@curio/api/domain/lesson-content";
 import type { ModelOperationFailed } from "@curio/api/domain/model-settings";
 import { ModelCredentialRequired } from "@curio/api/domain/model-settings";
@@ -164,24 +169,30 @@ export async function createScopedCourseLesson(
 }
 
 /**
- * Loads the learner's custom instructions for the Director. A settings read
- * failure must never block chat, so it degrades to "no custom instructions".
+ * Loads the learner's Director preferences: custom instructions and the module
+ * kinds a course may use. A settings read failure must never block chat, so it
+ * degrades to "no custom instructions" and every module kind.
  */
-export async function getScopedLearningInstructions(
-  userId: string
-): Promise<string | null> {
+export async function getScopedLearningPreferences(userId: string): Promise<{
+  readonly customInstructions: string | null;
+  readonly moduleKinds: readonly CourseLessonKind[];
+}> {
   try {
     return await curioRuntime.runPromise(
-      Effect.gen(function* resolveLearningInstructions() {
+      Effect.gen(function* resolveLearningPreferences() {
         const store = yield* LearningPreferencesStore;
         const preferences = yield* store.get(userId);
         const customInstructions = preferences?.customInstructions.trim() ?? "";
-        return customInstructions === "" ? null : customInstructions;
+        return {
+          customInstructions:
+            customInstructions === "" ? null : customInstructions,
+          moduleKinds: normalizeModuleKinds(preferences?.moduleKinds),
+        };
       })
     );
   } catch (error: unknown) {
     logger.warn("Failed to load learning preferences", error);
-    return null;
+    return { customInstructions: null, moduleKinds: DEFAULT_MODULE_KINDS };
   }
 }
 

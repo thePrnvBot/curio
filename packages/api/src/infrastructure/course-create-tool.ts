@@ -2,12 +2,19 @@ import { tool } from "ai";
 import type { ToolSet } from "ai";
 import { z } from "zod";
 
+import { COURSE_LESSON_KIND_DETAILS } from "../domain/course";
 import type { CourseLessonKind } from "../domain/course";
+import { normalizeModuleKinds } from "../domain/learning-preferences";
 import { lessonContentSchema } from "../domain/lesson-content";
 import type { LessonContentToolPayload } from "../domain/lesson-content";
 
 export const CREATE_COURSE_TOOL_NAME = "create_course";
 export const CREATE_LESSON_TOOL_NAME = "create_lesson";
+
+export interface CourseToolOptions {
+  /** Module kinds the learner allows; defaults to every kind. */
+  readonly moduleKinds?: readonly CourseLessonKind[] | undefined;
+}
 
 /**
  * Chunked creation: `create_course` carries an outline (no lesson content)
@@ -63,27 +70,37 @@ export interface CreateLessonToolResult {
  * callbacks are provided by the web app, which scopes the CourseStore to the
  * logged-in user through the Curio runtime.
  */
-export function createCourseTool(chunks: {
-  createScopedCourseLesson: (
-    createLessonRequest: CreateLessonToolRequest
-  ) => Promise<CreateLessonToolResult>;
-  createScopedCourseScaffold: (
-    planRequest: CourseChunkPlanToolRequest
-  ) => Promise<CourseScaffoldToolResult>;
-}): ToolSet {
+export function createCourseTool(
+  chunks: {
+    createScopedCourseLesson: (
+      createLessonRequest: CreateLessonToolRequest
+    ) => Promise<CreateLessonToolResult>;
+    createScopedCourseScaffold: (
+      planRequest: CourseChunkPlanToolRequest
+    ) => Promise<CourseScaffoldToolResult>;
+  },
+  options: CourseToolOptions = {}
+): ToolSet {
+  // The learner's settings decide which module kinds a course may contain. The
+  // enum is the hard guard: a disabled kind fails validation before anything is
+  // written, so the Director has to re-plan with an allowed one.
+  const moduleKinds = normalizeModuleKinds(options.moduleKinds);
+  const allowedKinds = moduleKinds as [CourseLessonKind, ...CourseLessonKind[]];
+  const kindMenu = moduleKinds
+    .map((kind) => `'${kind}' (${COURSE_LESSON_KIND_DETAILS[kind].summary})`)
+    .join(", ");
   return {
     [CREATE_COURSE_TOOL_NAME]: tool({
       description:
         "Step 1 of course creation: register the course SKELETON - just the " +
         "outline. Use it when the user asks to learn something or asks for a " +
         "course. Plan 3 to 6 sections (each a coherent theme) holding 8 to 12 " +
-        "lessons total, mixing kinds: 'video' (taught walkthroughs), 'cards' " +
-        "(bite-sized reads), 'animation' (interactive HTML explainer), " +
-        "'recap' (graded quiz), 'guided-explanation' (narrated step-by-step " +
-        "reveal). This call must NOT contain lesson content. Immediately " +
-        "afterwards call create_lesson once per lesson id IN ORDER, passing " +
-        "the finished content for that lesson each time, until every lesson " +
-        "is filled; then tell the user the course is ready in the Courses tab.",
+        "lessons total, using only these module kinds: " +
+        `${kindMenu}. The learner chose this set in Settings: never plan a ` +
+        "lesson with any other kind. This call must NOT contain lesson content. " +
+        "Immediately afterwards call create_lesson once per lesson id IN ORDER, " +
+        "passing the finished content for that lesson each time, until every " +
+        "lesson is filled; then tell the user the course is ready in the Courses tab.",
       execute: (input) => chunks.createScopedCourseScaffold(input),
       inputSchema: z.object({
         description: z
@@ -98,14 +115,10 @@ export function createCourseTool(chunks: {
                 .array(
                   z.object({
                     kind: z
-                      .enum([
-                        "video",
-                        "cards",
-                        "animation",
-                        "recap",
-                        "guided-explanation",
-                      ])
-                      .describe("How this lesson will be delivered"),
+                      .enum(allowedKinds)
+                      .describe(
+                        `How this lesson will be delivered; one of: ${moduleKinds.join(", ")}`
+                      ),
                     title: z
                       .string()
                       .min(1)

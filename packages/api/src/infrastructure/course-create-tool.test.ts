@@ -1,10 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { CourseLessonKind } from "../domain/course";
 import {
   CREATE_COURSE_TOOL_NAME,
   CREATE_LESSON_TOOL_NAME,
   createCourseTool,
 } from "./course-create-tool";
+
+/** Minimal valid outline with one lesson of the given kind. */
+const outlineWithKind = (kind: string) => ({
+  description: "A test course",
+  sections: [{ lessons: [{ kind, title: "Welcome" }], title: "Intro" }],
+  title: "Test Course",
+});
 
 describe("course-create-tool", () => {
   const chunks = {
@@ -85,5 +93,63 @@ describe("course-create-tool", () => {
       title: "Test Course",
     });
     expect(result.success).toBe(false);
+  });
+
+  /** Builds create_course with the learner's allowed module kinds. */
+  const createCourseSchema = (moduleKinds: readonly string[]) => {
+    const tools = createCourseTool(chunks, {
+      moduleKinds: moduleKinds as CourseLessonKind[],
+    });
+    return tools[CREATE_COURSE_TOOL_NAME] as unknown as {
+      description?: string;
+      inputSchema?: { safeParse: (input: unknown) => { success: boolean } };
+    };
+  };
+
+  it("accepts every module kind by default", () => {
+    const createCourse = createCourseSchema([
+      "video",
+      "cards",
+      "animation",
+      "recap",
+      "guided-explanation",
+    ]);
+    for (const kind of [
+      "video",
+      "cards",
+      "animation",
+      "recap",
+      "guided-explanation",
+    ]) {
+      expect(
+        createCourse.inputSchema?.safeParse(outlineWithKind(kind)).success
+      ).toBe(true);
+    }
+  });
+
+  it("rejects a kind the learner turned off", () => {
+    const createCourse = createCourseSchema(["cards", "recap"]);
+
+    expect(
+      createCourse.inputSchema?.safeParse(outlineWithKind("cards")).success
+    ).toBe(true);
+    expect(
+      createCourse.inputSchema?.safeParse(outlineWithKind("recap")).success
+    ).toBe(true);
+    expect(
+      createCourse.inputSchema?.safeParse(outlineWithKind("video")).success
+    ).toBe(false);
+    expect(
+      createCourse.inputSchema?.safeParse(outlineWithKind("guided-explanation"))
+        .success
+    ).toBe(false);
+  });
+
+  it("describes only the allowed module kinds", () => {
+    const createCourse = createCourseSchema(["cards", "recap"]);
+    expect(createCourse.description).toContain("'cards'");
+    expect(createCourse.description).toContain("'recap'");
+    expect(createCourse.description).not.toContain("'video'");
+    expect(createCourse.description).not.toContain("'animation'");
   });
 });
