@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 
 import { CourseNotFound } from "../domain/course";
+import { validateGuidedExplanation } from "../domain/guided-explanation-validation";
 import { toStoredLessonContent } from "../domain/lesson-content";
 import type { LessonContentToolPayload } from "../domain/lesson-content";
 import type {
@@ -119,9 +120,22 @@ export function createCourseStoreLessonGenerator(
     // The write is conditional: if the Director filled the lesson while the
     // model was writing, that newer content wins.
     const payload = yield* config.generateLessonContent(target.brief);
+    const content = toStoredLessonContent(payload);
+    // Advisory only: the runtime clamps and falls back, but the issues say
+    // which generated field was wrong, which is what a retry needs to know.
+    if (content.kind === "guided-explanation") {
+      const issues = validateGuidedExplanation(content);
+      if (issues.length > 0) {
+        yield* Effect.logWarning(
+          "Guided explanation content issues",
+          target.title,
+          issues
+        );
+      }
+    }
     yield* config.courseStore
       .writeCourseLessonContent({
-        content: toStoredLessonContent(payload),
+        content,
         courseId: scope.courseId,
         lessonId: target.lessonId,
         onlyIfEmpty: true,

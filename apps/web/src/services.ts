@@ -1,5 +1,6 @@
 import { createCurioRuntime } from "@curio/api/composition/runtime";
 import type { CourseLessonKind } from "@curio/api/domain/course";
+import { validateGuidedExplanation } from "@curio/api/domain/guided-explanation-validation";
 import {
   DEFAULT_MODULE_KINDS,
   normalizeModuleKinds,
@@ -149,6 +150,18 @@ export async function createScopedCourseLesson(
   createLessonRequest: CreateLessonToolRequest
 ): Promise<CreateLessonToolResult> {
   const storedContent = toStoredLessonContent(createLessonRequest.content);
+  // Advisory only: the runtime clamps and falls back, but the issues say which
+  // Director field was wrong, which is what a regeneration needs to know.
+  if (storedContent.kind === "guided-explanation") {
+    const issues = validateGuidedExplanation(storedContent);
+    if (issues.length > 0) {
+      logger.warn(
+        "Guided explanation content issues",
+        createLessonRequest.lessonId,
+        issues
+      );
+    }
+  }
   const written = await curioRuntime.runPromise(
     Effect.gen(function* createScopedLesson() {
       const courseStoreService = yield* CourseStore;
