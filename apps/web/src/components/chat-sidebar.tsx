@@ -51,8 +51,11 @@ function chatRowClass({
   return `${base} text-muted-foreground`;
 }
 
+/** Compact row action: same 24px hit area as `Button size="icon-xs"` but with
+ * a 12px glyph, so the trash reads as part of the row instead of a toolbar
+ * control sitting on top of it. */
 const deleteTriggerClass =
-  "text-muted-foreground hover:bg-muted hover:text-foreground inline-flex h-6 shrink-0 items-center gap-1 rounded-sm px-2 text-[11px] font-medium transition-[background-color,color,opacity] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-50";
+  "text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-6 shrink-0 items-center justify-center rounded-sm transition-[background-color,color,opacity] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3 [&_svg]:shrink-0";
 
 /**
  * Delete action with the same confirmation pattern as courses: the trash
@@ -81,7 +84,7 @@ function ChatDeleteAction({
         } opacity-0 transition-opacity group-hover/link:opacity-100 max-md:opacity-100`}
         title="Delete chat"
       >
-        <TrashIcon />
+        <TrashIcon aria-hidden="true" />
         <span className="sr-only">Delete chat</span>
       </AlertDialogTrigger>
       <AlertDialogContent>
