@@ -35,6 +35,7 @@ import {
   narrationLog,
 } from "@/utils/voice/voice-playback";
 import type { NarrationChannel } from "@/utils/voice/voice-playback";
+import { browserWakeLockSource, holdScreenAwake } from "@/utils/wake-lock";
 
 import {
   playbackControlKind,
@@ -285,6 +286,16 @@ export function GuidedExplanationPlayer(props: {
     goToStep(0);
     setIsPlaying(true);
   }, [goToStep]);
+
+  // A narrated lesson easily outlasts the OS idle timer: hold the screen awake
+  // while playback runs. The keeper re-acquires the lock when the tab returns
+  // and releases it on pause, completion and unmount.
+  useEffect(() => {
+    if (!isPlaying) {
+      return;
+    }
+    return holdScreenAwake(browserWakeLockSource());
+  }, [isPlaying]);
 
   // Keyboard: space toggles playback, arrows step (institute-style). The
   // listener is scoped to the player/body and never steals keys from inputs,
