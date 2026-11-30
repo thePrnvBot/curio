@@ -571,12 +571,13 @@ export function GuidedExplanationPlayer(props: {
       visual: { kind: "markdown", source: "" },
     } satisfies GuidedExplanationStep);
 
-  // Consecutive code steps sharing a source keep the same stage mounted, so
-  // the narration spotlight and floating cursor animate between steps instead
-  // of the whole excerpt re-entering. Prose steps always re-enter per step.
+  // Consecutive code steps keep the same stage mounted, so the stage can morph
+  // its lines (survivors spring to new slots, new lines blur in, removed lines
+  // fade out) instead of the whole excerpt remounting. Only a language change
+  // or a move to prose re-keys the stage and plays the wrapper transition.
   const currentStageKey =
     currentStep.visual.kind === "code"
-      ? `code:${currentStep.visual.language ?? ""}:${currentStep.visual.source}`
+      ? `code:${currentStep.visual.language ?? ""}`
       : `step:${stepIndex}`;
 
   // Long narrations are broken into sub-lesson modules - contiguous step

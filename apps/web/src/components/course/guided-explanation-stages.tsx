@@ -10,6 +10,7 @@ import { MousePointer2 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { Variants } from "motion/react";
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -17,8 +18,14 @@ import {
   useRef,
   useState,
 } from "react";
-import type { CSSProperties, ReactElement, RefObject } from "react";
+import type { CSSProperties, ReactElement, ReactNode, RefObject } from "react";
 
+import {
+  EMPTY_CODE_FRAME,
+  nextCodeFrame,
+  visibleCodeLineIds,
+} from "./guided-code-frame";
+import type { StagedCodeFrame, StagedCodeLine } from "./guided-code-frame";
 import { resolveGuidedCodeFocus } from "./guided-explanation-focus";
 import type {
   GuidedCodeCursorTarget,
@@ -33,6 +40,32 @@ const CURSOR_BELOW_LINE = 4;
  * the tip lands under the focused token instead of the icon's top-left corner. */
 const CURSOR_TIP_INSET = 4;
 
+/* ------------------------- step-to-step code motion ------------------------ */
+
+/** Line position: a spring, so a line that moves slots travels instead of
+ * jumping. Mirrors the institute's LINE_TRANSITION. */
+const LINE_TRANSITION = {
+  type: "spring" as const,
+  bounce: 0,
+  visualDuration: 0.45,
+};
+/** Fades are shorter than the travel spring: a line is readable before it
+ * settles, which keeps fast narration from feeling laggy. */
+const LINE_OPACITY_TRANSITION = { duration: 0.3, ease: "easeInOut" as const };
+/** The block grows and shrinks with its line count. */
+const CONTAINER_TRANSITION = {
+  type: "spring" as const,
+  bounce: 0,
+  visualDuration: 0.35,
+};
+const LINE_BLUR = "blur(4px)";
+const REDUCED_TRANSITION = { duration: 0.01 };
+/** Springs keep moving after their visual duration; overlays (cursor) are
+ * re-measured while they settle so the pointer does not stop mid-flight. */
+const TRANSITION_TRACK_MS = 1700;
+/** `text-lg leading-8` renders a 32px line; used until the real value is read. */
+const FALLBACK_LINE_HEIGHT = 32;
+
 interface GuidedStageSpan {
   readonly content: string;
   /** Exclusive character offsets within the line. */
@@ -45,11 +78,10 @@ interface GuidedStageLine {
   readonly spans: readonly GuidedStageSpan[];
 }
 
-/** A highlighted stage's tokens reshaped for rendering. */
+/** A highlighted stage's palette; tokens are attached per line id. */
 interface GuidedTokens {
   readonly bg: string;
   readonly fg: string;
-  readonly lines: GuidedStageLine[];
 }
 
 interface GuidedCursorLayout {
@@ -57,9 +89,10 @@ interface GuidedCursorLayout {
   readonly y: number;
 }
 
-/** Effect-Institute-style stage transitions: the incoming visual slides up
- * from the narration direction with a blur-fade, the outgoing one lifts away.
- * Mirrored when stepping backwards. */
+/** Effect-Institute-style stage transitions for prose and for the wrapper that
+ * swaps a code stage for a prose stage: the incoming visual slides up from the
+ * narration direction with a blur-fade, the outgoing one lifts away. Mirrored
+ * when stepping backwards. */
 export const stageVariants: Variants = {
   enter: (direction: number) => ({
     opacity: 0,
@@ -203,14 +236,6 @@ function guidedLine(tokens: readonly ThemedToken[]): GuidedStageLine {
   return { spans };
 }
 
-function tokensToStage(result: TokenizedCode): GuidedTokens {
-  return {
-    bg: result.bg,
-    fg: result.fg,
-    lines: result.tokens.map((line) => guidedLine(line)),
-  };
-}
-
 /** Finds the bounding rect of a character range inside one rendered line. A
  * DOM Range handles token spans, ligatures, and the active font exactly. */
 function measureTextRange(
@@ -253,42 +278,47 @@ function measureTextRange(
   return rect.width === 0 && rect.height === 0 ? null : rect;
 }
 
-/** Sums offsetTop up to the pre element. Layout offsets exclude the entrance
- * animation's translateY, so the cursor does not jump while code lines settle. */
-function offsetTopWithin(container: HTMLElement, element: HTMLElement): number {
-  let top = 0;
-  let node: HTMLElement | null = element;
-  while (node !== null && node !== container) {
-    top += node.offsetTop;
-    node = node.offsetParent instanceof HTMLElement ? node.offsetParent : null;
-  }
-  return top;
-}
-
 /** Measures the cursor's target against the real rendered code so the pointer
- * springs to the narrated token rather than a guessed character width. */
+ * springs to the narrated token rather than a guessed character width.
+ *
+ * Lines are absolutely positioned and animated with transforms, so their layout
+ * offset never changes; every measurement is relative to the rendered rects,
+ * which do include the spring. During a step transition the pointer is
+ * re-measured every frame for the spring's settling window. */
 function useGuidedCursorLayout(options: {
   readonly containerRef: RefObject<HTMLPreElement | null>;
   readonly cursor: GuidedCodeCursorTarget | null;
-  readonly highlighted: GuidedTokens | null;
-  readonly source: string;
+  readonly frame: StagedCodeFrame;
 }): GuidedCursorLayout | null {
-  const { containerRef, cursor, highlighted, source } = options;
+  const { containerRef, cursor, frame } = options;
   const [layout, setLayout] = useState<GuidedCursorLayout | null>(null);
+  const layoutRef = useRef<GuidedCursorLayout | null>(null);
+
+  const publish = useCallback((next: GuidedCursorLayout | null): void => {
+    const previous = layoutRef.current;
+    const unchanged =
+      previous === null || next === null
+        ? previous === next
+        : Math.abs(previous.x - next.x) < 0.5 &&
+          Math.abs(previous.y - next.y) < 0.5;
+    if (unchanged) {
+      return;
+    }
+    layoutRef.current = next;
+    setLayout(next);
+  }, []);
 
   const measure = useCallback(() => {
     const container = containerRef.current;
     if (container === null || cursor === null) {
-      // oxlint-disable-next-line react/set-state-in-effect -- clearing a measured overlay after its target disappears is the point
-      setLayout(null);
+      publish(null);
       return;
     }
     const lineElement = container.querySelector<HTMLElement>(
       `[data-guided-line="${cursor.line}"]`
     );
     if (lineElement === null) {
-      // oxlint-disable-next-line react/set-state-in-effect -- no rendered line means there is nothing to point at
-      setLayout(null);
+      publish(null);
       return;
     }
     const containerRect = container.getBoundingClientRect();
@@ -298,29 +328,34 @@ function useGuidedCursorLayout(options: {
     // a stable centre to spring to.
     const end = Math.max(start + 1, start + cursor.length);
     const textRect = measureTextRange(lineElement, start, end) ?? lineRect;
-    const lineTop = offsetTopWithin(container, lineElement);
     const left = textRect.left - containerRect.left;
     const height = Math.max(2, textRect.height);
-    // Layout offsets exclude the entrance animation's translateY; adding the
-    // in-line text offset keeps the pointer anchored while the stagger is
-    // still moving the line.
-    const top = lineTop + (textRect.top - lineRect.top);
-    setLayout({
+    // Rects include the line's spring offset, so the pointer follows the code
+    // while it travels to its new slot.
+    publish({
       // Place MousePointer2's tip at the token's centre, just below its text.
       x: left + Math.max(2, textRect.width) / 2 - CURSOR_TIP_INSET,
-      y: top + height + CURSOR_BELOW_LINE - CURSOR_TIP_INSET,
+      y:
+        textRect.top -
+        containerRect.top +
+        height +
+        CURSOR_BELOW_LINE -
+        CURSOR_TIP_INSET,
     });
-  }, [containerRef, cursor]);
+  }, [containerRef, cursor, publish]);
 
-  // Re-measure after highlighting lands, after the entrance stagger finishes,
-  // and whenever the panel or viewport resizes.
+  // Re-measure after highlighting lands, through the whole spring settle, and
+  // whenever the panel or viewport resizes.
   useLayoutEffect(() => {
     measure();
-    const frame = requestAnimationFrame(measure);
-    const settleTimers = [
-      window.setTimeout(measure, 650),
-      window.setTimeout(measure, 1300),
-    ];
+    const startedAt = performance.now();
+    const tick = (): void => {
+      measure();
+      if (performance.now() - startedAt < TRANSITION_TRACK_MS) {
+        frameId = requestAnimationFrame(tick);
+      }
+    };
+    let frameId = requestAnimationFrame(tick);
     const container = containerRef.current;
     let observer: ResizeObserver | null = null;
     if (container !== null && typeof ResizeObserver !== "undefined") {
@@ -330,39 +365,176 @@ function useGuidedCursorLayout(options: {
     window.addEventListener("resize", measure);
     let cancelled = false;
     void (async () => {
-      await document.fonts.ready;
+      await document.fonts?.ready;
       if (!cancelled) {
         measure();
       }
     })();
     return () => {
       cancelled = true;
-      cancelAnimationFrame(frame);
-      for (const timer of settleTimers) {
-        window.clearTimeout(timer);
-      }
+      cancelAnimationFrame(frameId);
       observer?.disconnect();
       window.removeEventListener("resize", measure);
     };
-    // highlighted/source are re-measure triggers: their token layout changes
-    // the character rects even when the cursor stays on the same token.
+    // frame is a re-measure trigger: its line positions change the character
+    // rects even when the cursor stays on the same token.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- listed above intentionally
-  }, [containerRef, highlighted, measure, source]);
+  }, [containerRef, frame, measure]);
 
   return layout;
 }
 
-/** Code stage with shiki highlighting, contrast-based line focus, and a
- * floating cursor that springs to the token being explained. */
+/** Line opacity: pooled lines vanish, dimmed lines recede, focused lines stay
+ * fully readable. */
+function lineOpacity(visible: boolean, dimmed: boolean): number {
+  if (!visible) {
+    return 0;
+  }
+  return dimmed ? DIM_OPACITY : 1;
+}
+
+/** Renders one line from its highlighted spans, falling back to plain text
+ * until the async highlight for the current source lands. */
+function renderLineContent(
+  line: StagedCodeLine,
+  tokens: GuidedStageLine | undefined
+): ReactNode {
+  if (tokens === undefined) {
+    return line.text === "" ? "\u00A0" : line.text;
+  }
+  if (tokens.spans.length === 0) {
+    return "\u00A0";
+  }
+  return tokens.spans.map((span, spanIndex) => (
+    <span
+      className="dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)]"
+      key={spanIndex}
+      style={span.style}
+    >
+      {span.content}
+    </span>
+  ));
+}
+
+interface CodeStageLineProps {
+  readonly animateEntry: boolean;
+  readonly dimmed: boolean;
+  readonly line: StagedCodeLine;
+  readonly lineHeight: number;
+  readonly lineNumber: number;
+  readonly reducedMotion: boolean;
+  readonly tokens: GuidedStageLine | undefined;
+}
+
+/** One permanently-mounted line: position, opacity and blur are pure functions
+ * of the current frame, so any sequence of steps converges to the right state.
+ * Only a genuinely new line mounts, and only then does it animate in. */
+const CodeStageLine = memo(
+  ({
+    animateEntry,
+    dimmed,
+    line,
+    lineHeight,
+    lineNumber,
+    reducedMotion,
+    tokens,
+  }: CodeStageLineProps): ReactElement => {
+    const moveTransition = reducedMotion ? REDUCED_TRANSITION : LINE_TRANSITION;
+    const fadeTransition = reducedMotion
+      ? REDUCED_TRANSITION
+      : LINE_OPACITY_TRANSITION;
+    const opacity = lineOpacity(line.visible, dimmed);
+    const blurred = line.visible ? "blur(0px)" : LINE_BLUR;
+    return (
+      <motion.div
+        animate={{ opacity, y: line.y }}
+        aria-hidden={line.visible ? undefined : true}
+        className="absolute top-0 left-0 w-full"
+        data-guided-line={line.visible ? lineNumber : undefined}
+        initial={animateEntry ? { opacity: 0, y: line.y } : false}
+        style={{ height: lineHeight }}
+        transition={{ opacity: fadeTransition, y: moveTransition }}
+      >
+        <motion.span
+          animate={{ filter: blurred }}
+          className="block whitespace-pre"
+          initial={animateEntry ? { filter: LINE_BLUR } : false}
+          transition={{ filter: moveTransition }}
+        >
+          {renderLineContent(line, tokens)}
+        </motion.span>
+      </motion.div>
+    );
+  }
+);
+
+CodeStageLine.displayName = "CodeStageLine";
+
+/** Code stage with shiki highlighting, contrast-based line focus, and a floating
+ * cursor that springs to the token being explained.
+ *
+ * Steps that continue one walkthrough keep this component mounted; changing
+ * `source` updates the line frame and the lines morph (survivors spring to new
+ * slots, new lines blur in, removed lines fade out where they stood) instead of
+ * the whole excerpt remounting. */
 export function GuidedCodeStage(props: {
   focus?: GuidedExplanationFocus | undefined;
   language: string;
   narration: string;
   source: string;
 }): ReactElement {
-  const [highlighted, setHighlighted] = useState<GuidedTokens | null>(null);
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useReducedMotion() ?? false;
   const codeRef = useRef<HTMLPreElement>(null);
+  const [lineHeight, setLineHeight] = useState(FALLBACK_LINE_HEIGHT);
+  const [frame, setFrame] = useState<StagedCodeFrame>(() =>
+    nextCodeFrame(EMPTY_CODE_FRAME, props.source, FALLBACK_LINE_HEIGHT)
+  );
+  const frameRef = useRef(frame);
+  const [tokensById, setTokensById] = useState<
+    ReadonlyMap<number, GuidedStageLine>
+  >(() => new Map());
+  const [palette, setPalette] = useState<GuidedTokens | null>(null);
+  // The first paint (per stage mount) renders without entry animations; later
+  // source changes mount new lines, which animate in.
+  const [painted, setPainted] = useState(false);
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- flipping the entry-animation flag after the first commit is the point
+    setPainted(true);
+  }, []);
+
+  // The pre's computed line height drives every line slot; reading it beats
+  // hardcoding `leading-8` and survives a design-token change.
+  useLayoutEffect(() => {
+    const container = codeRef.current;
+    if (container === null) {
+      return;
+    }
+    const measure = (): void => {
+      const parsed = Number(getComputedStyle(container).lineHeight);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        setLineHeight(parsed);
+      }
+    };
+    measure();
+    let cancelled = false;
+    void (async () => {
+      await document.fonts?.ready;
+      if (!cancelled) {
+        measure();
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // A new source (or a line-height change) advances the line frame. Running in
+  // a layout effect means the committed frame is the one painted.
+  useLayoutEffect(() => {
+    const next = nextCodeFrame(frameRef.current, props.source, lineHeight);
+    frameRef.current = next;
+    setFrame(next);
+  }, [lineHeight, props.source]);
 
   useEffect(() => {
     let cancelled = false;
@@ -370,7 +542,18 @@ export function GuidedCodeStage(props: {
       if (cancelled) {
         return;
       }
-      setHighlighted(tokensToStage(result));
+      setPalette({ bg: result.bg, fg: result.fg });
+      const ids = visibleCodeLineIds(frameRef.current);
+      setTokensById((previous) => {
+        const next = new Map(previous);
+        for (const [index, lineTokens] of result.tokens.entries()) {
+          const id = ids[index];
+          if (id !== undefined) {
+            next.set(id, guidedLine(lineTokens));
+          }
+        }
+        return next;
+      });
     };
     // highlightCode is a sync-cache + async-callback API: a cache hit
     // returns the tokens WITHOUT invoking the callback, so the sync result
@@ -405,30 +588,20 @@ export function GuidedCodeStage(props: {
   const cursorLayout = useGuidedCursorLayout({
     containerRef: codeRef,
     cursor,
-    highlighted,
-    source: props.source,
+    frame,
   });
+  const focusedLines = new Set<number>(resolvedFocus?.lines);
 
-  const fallbackLines: GuidedStageLine[] = props.source
-    .split("\n")
-    .map((line) => ({
-      spans:
-        line.length === 0
-          ? []
-          : [
-              {
-                content: line,
-                end: line.length,
-                start: 0,
-              },
-            ],
-    }));
+  const visibleLines = frame.lines.filter((line) => line.visible);
+  // A hidden sizer keeps the pre as wide as the longest line now that every
+  // line is absolutely positioned and cannot contribute width.
+  let widestLine = "";
+  for (const line of visibleLines) {
+    if (line.text.length > widestLine.length) {
+      widestLine = line.text;
+    }
+  }
 
-  const lines = highlighted === null ? fallbackLines : highlighted.lines;
-  const focusedLines = new Set(resolvedFocus?.lines);
-  const enterTransition = prefersReducedMotion
-    ? { duration: 0.01 }
-    : { duration: 0.28, ease: "easeOut" as const };
   const cursorTransition = prefersReducedMotion
     ? { duration: 0.01 }
     : { type: "spring" as const, visualDuration: 0.5, bounce: 0.35 };
@@ -438,50 +611,45 @@ export function GuidedCodeStage(props: {
         className="relative w-max rounded-sm p-4 pb-10 font-mono text-lg leading-8 dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)]"
         ref={codeRef}
         style={
-          highlighted === null
+          palette === null
             ? undefined
-            : { backgroundColor: highlighted.bg, color: highlighted.fg }
+            : { backgroundColor: palette.bg, color: palette.fg }
         }
       >
-        <code className="relative z-10 block">
-          {lines.map((line, lineIndex) => {
-            const lineNumber = lineIndex + 1;
-            const isDimmed =
-              resolvedFocus !== null &&
-              focusedLines.size > 0 &&
-              !focusedLines.has(lineNumber);
+        <div
+          aria-hidden="true"
+          className="invisible h-0 overflow-hidden whitespace-pre"
+        >
+          {widestLine === "" ? "\u00A0" : widestLine}
+        </div>
+        <motion.div
+          animate={{ height: frame.visibleCount * lineHeight }}
+          className="relative"
+          initial={false}
+          transition={
+            prefersReducedMotion ? REDUCED_TRANSITION : CONTAINER_TRANSITION
+          }
+        >
+          {frame.lines.map((line) => {
+            const lineNumber = Math.round(line.y / lineHeight) + 1;
             return (
-              <span
-                className="animate-guided-block-in block"
-                data-guided-line={lineNumber}
-                key={lineIndex}
-                style={
-                  {
-                    "--guided-delay": `${120 + Math.min(lineIndex * 45, 900)}ms`,
-                  } as CSSProperties
+              <CodeStageLine
+                animateEntry={painted}
+                dimmed={
+                  line.visible &&
+                  focusedLines.size > 0 &&
+                  !focusedLines.has(lineNumber)
                 }
-              >
-                <motion.span
-                  animate={{ opacity: isDimmed ? DIM_OPACITY : 1 }}
-                  className="block"
-                  transition={enterTransition}
-                >
-                  {line.spans.length === 0
-                    ? "\u00A0"
-                    : line.spans.map((span, spanIndex) => (
-                        <span
-                          className="dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)]"
-                          key={spanIndex}
-                          style={span.style}
-                        >
-                          {span.content}
-                        </span>
-                      ))}
-                </motion.span>
-              </span>
+                key={line.id}
+                line={line}
+                lineHeight={lineHeight}
+                lineNumber={lineNumber}
+                reducedMotion={prefersReducedMotion}
+                tokens={tokensById.get(line.id)}
+              />
             );
           })}
-        </code>
+        </motion.div>
         <AnimatePresence>
           {cursorLayout === null ? null : (
             <motion.span
