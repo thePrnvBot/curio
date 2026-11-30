@@ -81,22 +81,67 @@ export interface NarrationChannel {
 const MAX_DECODED_BUFFERS = 300;
 const decodedBuffers = new Map<string, AudioBuffer>();
 
+/** Short gain ramps stop the click a buffer produces when it starts or stops at
+ * full amplitude (Effect Institute fades with a gain node for the same reason).
+ * Both stay under 20ms so a line still feels immediate. */
+const FADE_IN_SECONDS = 0.008;
+const FADE_OUT_SECONDS = 0.015;
+
+/** Detaches a faded-out node graph once its scheduled stop has run. */
+function disconnectAfterFade(
+  source: AudioBufferSourceNode,
+  gain: GainNode
+): void {
+  window.setTimeout(
+    () => {
+      source.disconnect();
+      gain.disconnect();
+    },
+    (FADE_OUT_SECONDS + 0.05) * 1000
+  );
+}
+
 export function createNarrationChannel(): NarrationChannel {
   ensureUnlockBinding();
   let epoch = 0;
   let currentSource: AudioBufferSourceNode | null = null;
+  let currentGain: GainNode | null = null;
 
   const stopCurrentSource = (): void => {
-    if (currentSource !== null) {
-      narrationLog("stopping current source");
+    const source = currentSource;
+    const gain = currentGain;
+    currentSource = null;
+    currentGain = null;
+    if (source === null) {
+      return;
+    }
+    narrationLog("stopping current source");
+    const context = getPlaybackContext();
+    if (gain === null || context === null) {
       try {
-        currentSource.stop();
+        source.stop();
       } catch {
         // Already stopped; stopping twice throws.
       }
-      currentSource.disconnect();
-      currentSource = null;
+      source.disconnect();
+      gain?.disconnect();
+      return;
     }
+    // Ramp out, then let the scheduled stop end the source.
+    const now = context.currentTime;
+    try {
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(gain.gain.value, now);
+      gain.gain.linearRampToValueAtTime(0, now + FADE_OUT_SECONDS);
+      source.stop(now + FADE_OUT_SECONDS);
+    } catch {
+      try {
+        source.stop();
+      } catch {
+        // Already stopped.
+      }
+    }
+    disconnectAfterFade(source, gain);
   };
 
   return {
@@ -171,17 +216,29 @@ export function createNarrationChannel(): NarrationChannel {
         }
         const source = context.createBufferSource();
         source.buffer = buffer;
-        source.connect(context.destination);
+        const gain = context.createGain();
+        const startedAt = context.currentTime;
+        gain.gain.setValueAtTime(0, startedAt);
+        gain.gain.linearRampToValueAtTime(1, startedAt + FADE_IN_SECONDS);
+        source.connect(gain);
+        gain.connect(context.destination);
         currentSource = source;
+        currentGain = gain;
         // Resolves when the line finishes naturally, or when stop()/a newer
         // line kills the source (stop() fires the ended event).
         // oxlint-disable-next-line promise/avoid-new
         await new Promise<void>((resolve) => {
           source.addEventListener("ended", () => {
             narrationLog("source ended:", cacheKey.slice(0, 40));
+            if (currentSource === source) {
+              currentSource = null;
+              currentGain = null;
+            }
+            source.disconnect();
+            gain.disconnect();
             resolve();
           });
-          source.start();
+          source.start(startedAt);
           narrationLog(
             "source started, ctx.currentTime=",
             Math.round(context.currentTime * 100) / 100,
@@ -191,6 +248,7 @@ export function createNarrationChannel(): NarrationChannel {
         });
         if (currentSource === source) {
           currentSource = null;
+          currentGain = null;
         }
       })();
     },
