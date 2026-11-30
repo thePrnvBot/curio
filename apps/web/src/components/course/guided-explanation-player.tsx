@@ -838,7 +838,6 @@ export function GuidedExplanationPlayer(props: {
                     ? "Pause explanation"
                     : "Play explanation"
                 }
-                className="gap-1.5 pr-3 pl-2.5"
                 onClick={() => {
                   narrationLog(
                     "play button clicked ->",
@@ -847,7 +846,7 @@ export function GuidedExplanationPlayer(props: {
                   playInteractionCue("toggle");
                   setIsPlaying((currentlyPlaying) => !currentlyPlaying);
                 }}
-                size="sm"
+                size="icon-sm"
                 variant={isPlaying ? "secondary" : "default"}
               >
                 {isPlaying ? (
@@ -855,7 +854,6 @@ export function GuidedExplanationPlayer(props: {
                 ) : (
                   <PlayIcon className="size-4" aria-hidden="true" />
                 )}
-                <span>{playbackControlLabel(playbackControl)}</span>
               </Button>
             )}
             <Button
