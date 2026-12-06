@@ -25,27 +25,27 @@ overrides:
   "minimatch@>=7.0.0 <11.0.1": ">=11.0.1"
 catalog:
   zod: ^4.6.7
-  typescript: ^6.0.3
-  lucide-react: ^1.76.0
+  typescript: ^7.0.2
+  lucide-react: ^1.87.0
   next-themes: ^0.4.6
   react: ^19.3.1
   react-dom: ^19.3.1
   sonner: ^2.0.8
   tailwindcss: ^4.3.5
-  "@trpc/server": ^11.29.5
-  "@trpc/client": ^11.29.5
-  better-auth: ^1.7.26
-  "@types/react": ^19.3.0
+  "@trpc/server": ^11.36.1
+  "@trpc/client": ^11.36.1
+  better-auth: ^1.7.29
+  "@types/react": ^19.3.3
   "@types/react-dom": ^19.3.0
-  drizzle-orm: 1.0.0-rc.4
-  ai: ^7.0.177
-  "@ai-sdk/react": ^4.0.181
-  "@ai-sdk/openai-compatible": ^3.0.93
-  "@ai-sdk/openai": ^4.0.121
-  "@tabler/icons-react": ^3.52.0
+  drizzle-orm: 1.0.0-rc.6
+  ai: ^7.0.188
+  "@ai-sdk/react": ^4.0.193
+  "@ai-sdk/openai-compatible": ^3.0.98
+  "@ai-sdk/openai": ^4.0.128
+  "@tabler/icons-react": ^3.55.0
   cn: ^0.5.2
-  effect: ^4.1.4
-  streamdown: ^2.8.0
+  effect: ^4.2.0
+  streamdown: ^2.8.1
   "@streamdown/cjk": ^1.0.5
   use-stick-to-bottom: ^1.1.6
   nanoid: ^6.0.2
