@@ -40,10 +40,10 @@
     "@testing-library/react": "^16.3.3",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "jsdom": "^31.0.1",
-    "shadcn": "^4.23.0",
+    "jsdom": "^31.2.0",
+    "shadcn": "^4.24.1",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }
