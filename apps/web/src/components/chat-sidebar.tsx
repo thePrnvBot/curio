@@ -20,7 +20,8 @@ import {
   TrashIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
+import type { ReactElement } from "react";
 import { toast } from "sonner";
 
 import { useChatSidebarLayout } from "@/components/chat-sidebar-layout";
@@ -32,6 +33,7 @@ import {
 import { playInteractionCue } from "@/utils/sound";
 import { shouldShowToast } from "@/utils/toast-dedupe";
 import { useTRPC } from "@/utils/trpc";
+import { useMobileDrawerFocus } from "@/utils/use-mobile-drawer-focus";
 
 function chatRowClass({
   isActive,
@@ -116,6 +118,39 @@ function ChatDeleteAction({
   );
 }
 
+function CollapsedChatsRail({
+  collapseToggle,
+  onStartNewChat,
+  streamingCount,
+}: {
+  collapseToggle: ReactElement;
+  onStartNewChat: () => void;
+  streamingCount: number;
+}) {
+  return (
+    <aside className="bg-sidebar border-border/70 hidden h-full w-11 shrink-0 flex-col items-center border-r py-2 md:flex">
+      {collapseToggle}
+      <Button
+        className="mt-2"
+        onClick={onStartNewChat}
+        size="icon-xs"
+        variant="outline"
+      >
+        <PlusIcon />
+        <span className="sr-only">New chat</span>
+      </Button>
+      {streamingCount > 0 && (
+        <div
+          className="bg-muted relative mx-auto mt-auto h-1 w-6 overflow-hidden rounded-full"
+          title={`${streamingCount} chat${streamingCount === 1 ? "" : "s"} working`}
+        >
+          <div className="animate-chat-activity-sweep via-brand absolute inset-y-0 left-0 h-full w-1/3 rounded-full bg-gradient-to-r from-transparent to-transparent" />
+        </div>
+      )}
+    </aside>
+  );
+}
+
 export default function ChatSidebar() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
@@ -125,38 +160,16 @@ export default function ChatSidebar() {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const { isLeftCollapsed: isCollapsed, toggleLeft } = useChatSidebarLayout();
 
-  // Mobile drawer focus management: the opener is remembered when the
-  // drawer opens, focus moves into the drawer, Escape closes it, and focus
-  // returns to the opener when it closes.
+  // Mobile drawer focus management: remembers the opener, traps Tab inside
+  // the drawer, closes on Escape and returns focus to the opener.
   const drawerRef = useRef<HTMLElement>(null);
-  const drawerOpenerRef = useRef<HTMLElement | null>(null);
-  const wasMobileOpenRef = useRef(false);
-  useEffect(() => {
-    if (isMobileOpen) {
-      wasMobileOpenRef.current = true;
-      const drawer = drawerRef.current;
-      drawer?.querySelector<HTMLElement>("button")?.focus();
-      const handleKeyDown = (event: KeyboardEvent): void => {
-        if (event.key === "Escape") {
-          setIsMobileOpen(false);
-        }
-      };
-      window.addEventListener("keydown", handleKeyDown);
-      return () => {
-        window.removeEventListener("keydown", handleKeyDown);
-      };
-    }
-    if (wasMobileOpenRef.current) {
-      wasMobileOpenRef.current = false;
-      const drawer = drawerRef.current;
-      const focusInsideDrawer =
-        drawer?.contains(document.activeElement) ?? false;
-      const focusIsBody = document.activeElement === document.body;
-      if (focusInsideDrawer || focusIsBody) {
-        drawerOpenerRef.current?.focus();
-      }
-    }
-  }, [isMobileOpen]);
+  useMobileDrawerFocus({
+    drawerRef,
+    isOpen: isMobileOpen,
+    onClose: () => {
+      setIsMobileOpen(false);
+    },
+  });
 
   function startNewChat(): void {
     setIsMobileOpen(false);
@@ -240,26 +253,11 @@ export default function ChatSidebar() {
 
   if (isCollapsed) {
     return (
-      <aside className="bg-sidebar border-border/70 hidden h-full w-11 shrink-0 flex-col items-center border-r py-2 md:flex">
-        {collapseToggle}
-        <Button
-          className="mt-2"
-          onClick={startNewChat}
-          size="icon-xs"
-          variant="outline"
-        >
-          <PlusIcon />
-          <span className="sr-only">New chat</span>
-        </Button>
-        {streamingChats.length > 0 && (
-          <div
-            className="bg-muted relative mx-auto mt-auto h-1 w-6 overflow-hidden rounded-full"
-            title={`${streamingChats.length} chat${streamingChats.length === 1 ? "" : "s"} working`}
-          >
-            <div className="animate-chat-activity-sweep via-brand absolute inset-y-0 left-0 h-full w-1/3 rounded-full bg-gradient-to-r from-transparent to-transparent" />
-          </div>
-        )}
-      </aside>
+      <CollapsedChatsRail
+        collapseToggle={collapseToggle}
+        onStartNewChat={startNewChat}
+        streamingCount={streamingChats.length}
+      />
     );
   }
 
@@ -268,8 +266,7 @@ export default function ChatSidebar() {
       <Button
         aria-label="Open chats"
         className="fixed top-16 left-3 z-40 md:hidden"
-        onClick={(event) => {
-          drawerOpenerRef.current = event.currentTarget;
+        onClick={() => {
           setIsMobileOpen(true);
         }}
         size="icon-sm"
@@ -299,6 +296,7 @@ export default function ChatSidebar() {
         }`}
         ref={drawerRef}
         role={isMobileOpen ? "dialog" : undefined}
+        tabIndex={isMobileOpen ? -1 : undefined}
       >
         <div className="flex items-center justify-between px-3 py-2.5">
           <Button

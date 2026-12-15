@@ -167,6 +167,11 @@ function SettingsRow({
             </Tooltip>
           </TooltipProvider>
         </div>
+        {/* Touch and narrow screens have no hover tooltip, so keep the
+            explanation readable there instead of hiding it behind the icon. */}
+        <p className="text-muted-foreground mt-1.5 text-xs leading-5 md:hidden">
+          {description}
+        </p>
       </div>
       <div className="min-w-0">{children}</div>
     </div>
@@ -220,7 +225,7 @@ function SegmentedControl({
         return (
           <button
             aria-pressed={isActive}
-            className={`flex min-w-0 items-center justify-center gap-1.5 px-3 text-xs font-medium whitespace-nowrap transition-colors duration-150 ${
+            className={`focus-visible:ring-ring flex min-w-0 items-center justify-center gap-1.5 px-3 text-xs font-medium whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none ${
               isActive
                 ? "bg-muted text-foreground"
                 : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"

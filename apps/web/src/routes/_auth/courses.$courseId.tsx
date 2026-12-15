@@ -232,7 +232,7 @@ function CourseSidebar({
       <div className="space-y-7 px-4 py-5">
         <div className="flex items-center justify-between gap-2">
           <Link
-            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-xs font-medium"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-sm text-xs font-medium focus-visible:ring-2 focus-visible:outline-none"
             to="/courses"
           >
             <ArrowLeftIcon className="size-3.5" aria-hidden="true" />
@@ -432,6 +432,7 @@ function CoursePageRoute() {
   } | null>(null);
   const collapsedRailRef = useRef<HTMLDivElement | null>(null);
   const outlinePopoverRef = useRef<HTMLDialogElement | null>(null);
+  const mobileLessonsRef = useRef<HTMLDetailsElement | null>(null);
 
   const courseQuery = useQuery({
     ...trpc.courses.get.queryOptions({ courseId }),
@@ -744,6 +745,15 @@ function CoursePageRoute() {
     goToLesson(nextLessonId);
   }
 
+  // On mobile the outline is a <details> disclosure; picking a lesson should
+  // collapse it so the lesson content is visible without an extra tap.
+  function goToLessonFromMobile(nextLessonId: string | null): void {
+    if (mobileLessonsRef.current !== null) {
+      mobileLessonsRef.current.open = false;
+    }
+    goToLesson(nextLessonId);
+  }
+
   return (
     <div className="bg-background text-foreground flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <div
@@ -841,9 +851,17 @@ function CoursePageRoute() {
           </div>
         )}
 
-        {/* Center: lesson content — scrolls internally, never the page */}
-        <main className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-none scroll-smooth">
-          <details className="group border-border/70 bg-sidebar mx-4 mt-4 rounded-xl border px-4 py-3 md:hidden">
+        {/* Center: lesson content — scrolls internally, never the page. This
+          is a section, not a nested <main>: the root layout owns the page's
+          single main landmark. */}
+        <section
+          aria-label="Lesson"
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-none scroll-smooth"
+        >
+          <details
+            className="group border-border/70 bg-sidebar mx-4 mt-4 rounded-xl border px-4 py-3 md:hidden"
+            ref={mobileLessonsRef}
+          >
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
               <span>Course lessons</span>
               <span className="flex shrink-0 items-center gap-2">
@@ -865,7 +883,7 @@ function CoursePageRoute() {
                       <li key={lesson.id}>
                         <LessonListButton
                           flatLessons={flatLessons}
-                          goToLesson={goToLesson}
+                          goToLesson={goToLessonFromMobile}
                           lesson={lesson}
                           selectedLessonId={selectedLessonId}
                         />
@@ -889,7 +907,7 @@ function CoursePageRoute() {
             }}
             selectedLessonId={selectedLessonId}
           />
-        </main>
+        </section>
       </div>
     </div>
   );

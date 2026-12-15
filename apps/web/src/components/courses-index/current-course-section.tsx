@@ -15,7 +15,7 @@ function CurrentCourseCard({
   const percent = progressPercent(activeCourse);
   return (
     <Link
-      className="surface-card group hover:border-foreground/15 grid overflow-hidden transition-[border-color] duration-200 ease-out sm:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]"
+      className="surface-card group hover:border-foreground/15 focus-visible:ring-ring grid overflow-hidden transition-[border-color] duration-200 ease-out focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none sm:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]"
       data-cue="navigate"
       params={{ courseId: activeCourse.id }}
       to="/courses/$courseId"

@@ -14,9 +14,10 @@ import {
   PanelRightOpenIcon,
   XIcon,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { useChatSidebarLayout } from "@/components/chat-sidebar-layout";
+import { useMobileDrawerFocus } from "@/utils/use-mobile-drawer-focus";
 import {
   toArtifactToolEntry,
   toInlineDataArtifact,
@@ -568,6 +569,14 @@ export default function ChatSessionPanel({
     null
   );
   const { isRightCollapsed: isCollapsed, toggleRight } = useChatSidebarLayout();
+  const drawerRef = useRef<HTMLElement>(null);
+  useMobileDrawerFocus({
+    drawerRef,
+    isOpen: mobileOpen,
+    onClose: () => {
+      onCloseMobile?.();
+    },
+  });
 
   const sessionEntries = useMemo(
     () => collectSessionEntries(messages),
@@ -623,11 +632,16 @@ export default function ChatSessionPanel({
         type="button"
       />
       <aside
+        aria-label="Session files"
+        aria-modal={mobileOpen ? true : undefined}
         className={`bg-sidebar border-border/70 w-64 shrink-0 flex-col border-l max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-50 max-lg:shadow-xl max-lg:transition-[transform,visibility] max-lg:duration-300 max-lg:ease-[cubic-bezier(0.32,0.72,0,1)] ${panelVisibilityClass} ${
           mobileOpen
             ? "max-lg:visible max-lg:translate-x-0"
             : "max-lg:pointer-events-none max-lg:invisible max-lg:translate-x-full"
         }`}
+        ref={drawerRef}
+        role={mobileOpen ? "dialog" : undefined}
+        tabIndex={mobileOpen ? -1 : undefined}
       >
         <div className="flex items-center justify-between px-3 pt-3 pb-2">
           <div className="flex items-center gap-1">

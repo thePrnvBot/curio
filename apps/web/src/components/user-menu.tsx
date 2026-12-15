@@ -83,26 +83,29 @@ export default function UserMenu({
   if (!session) {
     if (compact) {
       // Fixed footprint (size-7) like every other dock element, so the
-      // dock's width stays deterministic regardless of auth state.
+      // dock's width stays deterministic regardless of auth state. The
+      // render prop puts button styling on the link itself instead of
+      // nesting a button inside an anchor.
       return (
-        <Link to="/login">
-          <Button
-            aria-label="Sign in"
-            className="rounded-full"
-            size="icon"
-            variant="outline"
-          >
-            <LogInIcon aria-hidden="true" />
-          </Button>
-        </Link>
+        <Button
+          aria-label="Sign in"
+          className="rounded-full"
+          render={<Link to="/login" />}
+          size="icon"
+          variant="outline"
+        >
+          <LogInIcon aria-hidden="true" />
+        </Button>
       );
     }
     return (
-      <Link to="/login">
-        <Button variant="outline" className="rounded-full">
-          Sign In
-        </Button>
-      </Link>
+      <Button
+        className="rounded-full"
+        render={<Link to="/login" />}
+        variant="outline"
+      >
+        Sign In
+      </Button>
     );
   }
 

@@ -168,7 +168,7 @@ function CourseCard({
       key={course.id}
     >
       <Link
-        className="block focus-visible:outline-none"
+        className="focus-visible:ring-ring block focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
         data-cue="navigate"
         params={{ courseId: course.id }}
         to="/courses/$courseId"

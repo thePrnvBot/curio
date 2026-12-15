@@ -111,8 +111,36 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
     }
     measureActivePill();
     window.addEventListener("resize", measureActivePill);
+    // Web fonts and layout changes can resize the links after mount; the
+    // observer catches both, and fonts.ready covers the initial swap.
+    const resizeObserver =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(measureActivePill);
+    if (resizeObserver !== null) {
+      for (const item of Object.values(itemRefs.current)) {
+        if (item !== null) {
+          resizeObserver.observe(item);
+        }
+      }
+      if (containerRef.current !== null) {
+        resizeObserver.observe(containerRef.current);
+      }
+    }
+    let cancelled = false;
+    async function measureAfterFonts(): Promise<void> {
+      await document.fonts.ready;
+      if (!cancelled) {
+        measureActivePill();
+      }
+    }
+    if (document.fonts !== undefined) {
+      void measureAfterFonts();
+    }
     const fitTimer = window.setTimeout(measureActivePill, 300);
     return () => {
+      cancelled = true;
+      resizeObserver?.disconnect();
       window.removeEventListener("resize", measureActivePill);
       window.clearTimeout(fitTimer);
     };
