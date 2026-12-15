@@ -116,6 +116,32 @@ export function pruneNewChatDrafts(
 }
 
 /**
+ * Stages a prompt from the landing page (hero input or an example topic) so
+ * the first new-chat mount consumes it and seeds the composer. Blank prompts
+ * are ignored and oversized ones are clamped like drafts.
+ */
+export function stagePendingLandingPrompt(
+  prompt: string,
+  storage: DraftStorage | null = browserStorage()
+): void {
+  if (storage === null) {
+    return;
+  }
+  const trimmed = prompt.trim();
+  if (trimmed === "") {
+    return;
+  }
+  try {
+    storage.setItem(
+      PENDING_LANDING_PROMPT_KEY,
+      trimmed.slice(0, MAX_DRAFT_LENGTH)
+    );
+  } catch {
+    // Blocked storage simply skips the handoff; navigation still works.
+  }
+}
+
+/**
  * Takes the prompt a visitor typed on the landing page: reads it and clears
  * the shared localStorage key in one step so the handoff happens exactly
  * once. Returns null when nothing is staged.

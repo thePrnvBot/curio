@@ -6,6 +6,7 @@ import {
   newChatDraftKey,
   pruneNewChatDrafts,
   readComposerDraft,
+  stagePendingLandingPrompt,
   writeComposerDraft,
 } from "./chat-drafts";
 import type { DraftStorage } from "./chat-drafts";
@@ -159,5 +160,44 @@ describe("consumePendingLandingPrompt", () => {
   it("returns null when nothing is staged or storage is missing", () => {
     expect(consumePendingLandingPrompt(memoryStorage())).toBeNull();
     expect(consumePendingLandingPrompt(null)).toBeNull();
+  });
+});
+
+describe("stagePendingLandingPrompt", () => {
+  it("stages a trimmed prompt that the chat side consumes once", () => {
+    const storage = memoryStorage();
+
+    stagePendingLandingPrompt("  How ray tracing works  ", storage);
+    expect(consumePendingLandingPrompt(storage)).toBe("How ray tracing works");
+    expect(consumePendingLandingPrompt(storage)).toBeNull();
+  });
+
+  it("ignores blank prompts and clamps oversized ones", () => {
+    const storage = memoryStorage();
+    stagePendingLandingPrompt("   ", storage);
+    expect(storage.entries.size).toBe(0);
+
+    stagePendingLandingPrompt("x".repeat(20_000), storage);
+    expect(consumePendingLandingPrompt(storage)).toHaveLength(16_000);
+  });
+
+  it("degrades to a no-op on missing or throwing storage", () => {
+    expect(() => {
+      stagePendingLandingPrompt("anything", null);
+    }).not.toThrow();
+    const throwingStorage: DraftStorage = {
+      length: 0,
+      getItem: () => null,
+      key: () => null,
+      removeItem: () => {
+        // No-op: the write path below is what throws.
+      },
+      setItem: () => {
+        throw new Error("quota");
+      },
+    };
+    expect(() => {
+      stagePendingLandingPrompt("anything", throwingStorage);
+    }).not.toThrow();
   });
 });

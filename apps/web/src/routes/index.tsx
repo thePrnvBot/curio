@@ -10,16 +10,10 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
 
-import AnimatedContent from "@/components/animated-content";
 import { LandingBackground } from "@/components/landing-background";
-import SplitText from "@/components/split-text";
+import { Reveal } from "@/components/reveal";
 import { authClient } from "@/lib/auth-client";
-
-/**
- * The chat route consumes (and clears) this key after landing on it: the
- * prompt typed on the landing page starts the learner's first conversation.
- */
-const PENDING_PROMPT_STORAGE_KEY = "curio:pending-prompt";
+import { stagePendingLandingPrompt } from "@/utils/chat-drafts";
 
 const LANDING_TITLE = "Curio — Learn anything, your way";
 const LANDING_DESCRIPTION =
@@ -74,6 +68,12 @@ const STEPS: { title: string; description: string }[] = [
   },
 ];
 
+const QUICK_PROMPTS = [
+  "How ray tracing works",
+  "SQL joins, visually",
+  "Music theory you can hear",
+] as const;
+
 const EXAMPLE_COURSES = [
   "How ray tracing works",
   "Photosynthesis, from the ground up",
@@ -90,39 +90,29 @@ const CURRENT_YEAR = new Date().getFullYear();
  * through to the chat (across the sign-in detour when logged out), so the
  * first message is already waiting when the Director opens.
  */
-function HeroPromptForm() {
-  const navigate = useNavigate();
-  const { data: session } = authClient.useSession();
+function HeroPromptForm({
+  onSubmitPrompt,
+}: {
+  onSubmitPrompt: (prompt: string) => void;
+}) {
   const [prompt, setPrompt] = useState("");
-
-  function handleSubmit(): void {
-    const trimmed = prompt.trim();
-    if (trimmed !== "") {
-      window.localStorage.setItem(PENDING_PROMPT_STORAGE_KEY, trimmed);
-    }
-    if (session === null || session === undefined) {
-      void navigate({
-        search: { redirect: "/chat" },
-        to: "/login",
-      });
-      return;
-    }
-    void navigate({ to: "/chat" });
-  }
 
   return (
     <form
-      className="group border-border bg-card hover:border-foreground/20 focus-within:border-ring flex items-center gap-3 rounded-xl border p-1 pl-3.5 text-left shadow-xs shadow-black/[0.03] transition-[border-color,box-shadow] duration-200 focus-within:shadow-xs focus-within:shadow-black/[0.05]"
+      aria-label="Start learning with a prompt"
+      className="group border-border bg-card hover:border-foreground/20 focus-within:border-ring focus-within:ring-ring/15 flex items-center gap-3 rounded-xl border p-1 pl-3.5 text-left shadow-xs shadow-black/[0.03] transition-[border-color,box-shadow] duration-200 focus-within:ring-2"
       data-cue="navigate"
       onSubmit={(event) => {
         event.preventDefault();
-        handleSubmit();
+        onSubmitPrompt(prompt);
       }}
     >
       <Sparkles className="text-brand size-4 shrink-0" aria-hidden="true" />
       <input
         aria-label="What do you want to learn?"
+        autoComplete="off"
         className="text-foreground placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+        enterKeyHint="go"
         maxLength={2000}
         onChange={(event) => {
           setPrompt(event.target.value);
@@ -132,7 +122,7 @@ function HeroPromptForm() {
         value={prompt}
       />
       <button
-        className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none"
+        className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
         type="submit"
       >
         Start
@@ -146,46 +136,86 @@ function HeroPromptForm() {
 }
 
 function HomeComponent() {
+  const navigate = useNavigate();
+  const { data: session } = authClient.useSession();
+  const isSignedIn = session !== null && session !== undefined;
+
+  function startWithPrompt(prompt: string): void {
+    const trimmed = prompt.trim();
+    if (trimmed !== "") {
+      stagePendingLandingPrompt(trimmed);
+    }
+    if (!isSignedIn) {
+      void navigate({
+        search: { redirect: "/chat" },
+        to: "/login",
+      });
+      return;
+    }
+    void navigate({ to: "/chat" });
+  }
+
   return (
     <div className="bg-background text-foreground">
       {/* Hero */}
-      <section className="relative -mt-14 flex min-h-svh flex-col items-center justify-center overflow-hidden px-6">
+      <section className="relative -mt-14 flex min-h-svh flex-col items-center justify-center overflow-hidden px-6 py-28">
         <LandingBackground />
 
         <div className="relative z-10 flex w-full max-w-3xl flex-col items-center text-center">
-          <SplitText
-            tag="h1"
-            text="Learn anything, your way."
-            className="text-[clamp(2.75rem,7vw,5.25rem)] leading-[0.98] font-semibold tracking-[-0.045em] text-balance"
-            delay={60}
-            duration={0.9}
-            threshold={0.2}
-          />
-          <AnimatedContent delay={0.4} distance={30} className="mt-6 max-w-xl">
+          <Reveal enter className="mb-5">
+            <span className="border-border bg-card/80 text-muted-foreground inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium tracking-wide shadow-xs backdrop-blur-sm">
+              <Sparkles className="text-brand size-3" aria-hidden="true" />
+              Your personal AI Director
+            </span>
+          </Reveal>
+          <Reveal enter delayMs={80}>
+            <h1 className="text-[clamp(2.75rem,7vw,5.25rem)] leading-[0.98] font-semibold tracking-[-0.045em] text-balance">
+              Learn anything, <span className="text-brand">your way.</span>
+            </h1>
+          </Reveal>
+          <Reveal enter delayMs={180} className="mt-6 max-w-xl">
             <p className="text-muted-foreground text-[15px] leading-7 text-balance">
               Curio creates courses on anything you want to learn - with guided
               teaching, exercises on the go, and progress that keeps track of
               itself.
             </p>
-          </AnimatedContent>
+          </Reveal>
 
-          <AnimatedContent
-            delay={0.6}
-            distance={24}
-            className="mt-10 w-full max-w-lg"
+          <Reveal enter delayMs={280} className="mt-10 w-full max-w-lg">
+            <HeroPromptForm onSubmitPrompt={startWithPrompt} />
+          </Reveal>
+
+          <Reveal
+            enter
+            delayMs={360}
+            className="mt-4 flex flex-wrap items-center justify-center gap-2"
           >
-            <HeroPromptForm />
-          </AnimatedContent>
+            {QUICK_PROMPTS.map((quickPrompt) => (
+              <button
+                aria-label={`Start a course: ${quickPrompt}`}
+                className="border-border bg-card/70 text-muted-foreground hover:border-foreground/20 hover:text-foreground focus-visible:ring-ring inline-flex cursor-pointer items-center rounded-full border px-3 py-1.5 text-[11.5px] font-medium transition-[color,border-color,background-color] duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+                data-cue="navigate"
+                key={quickPrompt}
+                onClick={() => {
+                  startWithPrompt(quickPrompt);
+                }}
+                type="button"
+              >
+                {quickPrompt}
+              </button>
+            ))}
+          </Reveal>
 
-          <AnimatedContent delay={0.8} distance={16} className="mt-5">
+          <Reveal enter delayMs={440} className="mt-6">
             <Link
-              className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[12px] font-medium transition-colors"
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex items-center gap-1 rounded-sm text-[12px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+              data-cue="navigate"
               to="/courses"
             >
               Track your progress
               <ArrowUpRightIcon aria-hidden="true" className="size-3" />
             </Link>
-          </AnimatedContent>
+          </Reveal>
         </div>
       </section>
 
@@ -193,7 +223,7 @@ function HomeComponent() {
       <section className="border-y" id="how-it-works">
         <div className="mx-auto max-w-5xl px-6 py-20 sm:py-24">
           <div className="grid gap-10 md:grid-cols-[240px_minmax(0,1fr)] md:gap-16">
-            <AnimatedContent distance={28} threshold={0.15}>
+            <Reveal>
               <h2 className="text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-balance sm:text-[28px]">
                 From a prompt to a plan.
               </h2>
@@ -201,16 +231,13 @@ function HomeComponent() {
                 No syllabus to design. No blank page. Just tell Curio what you
                 want to understand.
               </p>
-            </AnimatedContent>
+            </Reveal>
 
             <div className="grid gap-8 sm:grid-cols-3">
               {STEPS.map((step, index) => (
-                <AnimatedContent
+                <Reveal
                   className="border-border/80 border-t pt-5"
-                  delay={index * 0.1}
-                  distance={24}
                   key={step.title}
-                  threshold={0.15}
                 >
                   <span className="text-muted-foreground/70 font-mono text-[11px] tracking-[0.14em] tabular-nums">
                     {String(index + 1).padStart(2, "0")}
@@ -221,7 +248,7 @@ function HomeComponent() {
                   <p className="text-muted-foreground mt-2 text-[13px] leading-6">
                     {step.description}
                   </p>
-                </AnimatedContent>
+                </Reveal>
               ))}
             </div>
           </div>
@@ -230,7 +257,7 @@ function HomeComponent() {
 
       {/* Editorial statement */}
       <section className="mx-auto max-w-4xl px-6 py-24 sm:py-28">
-        <AnimatedContent distance={32} threshold={0.15}>
+        <Reveal>
           <p className="text-[26px] leading-[1.45] font-medium tracking-[-0.025em] text-balance sm:text-[32px]">
             You choose what to learn and how; Curio does the rest - guided
             teaching, exercises that meet you where you are, and recaps that
@@ -241,24 +268,20 @@ function HomeComponent() {
             shaky, and what to try next. You get a course that feels built for
             the moment, not a generic track with your name on it.
           </p>
-        </AnimatedContent>
+        </Reveal>
       </section>
 
       {/* Features */}
       <section className="mx-auto max-w-5xl px-6 pb-24">
-        <h2 className="mb-10 text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-balance sm:text-[28px]">
-          Built around how you learn.
-        </h2>
+        <Reveal>
+          <h2 className="mb-10 text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-balance sm:text-[28px]">
+            Built around how you learn.
+          </h2>
+        </Reveal>
 
         <div className="grid gap-x-12 sm:grid-cols-2">
-          {FEATURES.map(({ icon: FeatureIcon, title, description }, index) => (
-            <AnimatedContent
-              className="border-border/80 border-t py-6"
-              delay={index * 0.08}
-              distance={24}
-              key={title}
-              threshold={0.2}
-            >
+          {FEATURES.map(({ icon: FeatureIcon, title, description }) => (
+            <Reveal className="border-border/80 border-t py-6" key={title}>
               <div className="group hover:bg-muted/25 -mx-3 rounded-lg px-3 py-2 transition-colors duration-200">
                 <div className="flex items-center gap-3">
                   <span className="border-border bg-card text-foreground flex size-8 shrink-0 items-center justify-center rounded-lg border">
@@ -272,7 +295,7 @@ function HomeComponent() {
                   {description}
                 </p>
               </div>
-            </AnimatedContent>
+            </Reveal>
           ))}
         </div>
       </section>
@@ -280,27 +303,44 @@ function HomeComponent() {
       {/* Course shelf */}
       <section className="border-y">
         <div className="mx-auto max-w-5xl px-6 py-20 sm:py-24">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <Reveal className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <h2 className="text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-balance sm:text-[28px]">
               Start with a question. Leave with a course.
             </h2>
             <Link
-              className="text-muted-foreground hover:text-foreground inline-flex shrink-0 items-center gap-1 text-[12px] font-medium transition-colors"
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex shrink-0 items-center gap-1 rounded-sm text-[12px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+              data-cue="navigate"
               to="/chat"
             >
               Ask for your own
               <ArrowUpRightIcon aria-hidden="true" className="size-3" />
             </Link>
-          </div>
+          </Reveal>
 
           <div className="mt-10 grid gap-x-12 sm:grid-cols-2">
-            {EXAMPLE_COURSES.map((course) => (
-              <div
-                className="border-border/80 hover:bg-muted/20 border-t py-4 text-[14px] font-medium tracking-[-0.01em] transition-colors duration-150"
-                key={course}
-              >
-                {course}
-              </div>
+            {EXAMPLE_COURSES.map((course, index) => (
+              <Reveal className="border-border/80 border-t" key={course}>
+                <button
+                  aria-label={`Start a course: ${course}`}
+                  className="group hover:bg-muted/25 focus-visible:ring-ring -mx-3 flex w-[calc(100%+1.5rem)] cursor-pointer items-center gap-4 rounded-lg px-3 py-4 text-left transition-colors duration-200 focus-visible:ring-2 focus-visible:outline-none"
+                  data-cue="navigate"
+                  onClick={() => {
+                    startWithPrompt(course);
+                  }}
+                  type="button"
+                >
+                  <span className="text-muted-foreground/70 font-mono text-[11px] tracking-[0.14em] tabular-nums">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  <span className="flex-1 text-[14px] font-medium tracking-[-0.01em]">
+                    {course}
+                  </span>
+                  <ArrowUpRightIcon
+                    aria-hidden="true"
+                    className="text-muted-foreground/50 group-hover:text-foreground size-3.5 shrink-0 transition-[color,transform] duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                  />
+                </button>
+              </Reveal>
             ))}
           </div>
         </div>
@@ -309,10 +349,7 @@ function HomeComponent() {
       {/* Final CTA */}
       <section className="relative overflow-hidden px-6 py-28 sm:py-36">
         <LandingBackground variant="cta" />
-        <AnimatedContent
-          distance={40}
-          className="relative z-10 mx-auto max-w-2xl text-center"
-        >
+        <Reveal className="relative z-10 mx-auto max-w-2xl text-center">
           <h2 className="text-[32px] leading-[1.12] font-semibold tracking-[-0.035em] text-balance sm:text-[40px]">
             Your next skill is one prompt away.
           </h2>
@@ -322,23 +359,36 @@ function HomeComponent() {
           </p>
           <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Link
-              className="bg-primary text-primary-foreground hover:bg-primary/90 inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-[13px] font-medium transition-colors duration-150"
+              className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-[13px] font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+              data-cue="navigate"
               to="/chat"
             >
-              Create your first course
+              {isSignedIn ? "Open the Director" : "Create your first course"}
               <ArrowRightIcon aria-hidden="true" className="size-3.5" />
             </Link>
-            <Link
-              className="border-border bg-card hover:bg-muted/60 inline-flex h-9 items-center rounded-lg border px-4 text-[13px] font-medium transition-colors duration-150"
-              to="/courses"
-            >
-              See your courses
-            </Link>
+            {isSignedIn ? (
+              <Link
+                className="border-border bg-card hover:bg-muted/60 focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-9 items-center rounded-lg border px-4 text-[13px] font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+                data-cue="navigate"
+                to="/courses"
+              >
+                See your courses
+              </Link>
+            ) : (
+              <Link
+                className="border-border bg-card hover:bg-muted/60 focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-9 items-center rounded-lg border px-4 text-[13px] font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+                data-cue="navigate"
+                search={{ redirect: "/chat" }}
+                to="/login"
+              >
+                Sign in
+              </Link>
+            )}
           </div>
           <p className="text-muted-foreground mt-16 text-[11px]">
             © {CURRENT_YEAR} Curio
           </p>
-        </AnimatedContent>
+        </Reveal>
       </section>
     </div>
   );

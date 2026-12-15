@@ -284,6 +284,47 @@
   animation: chat-activity-sweep 1.6s ease-in-out infinite;
 }
 
+/* Landing page motion: CSS-only, no animation runtime in the client bundle.
+ * Above-the-fold content uses a time-based entrance; sections below the fold
+ * use scroll-driven timelines where supported and stay fully visible
+ * everywhere else (no JS-gated opacity). */
+@keyframes landing-enter {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+.landing-enter {
+  animation: landing-enter 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--reveal-delay, 0ms);
+}
+
+@keyframes landing-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@supports (animation-timeline: view()) {
+  .landing-reveal {
+    animation: landing-reveal linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 30%;
+  }
+}
+
 /* Guided explanation player stage: orchestrated entrance motion for each
  * synchronized visual (code lines / prose blocks), staggered by an inline
  * --guided-delay set per element. */
@@ -310,6 +351,13 @@
   .animate-guided-block-in {
     animation-duration: 0.01ms;
     animation-delay: 0ms;
+  }
+  .landing-enter,
+  .landing-reveal {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
   }
 }
 
