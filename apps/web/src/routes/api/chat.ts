@@ -383,6 +383,7 @@ async function createChatResponse({
   customInstructions,
   modelMessages,
   moduleKinds,
+  rollbackMessages,
   runId,
   tools,
   userId,
@@ -393,6 +394,9 @@ async function createChatResponse({
   customInstructions: string | null;
   modelMessages: ModelMessage[];
   moduleKinds: readonly CourseLessonKind[];
+  /** The transcript to restore if the stream never starts, so a rejected
+   * send does not leave the learner's message persisted twice on retry. */
+  rollbackMessages: UIMessage[];
   runId: string;
   tools: Parameters<typeof streamText>[0]["tools"];
   userId: string;
@@ -486,12 +490,27 @@ async function createChatResponse({
       }).pipe(Effect.ensuring(releaseRunRegistration(runId)))
     );
 
-    return createUIMessageStreamResponse({
-      stream: responseStream,
-    });
+    return withSecurityHeaders(
+      createUIMessageStreamResponse({
+        stream: responseStream,
+      })
+    );
   } catch (error: unknown) {
     releaseRunRegistration(runId);
     await failAdmittedRun(runId);
+    try {
+      await persistGeneratedMessages({
+        chatId,
+        chatTitle: null,
+        generatedMessages: rollbackMessages,
+        userId,
+      });
+    } catch (rollbackError: unknown) {
+      logger.error(
+        "Failed to restore the chat after a stream start failure",
+        rollbackError
+      );
+    }
     logger.error("Failed to start chat stream", error);
     return secureJson(
       {
@@ -713,6 +732,45 @@ export const Route = createFileRoute("/api/chat")({
           sanitizedConversation
         );
 
+        // Resolve the model before admission and before persisting the
+        // submitted message. A missing credential or unresolvable provider is
+        // a rejected send: it must leave neither a running row nor a saved
+        // user message that would duplicate on retry.
+        let modelResolution: Result.Result<
+          LanguageModel,
+          ModelCredentialRequired | ModelOperationFailed
+        >;
+        try {
+          modelResolution = await curioRuntime.runPromise(
+            Effect.result(resolveScopedModel(userId, chatId))
+          );
+        } catch (error: unknown) {
+          // Defects (programming errors) escape as promise rejections.
+          logger.error("Failed to resolve the chat model", error);
+          return secureJson(
+            { error: "The Director hit a snag — your message was not sent" },
+            { status: 500 }
+          );
+        }
+        if (modelResolution._tag === "Failure") {
+          const { failure } = modelResolution;
+          if (failure._tag === "ModelCredentialRequired") {
+            // Misconfiguration, not a server defect: the user must supply the
+            // key for their custom endpoint. Never retry against that host.
+            logger.warn(
+              "Chat model is missing a user credential",
+              failure.message
+            );
+            return secureJson({ error: failure.message }, { status: 400 });
+          }
+          logger.error("Failed to resolve the chat model", failure);
+          return secureJson(
+            { error: "The Director hit a snag — your message was not sent" },
+            { status: 500 }
+          );
+        }
+        const chatModel = modelResolution.success;
+
         // Atomic admission: the database refuses a second running run, so
         // two tabs or a double submit cannot both start generation.
         const runAdmission = await curioRuntime.runPromise(
@@ -762,48 +820,6 @@ export const Route = createFileRoute("/api/chat")({
           );
         }
 
-        // Model resolution is an Effect with a typed failure channel:
-        // ModelCredentialRequired answers 400 (the user must fix their
-        // endpoint settings), anything else answers 500. `Effect.result`
-        // keeps the narrowing inside the compiler instead of an instanceof.
-        let modelResolution: Result.Result<
-          LanguageModel,
-          ModelCredentialRequired | ModelOperationFailed
-        >;
-        try {
-          modelResolution = await curioRuntime.runPromise(
-            Effect.result(resolveScopedModel(userId, chatId))
-          );
-        } catch (error: unknown) {
-          // Defects (programming errors) escape as promise rejections.
-          logger.error("Failed to resolve the chat model", error);
-          await failAdmittedRun(runId);
-          return secureJson(
-            { error: "The Director hit a snag — your message was not sent" },
-            { status: 500 }
-          );
-        }
-        if (modelResolution._tag === "Failure") {
-          const { failure } = modelResolution;
-          if (failure._tag === "ModelCredentialRequired") {
-            // Misconfiguration, not a server defect: the user must supply the
-            // key for their custom endpoint. Never retry against that host.
-            logger.warn(
-              "Chat model is missing a user credential",
-              failure.message
-            );
-            await failAdmittedRun(runId);
-            return secureJson({ error: failure.message }, { status: 400 });
-          }
-          logger.error("Failed to resolve the chat model", failure);
-          await failAdmittedRun(runId);
-          return secureJson(
-            { error: "The Director hit a snag — your message was not sent" },
-            { status: 500 }
-          );
-        }
-        const chatModel = modelResolution.success;
-
         return await createChatResponse({
           chatId,
           chatModel,
@@ -811,6 +827,7 @@ export const Route = createFileRoute("/api/chat")({
           customInstructions: learningPreferences.customInstructions,
           modelMessages,
           moduleKinds: learningPreferences.moduleKinds,
+          rollbackMessages: [...history],
           runId,
           tools: {
             ...courseTools,
