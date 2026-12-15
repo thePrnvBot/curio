@@ -215,24 +215,30 @@ const MESSAGE_WINDOW_STEP = 50;
 function useRestoredMessages(
   persistedMessages: readonly PersistedChatMessageRecord[] | undefined
 ): RestoredMessagesState {
-  const hasPersistedMessages =
-    persistedMessages !== undefined && persistedMessages.length > 0;
-
-  const [state, setState] = useState<RestoredMessagesState>(
-    hasPersistedMessages
+  // The Chat component is keyed by chat id, so this mount owns exactly one
+  // transcript. Capture the first server snapshot: a background query refresh
+  // may hand the same route a new array identity, and re-validating it on
+  // every fetch would waste work (and could surface a spurious restore toast)
+  // while the live Chat instance already holds the current messages.
+  const initialPersistedMessagesRef = useRef(persistedMessages);
+  const [state, setState] = useState<RestoredMessagesState>(() =>
+    persistedMessages !== undefined && persistedMessages.length > 0
       ? { status: "restoring" }
       : { status: "ready", messages: [] }
   );
 
   useEffect(() => {
-    if (!hasPersistedMessages) {
+    const initialMessages = initialPersistedMessagesRef.current;
+    if (initialMessages === undefined || initialMessages.length === 0) {
       return;
     }
     let cancelled = false;
 
-    async function restorePersistedMessages(): Promise<void> {
+    async function restorePersistedMessages(
+      records: readonly PersistedChatMessageRecord[]
+    ): Promise<void> {
       try {
-        const messages = await restoreUIMessages(persistedMessages ?? []);
+        const messages = await restoreUIMessages(records);
         if (!cancelled) {
           setState({ status: "ready", messages });
         }
@@ -245,12 +251,12 @@ function useRestoredMessages(
       }
     }
 
-    restorePersistedMessages();
+    restorePersistedMessages(initialMessages);
 
     return () => {
       cancelled = true;
     };
-  }, [hasPersistedMessages, persistedMessages]);
+  }, []);
 
   return state;
 }
@@ -817,8 +823,12 @@ function ChatConversation({
   const wasStreamingRef = useRef(false);
   useEffect(() => {
     if (isStreaming) {
-      wasStreamingRef.current = true;
-      markChatStreaming(chatId, deriveFallbackChatTitle(messages));
+      if (!wasStreamingRef.current) {
+        wasStreamingRef.current = true;
+        // The activity title is derived once per run; the effect re-runs on
+        // every token, but recomputing the title there is wasted work.
+        markChatStreaming(chatId, deriveFallbackChatTitle(messages));
+      }
       return;
     }
     if (!wasStreamingRef.current) {

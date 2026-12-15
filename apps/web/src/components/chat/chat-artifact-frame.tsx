@@ -1,7 +1,7 @@
 import { withCurioArtifactBaseline } from "@curio/api/infrastructure/curio-baseline-style";
 import { Option } from "effect";
 import { useTheme } from "next-themes";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { decodeArtifactHeight } from "@/utils/chat-schemas";
 
@@ -14,8 +14,7 @@ import { decodeArtifactHeight } from "@/utils/chat-schemas";
 const MIN_FRAME_HEIGHT_PX = 120;
 const MAX_FRAME_HEIGHT_PX = 10_000;
 
-/** Matched case-insensitively is unnecessary; artifact HTML closes with `</body>`. */
-const BODY_CLOSING_TAG = /<\/body>/u;
+const BODY_CLOSING_TAG = /<\/body>/giu;
 
 /**
  * Injected into sandboxed artifacts so the frame can size itself from the
@@ -26,13 +25,17 @@ const ARTIFACT_HEIGHT_PROBE_SCRIPT =
   "<script>(function(){var lastHeight=0,post=function(){var height=document.documentElement.scrollHeight;if(height!==lastHeight){lastHeight=height;parent.postMessage(JSON.stringify({type:'curio-artifact-height',height:height}),'*')}};window.addEventListener('load',post);if(document.readyState!=='loading'){post()}if('ResizeObserver' in window){new ResizeObserver(post).observe(document.documentElement)}})();</script>";
 
 export function injectSandboxedHeightProbe(htmlContent: string): string {
-  if (BODY_CLOSING_TAG.test(htmlContent)) {
-    return htmlContent.replace(
-      BODY_CLOSING_TAG,
-      `${ARTIFACT_HEIGHT_PROBE_SCRIPT}</body>`
-    );
+  // The probe must land before the document's real closing body tag. A
+  // script or template string inside the artifact can mention `</body>`
+  // earlier, so target the last one instead of the first match.
+  let closingIndex = -1;
+  for (const match of htmlContent.matchAll(BODY_CLOSING_TAG)) {
+    closingIndex = match.index ?? closingIndex;
   }
-  return htmlContent + ARTIFACT_HEIGHT_PROBE_SCRIPT;
+  if (closingIndex === -1) {
+    return htmlContent + ARTIFACT_HEIGHT_PROBE_SCRIPT;
+  }
+  return `${htmlContent.slice(0, closingIndex)}${ARTIFACT_HEIGHT_PROBE_SCRIPT}${htmlContent.slice(closingIndex)}`;
 }
 
 export function ArtifactHtmlFrame({
@@ -101,8 +104,14 @@ export function ArtifactHtmlFrame({
     resolvedTheme === "dark" || resolvedTheme === "light"
       ? resolvedTheme
       : undefined;
-  const framedContent = injectSandboxedHeightProbe(
-    withCurioArtifactBaseline(htmlContent, artifactScheme)
+  // The frame re-renders every time the artifact reports a new height; the
+  // baseline CSS + probe string only changes with the artifact or theme.
+  const framedContent = useMemo(
+    () =>
+      injectSandboxedHeightProbe(
+        withCurioArtifactBaseline(htmlContent, artifactScheme)
+      ),
+    [artifactScheme, htmlContent]
   );
 
   return (
