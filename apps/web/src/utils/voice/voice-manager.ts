@@ -59,8 +59,11 @@ export interface VoiceProvider {
     text: string,
     preferences: { readonly speed: number; readonly voiceId: string }
   ) => Effect.Effect<SynthesizedUtterance, VoiceSynthesisFailedError>;
-  /** Voice list; must not require model weights. */
-  readonly listVoices: () => Promise<readonly VoiceCatalogEntry[]>;
+  /** Voice list; must not require model weights. Providers with static
+   * metadata may return the catalog synchronously for instant first paint. */
+  readonly listVoices: () =>
+    | Promise<readonly VoiceCatalogEntry[]>
+    | readonly VoiceCatalogEntry[];
 }
 
 /* --------------------------------- manager --------------------------------- */
@@ -77,6 +80,11 @@ export type VoiceManagerStatus =
   | { readonly kind: "synthesizing" }
   | { readonly kind: "voice-failed"; readonly message: string };
 
+export type VoiceModelDownloadState =
+  | { readonly kind: "idle" }
+  | { readonly kind: "loading"; readonly percent: number }
+  | { readonly kind: "ready" };
+
 let currentStatus: VoiceManagerStatus = { kind: "idle" };
 const statusListeners = new Set<(status: VoiceManagerStatus) => void>();
 
@@ -85,6 +93,49 @@ function setStatus(nextStatus: VoiceManagerStatus): void {
   for (const listener of statusListeners) {
     listener(nextStatus);
   }
+}
+
+let modelDownloadState: VoiceModelDownloadState = { kind: "idle" };
+const modelDownloadListeners = new Set<
+  (state: VoiceModelDownloadState) => void
+>();
+
+function sameModelDownloadState(
+  first: VoiceModelDownloadState,
+  second: VoiceModelDownloadState
+): boolean {
+  if (first.kind !== second.kind) {
+    return false;
+  }
+  return (
+    first.kind !== "loading" ||
+    (second.kind === "loading" && first.percent === second.percent)
+  );
+}
+
+function setModelDownloadState(nextState: VoiceModelDownloadState): void {
+  if (sameModelDownloadState(modelDownloadState, nextState)) {
+    return;
+  }
+  modelDownloadState = nextState;
+  for (const listener of modelDownloadListeners) {
+    listener(nextState);
+  }
+}
+
+/** Current model download state, so settings can render without a flash. */
+export function getVoiceModelDownloadState(): VoiceModelDownloadState {
+  return modelDownloadState;
+}
+
+export function subscribeToVoiceModelDownload(
+  listener: (state: VoiceModelDownloadState) => void
+): () => void {
+  modelDownloadListeners.add(listener);
+  listener(modelDownloadState);
+  return () => {
+    modelDownloadListeners.delete(listener);
+  };
 }
 
 export function subscribeToVoiceStatus(
@@ -160,8 +211,20 @@ function ensureWorker(): Worker {
     (event: MessageEvent<VoiceWorkerResponse>) => {
       const response = event.data;
       if (response.type === "model-progress") {
+        setModelDownloadState({ kind: "loading", percent: response.percent });
+        setStatus({ kind: "loading-model", percent: response.percent });
         for (const listener of progressListeners) {
           listener(response.percent);
+        }
+        return;
+      }
+      if (response.type === "model-ready") {
+        setModelDownloadState({ kind: "ready" });
+        if (currentStatus.kind === "loading-model") {
+          setStatus({ kind: "idle" });
+        }
+        for (const listener of progressListeners) {
+          listener(100);
         }
         return;
       }
@@ -195,6 +258,7 @@ function ensureWorker(): Worker {
       // noop guard
     }
     workerInstance = null;
+    setModelDownloadState({ kind: "idle" });
     setStatus({ kind: "voice-failed", message: failure.message });
     rejectPendingRequests(failure);
   });
@@ -225,6 +289,7 @@ function terminateWorker(reason: string): void {
       message: `voice worker stopped: ${reason}`,
     })
   );
+  setModelDownloadState({ kind: "idle" });
   setStatus({ kind: "idle" });
 }
 
@@ -233,8 +298,15 @@ function terminateWorker(reason: string): void {
  * calls this for the whole logged-in session. */
 export function warmVoiceWorker(): void {
   try {
+    const worker = ensureWorker();
+    if (modelDownloadState.kind === "idle") {
+      // Fresh worker: show feedback immediately while the worker resolves its
+      // adapter and begins the cached or remote load.
+      setModelDownloadState({ kind: "loading", percent: 0 });
+      setStatus({ kind: "loading-model", percent: 0 });
+    }
     // oxlint-disable-next-line unicorn/require-post-message-target-origin
-    ensureWorker().postMessage({ type: "warm" });
+    worker.postMessage({ type: "warm" });
   } catch (error: unknown) {
     setStatus({
       kind: "voice-failed",
@@ -300,10 +372,10 @@ function postSynthesizeRequest(
 export const KOKORO_WEB_PROVIDER_ID = "kokoro-web-v2";
 
 export const kokoroWebVoiceProvider: VoiceProvider = {
-  listVoices(): Promise<readonly VoiceCatalogEntry[]> {
+  listVoices(): readonly VoiceCatalogEntry[] {
     // The catalog is static published metadata - no worker round-trip
     // needed, so the picker renders instantly without waking the engine.
-    return Promise.resolve(KOKORO_VOICE_CATALOG);
+    return KOKORO_VOICE_CATALOG;
   },
 
   providerId: KOKORO_WEB_PROVIDER_ID,
@@ -314,6 +386,7 @@ export const kokoroWebVoiceProvider: VoiceProvider = {
       nextRequestId += 1;
       const response = yield* postSynthesizeRequest({
         id: requestId,
+        priority: isForegroundNarrationActive() ? "foreground" : "background",
         speed: preferences.speed,
         text,
         type: "synthesize",
@@ -338,22 +411,28 @@ export const kokoroWebVoiceProvider: VoiceProvider = {
     }),
 };
 
-/** Renames model download events into the shared status stream so the UI
- * reads a "narration model 63%" state instead of a silent pause. */
-function wireModelProgress(): void {
-  progressListeners.add((percent) => {
-    currentStatus = { kind: "loading-model", percent };
-    for (const listener of statusListeners) {
-      listener(currentStatus);
-    }
-  });
-}
-wireModelProgress();
-
 const activeProvider = kokoroWebVoiceProvider;
 
-export function getVoiceCatalog(): Promise<readonly VoiceCatalogEntry[]> {
-  return activeProvider.listVoices();
+let cachedVoiceCatalog: readonly VoiceCatalogEntry[] | null = null;
+
+/** Synchronous catalog snapshot when the provider ships static metadata, so
+ * the settings picker renders ready on its first frame instead of flashing a
+ * loading option. */
+export function getVoiceCatalogSnapshot(): readonly VoiceCatalogEntry[] | null {
+  const snapshot = activeProvider.listVoices();
+  if (snapshot instanceof Promise) {
+    return cachedVoiceCatalog;
+  }
+  cachedVoiceCatalog = snapshot;
+  return snapshot;
+}
+
+export async function getVoiceCatalog(): Promise<
+  readonly VoiceCatalogEntry[]
+> {
+  const catalog = await activeProvider.listVoices();
+  cachedVoiceCatalog = catalog;
+  return catalog;
 }
 
 export function subscribeToModelProgress(

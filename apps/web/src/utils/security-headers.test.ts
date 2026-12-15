@@ -7,8 +7,10 @@ import { Route as AuthApiRoute } from "../routes/api/auth/$";
 import { Route as TrpcApiRoute } from "../routes/api/trpc/$";
 import {
   API_CONTENT_SECURITY_POLICY,
+  CROSS_ORIGIN_ISOLATION_HEADERS,
   DOCUMENT_CONTENT_SECURITY_POLICY,
   SECURITY_HEADERS,
+  withCrossOriginIsolationHeaders,
   withSecurityHeaders,
 } from "./security-headers";
 
@@ -151,5 +153,28 @@ describe("security-headers", () => {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
       expect(response?.headers.get(name)).toBe(value);
     }
+  });
+
+  it("publishes the COOP/COEP pair that enables cross-origin isolation", () => {
+    expect(CROSS_ORIGIN_ISOLATION_HEADERS).toEqual({
+      "Cross-Origin-Embedder-Policy": "credentialless",
+      "Cross-Origin-Opener-Policy": "same-origin",
+    });
+  });
+
+  it("wraps document responses with cross-origin isolation headers", async () => {
+    const original = new Response("<html></html>", {
+      headers: { "content-type": "text/html" },
+      status: 200,
+    });
+    const response = withCrossOriginIsolationHeaders(original);
+    for (const [name, value] of Object.entries(
+      CROSS_ORIGIN_ISOLATION_HEADERS
+    )) {
+      expect(response.headers.get(name)).toBe(value);
+    }
+    expect(response.headers.get("content-type")).toBe("text/html");
+    expect(response.status).toBe(200);
+    await expect(response.text()).resolves.toBe("<html></html>");
   });
 });

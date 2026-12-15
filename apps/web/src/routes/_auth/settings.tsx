@@ -37,6 +37,7 @@ import { toast } from "sonner";
 
 import { SettingsAccountSection } from "@/components/account/settings-account-section";
 import { PageContainer, PageHeader } from "@/components/page-layout";
+import { AppPageSkeleton } from "@/components/page-skeletons";
 import { getRuntimeSettings } from "@/functions/get-runtime-settings";
 import { createRouteHead } from "@/utils/route-head";
 import {
@@ -57,14 +58,17 @@ import {
 import type { VoiceGpuDetection } from "@/utils/voice/voice-gpu";
 import {
   getVoiceCatalog,
+  getVoiceCatalogSnapshot,
+  getVoiceModelDownloadState,
   readVoicePreferences,
   saveVoicePreferences,
-  subscribeToModelProgress,
+  subscribeToVoiceModelDownload,
   subscribeToVoicePreferences,
   warmVoiceWorker,
 } from "@/utils/voice/voice-manager";
 import type {
   VoiceGpuPreference,
+  VoiceModelDownloadState,
   VoicePreferences,
 } from "@/utils/voice/voice-manager";
 import type { VoiceCatalogEntry } from "@/utils/voice/voice-worker-protocol";
@@ -80,6 +84,20 @@ import { soundToggleReducer } from "./-settings-sound-state";
 
 export const Route = createFileRoute("/_auth/settings")({
   component: SettingsRoute,
+  // Warm the independently loaded sections in parallel so navigating to
+  // Settings shows the page skeleton once instead of two staggered section
+  // skeletons; failures stay handled by each section's retry UI.
+  loader: async ({ context }) => {
+    await Promise.allSettled([
+      context.queryClient.ensureQueryData(
+        context.trpc.modelSettings.get.queryOptions()
+      ),
+      context.queryClient.ensureQueryData(
+        context.trpc.learningPreferences.get.queryOptions()
+      ),
+    ]);
+  },
+  pendingComponent: () => <AppPageSkeleton />,
   head: createRouteHead({
     description:
       "Your profile, appearance, narration, and the model that powers the Director.",
@@ -334,14 +352,20 @@ function gpuStatusMessage(detection: VoiceGpuDetection | null): string | null {
  * learner accepts it here. After consent, the row reports download progress
  * (the background service warms the worker the moment consent lands).
  */
+function acceptVoiceDownload(): void {
+  playInteractionCue("toggle", { emphasis: "subtle" });
+  grantVoiceDownloadConsent();
+  warmVoiceWorker();
+}
+
 function NarrationModelDownloadDisclosure({
   consented,
   onAccept,
-  percent,
+  state,
 }: {
   consented: boolean;
   onAccept: () => void;
-  percent: number | null;
+  state: VoiceModelDownloadState;
 }): ReactElement | null {
   if (!consented) {
     return (
@@ -357,14 +381,16 @@ function NarrationModelDownloadDisclosure({
       </div>
     );
   }
-  const isDownloading = percent !== null && percent < 100;
-  return (
-    <p className="text-muted-foreground mt-3 text-xs">
-      {isDownloading
-        ? `Downloading narration voice… ${percent}%`
-        : "Narration voice is downloaded and ready."}
-    </p>
-  );
+  let statusText = "Preparing the narration voice…";
+  if (state.kind === "ready") {
+    statusText = "Narration voice is downloaded and ready.";
+  } else if (state.kind === "loading") {
+    statusText =
+      state.percent === 0
+        ? "Preparing the narration voice…"
+        : `Downloading narration voice… ${state.percent}%`;
+  }
+  return <p className="text-muted-foreground mt-3 text-xs">{statusText}</p>;
 }
 
 function compareVoiceGrades(first: string, second: string): number {
@@ -965,16 +991,15 @@ function SettingsRoute(): ReactElement {
     useState<VoicePreferences>(readVoicePreferences);
   const [voiceCatalog, setVoiceCatalog] = useState<
     readonly VoiceCatalogEntry[]
-  >([]);
+  >(() => getVoiceCatalogSnapshot() ?? []);
   const [voiceCatalogState, setVoiceCatalogState] = useState<
     "loading" | "ready" | "error"
-  >("loading");
+  >(() => (getVoiceCatalogSnapshot() === null ? "loading" : "ready"));
   const [gpuDetection, setGpuDetection] = useState<VoiceGpuDetection | null>(
     null
   );
-  const [voiceDownloadPercent, setVoiceDownloadPercent] = useState<
-    number | null
-  >(null);
+  const [voiceDownloadState, setVoiceDownloadState] =
+    useState<VoiceModelDownloadState>(getVoiceModelDownloadState);
 
   // Hydration guard + initial sound preference read; these are client-only
   // values so they must be set after mount. The initial reads are scheduled
@@ -992,9 +1017,12 @@ function SettingsRoute(): ReactElement {
     };
   }, []);
 
-  // Voice catalog is loaded once after mount; the select stays disabled until
-  // it resolves so it never shows an empty dropdown.
+  // Static catalogs are already ready on first paint; async providers still
+  // resolve after mount and keep the select disabled until then.
   useEffect(() => {
+    if (getVoiceCatalogSnapshot() !== null) {
+      return;
+    }
     let cancelled = false;
     async function loadVoiceCatalog(): Promise<void> {
       try {
@@ -1041,19 +1069,9 @@ function SettingsRoute(): ReactElement {
   // moment consent lands. Progress comes straight from the worker.
   const narrationModelConsented = hasVoiceDownloadConsent();
   useEffect(
-    () =>
-      subscribeToModelProgress((percent) => {
-        setVoiceDownloadPercent(percent);
-      }),
+    () => subscribeToVoiceModelDownload(setVoiceDownloadState),
     []
   );
-
-  function acceptVoiceDownload(): void {
-    playInteractionCue("toggle", { emphasis: "subtle" });
-    grantVoiceDownloadConsent();
-    warmVoiceWorker();
-    setVoiceDownloadPercent(0);
-  }
 
   async function toggleSound(): Promise<void> {
     if (soundState.kind === "enabled") {
@@ -1269,7 +1287,7 @@ function SettingsRoute(): ReactElement {
                 <NarrationModelDownloadDisclosure
                   consented={narrationModelConsented}
                   onAccept={acceptVoiceDownload}
-                  percent={voiceDownloadPercent}
+                  state={voiceDownloadState}
                 />
               ) : null}
             </SettingsRow>

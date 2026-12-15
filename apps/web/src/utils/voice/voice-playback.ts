@@ -182,9 +182,11 @@ export function createNarrationChannel(): NarrationChannel {
               "at ctx rate:",
               context.sampleRate
             );
-            // decodeAudioData detaches the buffer it is given; always hand
-            // it a copy so the caller's (cache-backed) source stays intact.
-            const wavCopy = await new Blob([wav]).arrayBuffer();
+            // decodeAudioData detaches the buffer it is given; hand it a
+            // direct buffer copy so the caller's (cache-backed) source stays
+            // intact without routing through a Blob round-trip.
+            // oxlint-disable-next-line unicorn/prefer-spread -- ArrayBuffer has no spread-preserving copy
+            const wavCopy = wav.slice(0);
             buffer = await context.decodeAudioData(wavCopy);
             narrationLog(
               "decode ok: duration=",
@@ -207,6 +209,9 @@ export function createNarrationChannel(): NarrationChannel {
             decodedBuffers.delete(oldestKey);
           }
         } else {
+          // Refresh recency so replaying an earlier line keeps it warm.
+          decodedBuffers.delete(cacheKey);
+          decodedBuffers.set(cacheKey, buffer);
           narrationLog("decode cache hit:", cacheKey.slice(0, 40));
         }
         if (epoch !== playEpoch) {

@@ -90,16 +90,25 @@ export function probeAudioSamples(samples: Float32Array): AudioProbeStats {
 
   for (let sampleIndex = 0; sampleIndex < probeLength; sampleIndex += 1) {
     const value = samples[sampleIndex] ?? 0;
-    min = Math.min(min, value);
-    max = Math.max(max, value);
-    squaredSum += value * value;
+    if (value < min) {
+      min = value;
+    }
+    if (value > max) {
+      max = value;
+    }
+    const squared = value * value;
+    squaredSum += squared;
 
-    windowSpreadSum += value * value;
+    windowSpreadSum += squared;
     columnIndex += 1;
     if (columnIndex === windowSize || sampleIndex === probeLength - 1) {
-      const windowRms = Math.sqrt(windowSpreadSum / Math.max(columnIndex, 1));
-      loudestWindowRms = Math.max(loudestWindowRms, windowRms);
-      quietestWindowRms = Math.min(quietestWindowRms, windowRms);
+      const windowRms = Math.sqrt(windowSpreadSum / columnIndex);
+      if (windowRms > loudestWindowRms) {
+        loudestWindowRms = windowRms;
+      }
+      if (windowRms < quietestWindowRms) {
+        quietestWindowRms = windowRms;
+      }
       windowSpreadSum = 0;
       columnIndex = 0;
     }
@@ -115,11 +124,27 @@ export function probeAudioSamples(samples: Float32Array): AudioProbeStats {
   };
 }
 
+export interface SpeechProbeResult {
+  readonly looksLikeSpeech: boolean;
+  readonly stats: AudioProbeStats;
+}
+
+/**
+ * Single-pass probe used by the worker: the WebGPU gate and the diagnostic
+ * log both need the same stats, so they share one scan of the samples.
+ */
+export function inspectAudioSamples(samples: Float32Array): SpeechProbeResult {
+  const stats = probeAudioSamples(samples);
+  return {
+    looksLikeSpeech: statsAreSane(stats) && !statsLookStatic(stats),
+    stats,
+  };
+}
+
 /**
  * Decision used by the worker: keep the engine only when the samples look
  * like real speech. Called after every synthesis on a non-WASM device.
  */
 export function audioLooksLikeSpeech(samples: Float32Array): boolean {
-  const stats = probeAudioSamples(samples);
-  return statsAreSane(stats) && !statsLookStatic(stats);
+  return inspectAudioSamples(samples).looksLikeSpeech;
 }

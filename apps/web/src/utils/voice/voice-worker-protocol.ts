@@ -2,6 +2,8 @@
 
 import type { VoiceGpuPreference } from "./voice-cache";
 
+export type VoiceRequestPriority = "foreground" | "background";
+
 export interface VoiceCatalogEntry {
   /** e.g. "af_heart" */
   readonly voiceId: string;
@@ -24,6 +26,8 @@ export type VoiceWorkerRequest =
   | { readonly type: "warm" }
   | {
       readonly id: number;
+      /** User-facing lines jump ahead of queued background prefetch work. */
+      readonly priority?: VoiceRequestPriority;
       readonly speed: number;
       readonly text: string;
       readonly type: "synthesize";
@@ -39,6 +43,7 @@ export type VoiceWorkerResponse =
       readonly percent: number;
       readonly type: "model-progress";
     }
+  | { readonly type: "model-ready" }
   | {
       readonly durationMs: number;
       readonly id: number;

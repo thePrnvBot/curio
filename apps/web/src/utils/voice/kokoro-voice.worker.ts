@@ -3,9 +3,13 @@ import { env } from "@huggingface/transformers";
 import { KokoroTTS } from "kokoro-js";
 import type { GenerateOptions } from "kokoro-js";
 
-import { audioLooksLikeSpeech, probeAudioSamples } from "./voice-audio-probe";
+import { inspectAudioSamples } from "./voice-audio-probe";
+import type { AudioProbeStats } from "./voice-audio-probe";
 import type { VoiceGpuPreference } from "./voice-cache";
+import { ModelLoadProgressTracker } from "./voice-model-progress";
 import { narrationLog } from "./voice-playback";
+import { VoiceTaskQueue } from "./voice-synthesis-queue";
+import { encodeWavPcm16 } from "./voice-wav";
 import type {
   VoiceWorkerRequest,
   VoiceWorkerResponse,
@@ -53,11 +57,12 @@ const ENGINE_PLAN: readonly EnginePlan[] = [
   { device: "wasm", dtype: "q8" },
 ];
 
-/** Maximum positive amplitude a signed 16-bit PCM sample can carry. */
-const PCM16_MAX_AMPLITUDE = 32_767;
-
 /** Per-session blacklist of plan indexes; a bad WebGPU runtime only costs one download. */
 const rejectedPlanIndexes = new Set<number>();
+
+/** Synthesis requests run one at a time with foreground priority. */
+const synthesisQueue = new VoiceTaskQueue();
+const modelProgressTracker = new ModelLoadProgressTracker();
 
 /* ------------------------------- wasm setup ------------------------------- */
 
@@ -75,11 +80,11 @@ interface OnnxWasmEnvironment {
  * Configure ONNX Runtime's WASM backend before any session is created.
  *
  * Multi-threaded WASM needs `SharedArrayBuffer`, which the browser only
- * exposes when the page is cross-origin isolated (COOP + COEP). Without those
- * headers ORT silently runs single-threaded, so the thread count is clamped
- * here rather than left to fail. Start the dev server with
- * `CURIO_CROSS_ORIGIN_ISOLATION=1` to opt in locally, and send the same two
- * headers in production.
+ * exposes when the page is cross-origin isolated (COOP + COEP). The custom
+ * server entry sends those headers in production, and the dev server matches
+ * by default (opt out with `CURIO_CROSS_ORIGIN_ISOLATION=0`). Without them ORT
+ * silently runs single-threaded, so the thread count is clamped here rather
+ * than left to fail.
  */
 function configureWasmBackend(): void {
   const onnxBackend = env.backends.onnx as unknown as
@@ -91,11 +96,13 @@ function configureWasmBackend(): void {
   }
   const isolated =
     typeof crossOriginIsolated === "boolean" && crossOriginIsolated;
+  const sharedMemoryAvailable = typeof SharedArrayBuffer !== "undefined";
   const cores =
     typeof navigator === "undefined" ? 1 : (navigator.hardwareConcurrency ?? 1);
-  const threads = isolated
-    ? Math.max(1, Math.min(WASM_THREAD_CAP, cores - 1))
-    : 1;
+  const threads =
+    isolated && sharedMemoryAvailable
+      ? Math.max(1, Math.min(WASM_THREAD_CAP, cores - 1))
+      : 1;
   wasm.numThreads = threads;
   // The engine already runs inside this worker; an extra ORT proxy worker
   // would only add a message hop per inference.
@@ -105,7 +112,8 @@ function configureWasmBackend(): void {
     "wasm backend:",
     `threads=${threads}`,
     `cores=${cores}`,
-    `crossOriginIsolated=${isolated}`
+    `crossOriginIsolated=${isolated}`,
+    `sharedArrayBuffer=${sharedMemoryAvailable}`
   );
 }
 
@@ -124,9 +132,9 @@ let engineLoad: Promise<LoadedEngine> | null = null;
 
 let progressPercent = -1;
 
-function postModelProgress(percent: number): void {
-  const rounded = Math.round(percent);
-  if (rounded === progressPercent) {
+function postModelProgress(percent: number, force = false): void {
+  const rounded = Math.max(0, Math.min(100, Math.round(percent)));
+  if (!force && rounded === progressPercent) {
     return;
   }
   progressPercent = rounded;
@@ -202,6 +210,10 @@ function logSelectedAdapter(adapter: GPUAdapter): void {
 async function loadEnginePlan(plan: EnginePlan): Promise<KokoroTTS> {
   const modelId = modelIdForPlan(plan);
   narrationLog(`loading Kokoro model (${plan.device} ${plan.dtype})`, modelId);
+  // A new plan attempt starts its own transfer: reset both the aggregator and
+  // the posted percentage so a fallback engine reports progress from zero.
+  modelProgressTracker.reset();
+  postModelProgress(0, true);
   if (plan.device === "webgpu") {
     const adapter = await requestSelectedAdapter();
     if (adapter === null) {
@@ -215,12 +227,16 @@ async function loadEnginePlan(plan: EnginePlan): Promise<KokoroTTS> {
     // Model download is sizeable (~330MB fp32 on GPU, ~80MB q8 on WASM):
     // stream progress back so the UI keeps a "downloading narration model"
     // state across the potential two-attempt load path.
-    progress_callback: (progress: { progress?: number; status?: string }) => {
-      if (
-        progress.status === "progress" &&
-        typeof progress.progress === "number"
-      ) {
-        postModelProgress(progress.progress);
+    progress_callback: (progress: {
+      file?: string;
+      loaded?: number;
+      progress?: number;
+      status?: string;
+      total?: number;
+    }) => {
+      const aggregated = modelProgressTracker.report(progress);
+      if (aggregated !== null) {
+        postModelProgress(aggregated);
       }
     },
     device: plan.device,
@@ -263,6 +279,8 @@ async function loadFirstAvailableEngine(): Promise<LoadedEngine> {
     try {
       // oxlint-disable-next-line no-await-in-loop -- plan attempts are inherently sequential (the fallback engine only downloads when needed)
       const tts = await loadEnginePlan(plan);
+      postModelProgress(100, true);
+      postMessage({ type: "model-ready" } satisfies VoiceWorkerResponse);
       return { plan: { ...plan }, tts };
     } catch (loadError: unknown) {
       rejectedPlanIndexes.add(planIndex);
@@ -307,53 +325,6 @@ function rejectCurrentEngine(loadedEngine: LoadedEngine): void {
   engineLoad = null;
 }
 
-/** Float32 samples -> 16-bit PCM mono WAV bytes. */
-function encodeWavPcm16(
-  samples: Float32Array,
-  sampleRate: number
-): ArrayBuffer {
-  const sampleCount = samples.length;
-  const bytesPerSample = 2;
-  const dataByteLength = sampleCount * bytesPerSample;
-  const buffer = new ArrayBuffer(44 + dataByteLength);
-  const view = new DataView(buffer);
-
-  const writeString = (offset: number, text: string): void => {
-    for (let index = 0; index < text.length; index += 1) {
-      view.setUint8(offset + index, text.codePointAt(index) ?? 0);
-    }
-  };
-
-  writeString(0, "RIFF");
-  view.setUint32(4, 36 + dataByteLength, true);
-  writeString(8, "WAVE");
-  writeString(12, "fmt ");
-  view.setUint16(16, 16, true);
-  // 1 = linear PCM
-  view.setUint16(20, 1, true);
-  // mono channel
-  view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * bytesPerSample, true);
-  view.setUint16(32, bytesPerSample, true);
-  view.setUint16(34, 16, true);
-  writeString(36, "data");
-  view.setUint32(40, dataByteLength, true);
-
-  let sampleIndex = 0;
-  while (sampleIndex < sampleCount) {
-    const sample = samples[sampleIndex] ?? 0;
-    const clamped = Math.max(-1, Math.min(1, sample));
-    view.setInt16(
-      44 + sampleIndex * bytesPerSample,
-      clamped * PCM16_MAX_AMPLITUDE,
-      true
-    );
-    sampleIndex += 1;
-  }
-  return buffer;
-}
-
 /**
  * Kokoro rejects unknown voice ids, while persisted preferences carry plain
  * strings: validate against the loaded model's voice table and fall back to
@@ -387,69 +358,63 @@ const workerScope = self as unknown as DedicatedWorkerGlobalScope;
  * before the audio leaves the worker, rebuilding on WASM once per request,
  * so a broken GPU path never ships static to the player.
  */
+async function disposeEngine(loadedEngine: LoadedEngine): Promise<void> {
+  try {
+    await loadedEngine.tts.model.dispose();
+  } catch (disposeError: unknown) {
+    narrationLog(
+      "engine dispose failed:",
+      disposeError instanceof Error ? disposeError.message : String(disposeError)
+    );
+  }
+}
+
 async function renderRequest(
   request: VoiceWorkerRequest & { type: "synthesize" }
 ): Promise<{
   audio: Float32Array;
   device: EnginePlan["device"];
   sampleRate: number;
+  stats: AudioProbeStats;
 }> {
   let loadedEngine = await getEngine();
   let synthesis = await synthesizeOnEngine(loadedEngine, request);
+  let probe = inspectAudioSamples(synthesis.audio);
 
-  if (
-    loadedEngine.plan.device === "webgpu" &&
-    !audioLooksLikeSpeech(synthesis.audio)
-  ) {
-    const stats = probeAudioSamples(synthesis.audio);
+  if (loadedEngine.plan.device === "webgpu" && !probe.looksLikeSpeech) {
+    const failedStats = probe.stats;
     narrationLog(
       "WebGPU output failed the speech probe:",
-      `min=${stats.min.toFixed(3)}`,
-      `max=${stats.max.toFixed(3)}`,
-      `rms=${stats.rms.toFixed(3)}`,
+      `min=${failedStats.min.toFixed(3)}`,
+      `max=${failedStats.max.toFixed(3)}`,
+      `rms=${failedStats.rms.toFixed(3)}`,
       "rebuilding on fallback engine"
     );
     rejectCurrentEngine(loadedEngine);
+    // Release the broken WebGPU session before loading the fallback engine so
+    // its GPU buffers do not sit alongside the WASM copy.
+    await disposeEngine(loadedEngine);
     loadedEngine = await getEngine();
     synthesis = await synthesizeOnEngine(loadedEngine, request);
+    probe = inspectAudioSamples(synthesis.audio);
   }
-  return { ...synthesis, device: loadedEngine.plan.device };
+  return {
+    ...synthesis,
+    device: loadedEngine.plan.device,
+    stats: probe.stats,
+  };
 }
 
-// oxlint-disable-next-line unicorn/prefer-add-event-listener -- the worker owns exactly one message protocol; the on* handler states that single-subscriber intent
-workerScope.onmessage = async (event: MessageEvent<VoiceWorkerRequest>) => {
-  const request = event.data;
-  if (request.type === "configure") {
-    const { gpuPreference: nextGpuPreference } = request;
-    gpuPreference = nextGpuPreference;
-    return;
-  }
-  if (request.type === "warm") {
-    // Pay the model download/load up front so the first spoken sentence does
-    // not wait behind it. Failures surface through the next synthesis retry.
-    void (async () => {
-      try {
-        await getEngine();
-      } catch (warmError: unknown) {
-        narrationLog(
-          "warm-up failed:",
-          warmError instanceof Error ? warmError.message : String(warmError)
-        );
-      }
-    })();
-    return;
-  }
-  if (request.type !== "synthesize") {
-    return;
-  }
+async function handleSynthesisRequest(
+  request: VoiceWorkerRequest & { type: "synthesize" }
+): Promise<void> {
   try {
     const synthesisStartedAt = performance.now();
-    const { audio, device, sampleRate } = await renderRequest(request);
+    const { audio, device, sampleRate, stats } = await renderRequest(request);
     const inferenceMs = Math.max(
       0,
       Math.round(performance.now() - synthesisStartedAt)
     );
-    const stats = probeAudioSamples(audio);
     narrationLog(
       "worker synth:",
       device,
@@ -484,4 +449,35 @@ workerScope.onmessage = async (event: MessageEvent<VoiceWorkerRequest>) => {
     };
     postMessage(response);
   }
+}
+
+// oxlint-disable-next-line unicorn/prefer-add-event-listener -- the worker owns exactly one message protocol; the on* handler states that single-subscriber intent
+workerScope.onmessage = (event: MessageEvent<VoiceWorkerRequest>) => {
+  const request = event.data;
+  if (request.type === "configure") {
+    const { gpuPreference: nextGpuPreference } = request;
+    gpuPreference = nextGpuPreference;
+    return;
+  }
+  if (request.type === "warm") {
+    // Pay the model download/load up front so the first spoken sentence does
+    // not wait behind it. Failures surface through the next synthesis retry.
+    void (async () => {
+      try {
+        await getEngine();
+      } catch (warmError: unknown) {
+        narrationLog(
+          "warm-up failed:",
+          warmError instanceof Error ? warmError.message : String(warmError)
+        );
+      }
+    })();
+    return;
+  }
+  if (request.type !== "synthesize") {
+    return;
+  }
+  synthesisQueue.enqueue(request.priority ?? "background", async () => {
+    await handleSynthesisRequest(request);
+  });
 };

@@ -6,11 +6,11 @@ import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 // ONNX Runtime only uses multiple WASM threads when `SharedArrayBuffer` is
-// available, which requires cross-origin isolation. COEP can block
-// third-party images/embeds, so enabling it is opt-in for local narration
-// benchmarking (see `configureWasmBackend` in kokoro-voice.worker.ts):
-//   CURIO_CROSS_ORIGIN_ISOLATION=1 pnpm dev:web
-const crossOriginIsolation = process.env.CURIO_CROSS_ORIGIN_ISOLATION === "1";
+// available, which requires cross-origin isolation. Production sends the
+// COOP/COEP pair from the custom server entry; mirror it locally by default
+// so dev matches production. Set CURIO_CROSS_ORIGIN_ISOLATION=0 to disable
+// isolation locally if a third-party embed needs it.
+const crossOriginIsolation = process.env.CURIO_CROSS_ORIGIN_ISOLATION !== "0";
 
 export default defineConfig({
   server: {

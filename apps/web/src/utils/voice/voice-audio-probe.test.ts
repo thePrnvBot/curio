@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   audioLooksLikeSpeech,
+  inspectAudioSamples,
   probeAudioSamples,
   statsAreSane,
   statsLookStatic,
@@ -109,5 +110,17 @@ describe("audioLooksLikeSpeech", () => {
   it("accepts speech and rejects static", () => {
     expect(audioLooksLikeSpeech(makeSpeechSamples())).toBe(true);
     expect(audioLooksLikeSpeech(makeStaticSamples())).toBe(false);
+  });
+});
+
+describe("inspectAudioSamples", () => {
+  it("returns both the decision and the stats in one probe", () => {
+    const speech = inspectAudioSamples(makeSpeechSamples());
+    expect(speech.looksLikeSpeech).toBe(true);
+    expect(speech.stats).toEqual(probeAudioSamples(makeSpeechSamples()));
+
+    const staticNoise = inspectAudioSamples(makeStaticSamples());
+    expect(staticNoise.looksLikeSpeech).toBe(false);
+    expect(staticNoise.stats.loudestWindowRms).toBeGreaterThan(0);
   });
 });

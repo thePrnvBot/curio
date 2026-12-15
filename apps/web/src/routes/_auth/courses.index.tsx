@@ -20,6 +20,18 @@ import { useTRPC } from "@/utils/trpc";
 
 export const Route = createFileRoute("/_auth/courses/")({
   component: CoursesRoute,
+  // Fetch both page queries in parallel before painting so navigation shows
+  // the layout skeleton once instead of mounting, then swapping to it.
+  loader: async ({ context }) => {
+    await Promise.allSettled([
+      context.queryClient.ensureQueryData(
+        context.trpc.courses.list.queryOptions()
+      ),
+      context.queryClient.ensureQueryData(
+        context.trpc.courses.listBadges.queryOptions()
+      ),
+    ]);
+  },
   head: createRouteHead({
     description:
       "Courses the Director built for you, with progress that picks up where you left off.",
