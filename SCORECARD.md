@@ -284,6 +284,28 @@ pnpm audit --recursive # 7 dev-toolchain advisories, all documented; 0 runtime
 
 `pnpm lint` ran green repeatedly during this iteration (oxlint 1.94 + ultracite 8) after two new rules were fixed in code and one framework-convention rule was scoped with a written rationale. Late in the session a `pnpm install` re-extracted the oxlint native binding and this host's Application Control policy temporarily blocked it again (`An Application Control policy has blocked this file`, verified at the `process.dlopen` level); CI enforces the same lint server-side, and the local block clears on its own, as it did earlier in the session.
 
+## Iteration 10 — Runtime hardening, landing redesign & accessibility pass
+
+### Changes Made
+
+- **Landing page redesign + bundle cut.** Replaced GSAP/ScrollTrigger/SplitText with a small zero-JS `Reveal` wrapper using CSS entrance keyframes and scroll-driven `animation-timeline: view()` (progressive enhancement: content stays visible where unsupported and under `prefers-reduced-motion`). Deleted `animated-content.tsx` and `split-text.tsx` and removed `gsap` / `@gsap/react` from the web app. The landing route chunk dropped from ~135 kB to ~13.7 kB (gzip ~52.5 kB → ~3.9 kB). Added quick-start prompt chips and made every example course an interactive start button that stages the prompt and works across the sign-in detour.
+- **Thread-safe reconnect timers.** `chat-runtime` now tracks and clears pending resume timers on stop, new turn, runtime reset (sign-out/account switch), finish and eviction; the timer callback also verifies the cached instance is still the current one before resuming, so a stale conversation can never reconnect with the next user's session. Added four regression tests.
+- **Chat submit reliability + security.** `/api/chat` now resolves the model before admitting a run or persisting the user message, so a missing credential/provider failure no longer leaves a duplicate message in the transcript. If the stream fails to start, the prior transcript is restored and the run is settled. The streaming response now carries the shared security headers.
+- **Sliding-window rate limits shared across routes.** The web route limiter now adapts the shared API `createSlidingWindowLimiter` instead of a separate fixed-window bucket, so `/api/chat` and stream reconnects get true sliding-window accounting (with a regression test proving a boundary burst cannot pass). Removed the duplicated algorithm.
+- **Settings account fix.** The “Confirm new password” field only rendered after the confirmation already mismatched, making password changes impossible. It now always renders with an inline length hint and mismatch error (`aria-invalid` + `aria-describedby`).
+- **Chat composer/draft fixes.** `ChatDraftSync` and `ChatComposerSeed` now depend on the stable prompt setter and value instead of the per-keystroke `textInput` wrapper, so a seeded landing prompt is no longer overwritten on every keystroke and a delayed restore frame can no longer erase a saved draft in a background tab. `Chat` restores persisted history once per mounted conversation instead of re-validating on every query refresh, and only derives the activity title once per streaming run.
+- **Artifact frame safety + perf.** Height-probe injection now targets the last `</body>` (a script string containing `</body>` can no longer corrupt the artifact), and the baseline+probe HTML is memoized so height reports do not rebuild it. Added injection tests.
+- **Accessibility & navigation polish.** Mobile chat/session drawers share a new `useMobileDrawerFocus` hook (focus in, Tab trap, Escape close, focus return, dialog semantics) with tests. Removed the nested `<main>` on the course page (the root owns the single main landmark), auto-collapse the mobile course outline after picking a lesson, fixed nested anchor/button sign-in controls, added missing focus rings on course cards/settings segments/sidebar links, and surfaced settings explanations on touch layouts where hover tooltips are unreachable.
+- **Project hygiene.** Added `.github/workflows/ci.yml` running lint, type-check and tests on push/PR (matching the README), while preserving the existing Dependabot config.
+
+### Verification
+
+```bash
+pnpm lint        # oxlint — PASSED
+pnpm check-types # all six workspace projects — PASSED
+pnpm test        # 98 files, 821 tests — PASSED
+```
+
 ## Remaining Future Work
 
 - Move abort controllers/run coordination and rate-limit buckets to a shared store for multi-instance deployments.
