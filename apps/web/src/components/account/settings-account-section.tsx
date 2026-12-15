@@ -184,12 +184,10 @@ function PasswordRow(): ReactElement {
             value={currentPassword}
           />
         </label>
-        <label
-          className={passwordsDiffer ? "" : "sm:col-span-2"}
-          htmlFor="account-new-password"
-        >
+        <label htmlFor="account-new-password">
           <span className="section-label mb-1.5 block">New password</span>
           <Input
+            aria-describedby="account-new-password-hint"
             aria-label="New password"
             autoComplete="new-password"
             id="account-new-password"
@@ -199,24 +197,39 @@ function PasswordRow(): ReactElement {
             type="password"
             value={newPassword}
           />
+          <span
+            className="text-muted-foreground mt-1 block text-[11px]"
+            id="account-new-password-hint"
+          >
+            At least 8 characters
+          </span>
         </label>
-        {passwordsDiffer ? (
-          <label htmlFor="account-confirm-password">
-            <span className="section-label mb-1.5 block">Confirm</span>
-            <Input
-              aria-invalid
-              aria-label="Confirm new password"
-              autoComplete="new-password"
-              className="aria-invalid:border-destructive aria-invalid:ring-destructive/20"
-              id="account-confirm-password"
-              onChange={(event) => {
-                setConfirmPassword(event.target.value);
-              }}
-              type="password"
-              value={confirmPassword}
-            />
-          </label>
-        ) : null}
+        <label htmlFor="account-confirm-password">
+          <span className="section-label mb-1.5 block">Confirm new password</span>
+          <Input
+            aria-describedby={
+              passwordsDiffer ? "account-confirm-password-error" : undefined
+            }
+            aria-invalid={passwordsDiffer}
+            aria-label="Confirm new password"
+            autoComplete="new-password"
+            className="aria-invalid:border-destructive aria-invalid:ring-destructive/20"
+            id="account-confirm-password"
+            onChange={(event) => {
+              setConfirmPassword(event.target.value);
+            }}
+            type="password"
+            value={confirmPassword}
+          />
+          {passwordsDiffer ? (
+            <span
+              className="text-destructive mt-1 block text-[11px]"
+              id="account-confirm-password-error"
+            >
+              Passwords do not match
+            </span>
+          ) : null}
+        </label>
         <div className="flex items-center justify-end sm:col-span-2">
           <Button disabled={!canSave} size="sm" type="submit">
             {isSaving ? "Updating password…" : "Update password"}
