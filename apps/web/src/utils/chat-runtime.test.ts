@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  clearChatStopped,
   getChatInstance,
   getStreamingChatsSnapshot,
   getUnsavedChatId,
@@ -201,6 +202,50 @@ describe("stream error reconnect", () => {
 
     markChatStopped("chat-stopped");
     instance.onError?.(new Error("aborted"));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(instance.resumeStream).not.toHaveBeenCalled();
+  });
+
+  it("cancels a pending reconnect when the runtime resets", async () => {
+    vi.useFakeTimers();
+    const instance = mockChatFor("chat-reset");
+
+    instance.onError?.(new Error("fetch failed"));
+    resetChatRuntime();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(instance.resumeStream).not.toHaveBeenCalled();
+  });
+
+  it("cancels a pending reconnect when the chat is stopped", async () => {
+    vi.useFakeTimers();
+    const instance = mockChatFor("chat-stop-pending");
+
+    instance.onError?.(new Error("fetch failed"));
+    markChatStopped("chat-stop-pending");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(instance.resumeStream).not.toHaveBeenCalled();
+  });
+
+  it("cancels a pending reconnect when a new turn starts", async () => {
+    vi.useFakeTimers();
+    const instance = mockChatFor("chat-new-turn");
+
+    instance.onError?.(new Error("fetch failed"));
+    clearChatStopped("chat-new-turn");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(instance.resumeStream).not.toHaveBeenCalled();
+  });
+
+  it("does not fire a stale timer against an evicted instance", async () => {
+    vi.useFakeTimers();
+    const instance = mockChatFor("chat-evicted");
+    instance.onError?.(new Error("fetch failed"));
+
+    // Fill the cache with twenty other conversations so the idle failed
+    // chat is the first eviction candidate once the cap is exceeded.
+    for (let index = 0; index < 20; index += 1) {
+      getChatInstance(`chat-filler-${index}`, []);
+    }
     await vi.advanceTimersByTimeAsync(10_000);
     expect(instance.resumeStream).not.toHaveBeenCalled();
   });

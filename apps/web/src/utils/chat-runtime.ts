@@ -13,20 +13,34 @@ import { isRunTailCapSignal } from "./chat-stream-signals";
 const instances = new Map<string, Chat<UIMessage>>();
 const stoppedChatIds = new Set<string>();
 const resumeAttempts = new Map<string, number>();
+const resumeTimers = new Map<string, number>();
 let unsavedChatId: string | null = null;
 const RESUME_DELAYS_MS = [1500, 4000, 8000] as const;
 /** A capped replay tail reconnects quickly: nothing failed, the connection
  * simply reached its open-request bound while the run stayed alive. */
 const TAIL_CAP_RESUME_DELAY_MS = 750;
 
+/** Cancels any scheduled reconnect for a conversation. */
+function clearResumeTimer(chatId: string): void {
+  const timer = resumeTimers.get(chatId);
+  if (timer === undefined) {
+    return;
+  }
+  window.clearTimeout(timer);
+  resumeTimers.delete(chatId);
+}
+
 /** Marks a deliberate stop so the error path does not auto-reconnect it. */
 export function markChatStopped(chatId: string): void {
   stoppedChatIds.add(chatId);
+  clearResumeTimer(chatId);
 }
 
-/** Clears the stop marker when a new user turn starts. */
+/** Clears the stop marker when a new user turn starts; a pending reconnect
+ * belongs to the previous turn and must not race the fresh send. */
 export function clearChatStopped(chatId: string): void {
   stoppedChatIds.delete(chatId);
+  clearResumeTimer(chatId);
 }
 
 /**
@@ -166,6 +180,10 @@ export function markChatIdle(chatId: string): void {
  * their existing cleanup can run.
  */
 export function resetChatRuntime(): void {
+  for (const timer of resumeTimers.values()) {
+    window.clearTimeout(timer);
+  }
+  resumeTimers.clear();
   instances.clear();
   stoppedChatIds.clear();
   resumeAttempts.clear();
@@ -210,6 +228,7 @@ export function getChatInstance(
     );
     if (evictable !== undefined) {
       instances.delete(evictable);
+      clearResumeTimer(evictable);
     }
   }
   const created = new Chat({
@@ -217,12 +236,14 @@ export function getChatInstance(
     messages: seedMessages ? [...seedMessages] : [],
     transport: createTransport(),
     onFinish: () => {
+      clearResumeTimer(chatId);
       stoppedChatIds.delete(chatId);
       resumeAttempts.delete(chatId);
       markChatIdle(chatId);
       emitFinish(chatId);
     },
     onError: (error) => {
+      clearResumeTimer(chatId);
       const wasStopped = stoppedChatIds.delete(chatId);
       markChatIdle(chatId);
       emitFinish(chatId);
@@ -253,11 +274,15 @@ export function getChatInstance(
       if (instance === undefined) {
         return;
       }
-      window.setTimeout(() => {
+      const timer = window.setTimeout(() => {
+        resumeTimers.delete(chatId);
+        // The runtime may have been reset (sign-out / account switch) or the
+        // instance evicted while the timer was pending: never resume a stale
+        // conversation with the next user's session.
+        if (instances.get(chatId) !== instance || stoppedChatIds.has(chatId)) {
+          return;
+        }
         void (async () => {
-          if (stoppedChatIds.has(chatId)) {
-            return;
-          }
           instance.clearError();
           try {
             await instance.resumeStream();
@@ -267,6 +292,7 @@ export function getChatInstance(
           }
         })();
       }, delayMs);
+      resumeTimers.set(chatId, timer);
     },
   });
   instances.set(chatId, created);
