@@ -25,31 +25,31 @@ overrides:
   "minimatch@>=7.0.0 <11.0.1": ">=11.0.1"
 catalog:
   zod: ^4.6.7
-  typescript: ^6.0.3
-  lucide-react: ^1.76.0
+  typescript: ^7.0.2
+  lucide-react: ^1.94.0
   next-themes: ^0.4.6
   react: ^19.3.1
   react-dom: ^19.3.1
   sonner: ^2.0.8
   tailwindcss: ^4.3.5
-  "@trpc/server": ^11.29.5
-  "@trpc/client": ^11.29.5
-  better-auth: ^1.7.26
-  "@types/react": ^19.3.0
+  "@trpc/server": ^11.36.15
+  "@trpc/client": ^11.36.15
+  better-auth: ^1.7.30
+  "@types/react": ^19.3.4
   "@types/react-dom": ^19.3.0
-  drizzle-orm: 1.0.0-rc.4
-  ai: ^7.0.177
-  "@ai-sdk/react": ^4.0.181
-  "@ai-sdk/openai-compatible": ^3.0.93
-  "@ai-sdk/openai": ^4.0.121
-  "@tabler/icons-react": ^3.52.0
+  drizzle-orm: 1.0.0-rc.6
+  ai: ^7.1.10
+  "@ai-sdk/react": ^4.0.206
+  "@ai-sdk/openai-compatible": ^3.0.107
+  "@ai-sdk/openai": ^4.0.138
+  "@tabler/icons-react": ^3.59.0
   cn: ^0.5.2
-  effect: ^4.1.4
-  streamdown: ^2.8.0
-  "@streamdown/cjk": ^1.0.5
+  effect: ^4.2.1
+  streamdown: ^2.8.3
+  "@streamdown/cjk": ^1.0.7
   use-stick-to-bottom: ^1.1.6
   nanoid: ^6.0.2
-  shiki: ^4.6.0
+  shiki: ^4.6.1
 minimumReleaseAgeExclude:
   # ultracite 8.3.0 is newer than the default release-age gate; pinned here so
   # the lockfile policy check passes until the age gate clears it naturally.
