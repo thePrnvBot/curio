@@ -11,6 +11,7 @@ import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
 
 import { LandingBackground } from "@/components/landing-background";
+import { LandingGuidedPreview } from "@/components/landing-guided-preview";
 import { Reveal } from "@/components/reveal";
 import { authClient } from "@/lib/auth-client";
 import { stagePendingLandingPrompt } from "@/utils/chat-drafts";
@@ -38,15 +39,15 @@ const FEATURES: {
   },
   {
     icon: Trophy,
-    title: "Points & badges",
+    title: "Completion badges",
     description:
-      "Earn points for every milestone and add completion badges to your profile as you level up.",
+      "Finish a course to earn its badge and keep a visible record of what you have learned.",
   },
   {
     icon: Share2,
     title: "Share the win",
     description:
-      "Post your course badges to social media, and share your custom courses for others to experience - and edit to their own learning style.",
+      "Share a course link so someone else can work through the same lessons at their own pace.",
   },
 ];
 
@@ -67,12 +68,6 @@ const STEPS: { title: string; description: string }[] = [
       "Your progress is kept, and the next recap is ready when you are.",
   },
 ];
-
-const QUICK_PROMPTS = [
-  "How ray tracing works",
-  "SQL joins, visually",
-  "Music theory you can hear",
-] as const;
 
 const EXAMPLE_COURSES = [
   "How ray tracing works",
@@ -122,7 +117,7 @@ function HeroPromptForm({
         value={prompt}
       />
       <button
-        className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+        className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring focus-visible:ring-offset-background flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
         type="submit"
       >
         Start
@@ -162,18 +157,12 @@ function HomeComponent() {
         <LandingBackground />
 
         <div className="relative z-10 flex w-full max-w-3xl flex-col items-center text-center">
-          <Reveal enter className="mb-5">
-            <span className="border-border bg-card/80 text-muted-foreground inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium tracking-wide shadow-xs backdrop-blur-sm">
-              <Sparkles className="text-brand size-3" aria-hidden="true" />
-              Your personal AI Director
-            </span>
-          </Reveal>
-          <Reveal enter delayMs={80}>
+          <Reveal enter>
             <h1 className="text-[clamp(2.75rem,7vw,5.25rem)] leading-[0.98] font-semibold tracking-[-0.045em] text-balance">
               Learn anything, <span className="text-brand">your way.</span>
             </h1>
           </Reveal>
-          <Reveal enter delayMs={180} className="mt-6 max-w-xl">
+          <Reveal enter delayMs={100} className="mt-6 max-w-xl">
             <p className="text-muted-foreground text-[15px] leading-7 text-balance">
               Curio creates courses on anything you want to learn - with guided
               teaching, exercises on the go, and progress that keeps track of
@@ -181,34 +170,13 @@ function HomeComponent() {
             </p>
           </Reveal>
 
-          <Reveal enter delayMs={280} className="mt-10 w-full max-w-lg">
+          <Reveal enter delayMs={180} className="mt-10 w-full max-w-lg">
             <HeroPromptForm onSubmitPrompt={startWithPrompt} />
           </Reveal>
 
-          <Reveal
-            enter
-            delayMs={360}
-            className="mt-4 flex flex-wrap items-center justify-center gap-2"
-          >
-            {QUICK_PROMPTS.map((quickPrompt) => (
-              <button
-                aria-label={`Start a course: ${quickPrompt}`}
-                className="border-border bg-card/70 text-muted-foreground hover:border-foreground/20 hover:text-foreground focus-visible:ring-ring inline-flex cursor-pointer items-center rounded-full border px-3 py-1.5 text-[11.5px] font-medium transition-[color,border-color,background-color] duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-                data-cue="navigate"
-                key={quickPrompt}
-                onClick={() => {
-                  startWithPrompt(quickPrompt);
-                }}
-                type="button"
-              >
-                {quickPrompt}
-              </button>
-            ))}
-          </Reveal>
-
-          <Reveal enter delayMs={440} className="mt-6">
+          <Reveal enter delayMs={280} className="mt-6">
             <Link
-              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex items-center gap-1 rounded-sm text-[12px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background inline-flex items-center gap-1 rounded-sm text-[12px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
               data-cue="navigate"
               to="/courses"
             >
@@ -218,6 +186,8 @@ function HomeComponent() {
           </Reveal>
         </div>
       </section>
+
+      <LandingGuidedPreview onStartCourse={startWithPrompt} />
 
       {/* How it works */}
       <section className="border-y" id="how-it-works">
@@ -308,7 +278,7 @@ function HomeComponent() {
               Start with a question. Leave with a course.
             </h2>
             <Link
-              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex shrink-0 items-center gap-1 rounded-sm text-[12px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background inline-flex shrink-0 items-center gap-1 rounded-sm text-[12px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
               data-cue="navigate"
               to="/chat"
             >

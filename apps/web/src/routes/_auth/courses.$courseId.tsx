@@ -35,6 +35,8 @@ import { createRouteHead } from "@/utils/route-head";
 import { playInteractionCue } from "@/utils/sound";
 import { useTRPC } from "@/utils/trpc";
 
+import { courseNeedsContentPolling, isCourseNotFoundError } from "./-course-page";
+
 // `lesson` is kept only when it's a non-empty string; anything else (missing,
 // empty, or a non-string value) falls back to undefined so the route picks the
 // initial lesson itself.
@@ -304,22 +306,26 @@ interface LessonData {
 
 function LessonMainContent({
   courseId,
+  coursePollStalled,
   emptyState,
   goToLesson,
   lessonData,
   lessonIsError,
   lessonIsPending,
   nextLesson,
+  onRefreshCourse,
   onRetryLesson,
   selectedLessonId,
 }: {
   courseId: string;
+  coursePollStalled: boolean;
   emptyState?: LessonEmptyState | undefined;
   goToLesson: (lessonId: string | null) => void;
   lessonData: LessonData | undefined;
   lessonIsError: boolean;
   lessonIsPending: boolean;
   nextLesson: LessonLike | undefined;
+  onRefreshCourse: () => void;
   onRetryLesson: () => void;
   selectedLessonId: string | null;
 }) {
@@ -342,14 +348,31 @@ function LessonMainContent({
   }
 
   if (selectedLessonId === null) {
+    if (coursePollStalled) {
+      return (
+        <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
+          <p className="text-sm font-medium">No lessons have arrived yet</p>
+          <p className="text-muted-foreground text-xs">
+            Automatic checking has stopped. Refresh to look for newly generated
+            lessons.
+          </p>
+          <Button onClick={onRefreshCourse} size="sm" variant="outline">
+            Refresh now
+          </Button>
+        </div>
+      );
+    }
     return (
-      <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
-        <LoaderCircleIcon className="text-muted-foreground size-5 animate-spin" />
+      <output className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
+        <LoaderCircleIcon
+          aria-hidden="true"
+          className="text-muted-foreground size-5 animate-spin"
+        />
         <p className="text-sm font-medium">Lessons are being prepared</p>
         <p className="text-muted-foreground text-xs">
           The Director is filling this course. It will appear here shortly.
         </p>
-      </div>
+      </output>
     );
   }
 
@@ -408,6 +431,30 @@ function LessonMainContent({
   );
 }
 
+function CourseQueryError({
+  error,
+  isRetrying,
+  onRetry,
+}: {
+  error: unknown;
+  isRetrying: boolean;
+  onRetry: () => void;
+}) {
+  const courseIsMissing = isCourseNotFoundError(error);
+  return (
+    <MissingCourseNotice
+      description={
+        courseIsMissing
+          ? "This course does not exist or is not available to your account."
+          : "The course could not be loaded. Check your connection and try again."
+      }
+      isRetrying={isRetrying}
+      onRetry={courseIsMissing ? undefined : onRetry}
+      title={courseIsMissing ? "Course not found" : "Could not load the course"}
+    />
+  );
+}
+
 function CoursePageRoute() {
   const trpc = useTRPC();
   const { courseId } = Route.useParams();
@@ -432,7 +479,9 @@ function CoursePageRoute() {
   } | null>(null);
   const collapsedRailRef = useRef<HTMLDivElement | null>(null);
   const outlinePopoverRef = useRef<HTMLDialogElement | null>(null);
+  const outlineTriggerRef = useRef<HTMLButtonElement | null>(null);
   const mobileLessonsRef = useRef<HTMLDetailsElement | null>(null);
+  const lessonScrollRef = useRef<HTMLElement | null>(null);
 
   const courseQuery = useQuery({
     ...trpc.courses.get.queryOptions({ courseId }),
@@ -445,10 +494,8 @@ function CoursePageRoute() {
       if (detail === undefined) {
         return false;
       }
-      const hasUnfilledLesson = detail.sections.some((section) =>
-        section.lessons.some((lesson) => !lesson.hasContent)
-      );
-      if (!hasUnfilledLesson) {
+      const needsContent = courseNeedsContentPolling(detail);
+      if (!needsContent) {
         pollClockRef.current = null;
         setCoursePollStalled(false);
         return false;
@@ -470,7 +517,7 @@ function CoursePageRoute() {
         clock.lastProgressAt = now;
       }
       const interval = coursePollInterval({
-        hasUnfilledLesson,
+        hasUnfilledLesson: needsContent,
         msSinceLastProgress: now - clock.lastProgressAt,
         msSincePollStart: now - clock.startedAt,
       });
@@ -493,6 +540,16 @@ function CoursePageRoute() {
     }
     return pickInitialLesson(sections);
   }, [requestedLessonId, sections]);
+  const previousLessonIdRef = useRef(selectedLessonId);
+  useEffect(() => {
+    if (previousLessonIdRef.current === selectedLessonId) {
+      return;
+    }
+    previousLessonIdRef.current = selectedLessonId;
+    const scrollOwner = lessonScrollRef.current;
+    scrollOwner?.scrollTo({ behavior: "instant", top: 0 });
+    scrollOwner?.focus({ preventScroll: true });
+  }, [selectedLessonId]);
 
   const lessonQuery = useQuery({
     ...trpc.courses.getLesson.queryOptions({
@@ -544,16 +601,22 @@ function CoursePageRoute() {
     readonly lessonId: string;
     readonly title: string;
   } | null>(null);
+  const scheduleRequestEpochRef = useRef(0);
   const openedLessonId = selectedLessonId;
 
   const queueNextLesson = useCallback(
     async (lessonId: string): Promise<void> => {
+      const requestEpoch = scheduleRequestEpochRef.current + 1;
+      scheduleRequestEpochRef.current = requestEpoch;
       setOpenLessonQueue({ kind: "attempting" });
       try {
         const outcome = await scheduleNextLesson.mutateAsync({
           courseId,
           lessonId,
         });
+        if (requestEpoch !== scheduleRequestEpochRef.current) {
+          return;
+        }
         switch (outcome.kind) {
           case "scheduled": {
             setOpenLessonQueue({ kind: "generating" });
@@ -590,6 +653,9 @@ function CoursePageRoute() {
           }
         }
       } catch {
+        if (requestEpoch !== scheduleRequestEpochRef.current) {
+          return;
+        }
         setOpenLessonQueue({ kind: "queue-failed" });
         toast.error("Couldn't queue the next lesson");
       }
@@ -599,14 +665,17 @@ function CoursePageRoute() {
 
   useEffect(() => {
     if (openedLessonId === null) {
+      scheduleRequestEpochRef.current += 1;
+      openedLessonTriggerRef.current = null;
       return;
     }
-    if (openedLessonTriggerRef.current === openedLessonId) {
+    const lessonTrigger = `${courseId}:${openedLessonId}`;
+    if (openedLessonTriggerRef.current === lessonTrigger) {
       return;
     }
-    openedLessonTriggerRef.current = openedLessonId;
+    openedLessonTriggerRef.current = lessonTrigger;
     void queueNextLesson(openedLessonId);
-  }, [openedLessonId, queueNextLesson]);
+  }, [courseId, openedLessonId, queueNextLesson]);
 
   // Manual refresh from the stalled state: start the poll clock over and
   // pick the latest structure and lesson content up now.
@@ -678,6 +747,7 @@ function CoursePageRoute() {
       if (event.key === "Escape") {
         event.preventDefault();
         setIsOutlinePopoverOpen(false);
+        outlineTriggerRef.current?.focus();
       }
     }
     document.addEventListener("pointerdown", onPointerDown);
@@ -693,10 +763,14 @@ function CoursePageRoute() {
   }
 
   if (courseQuery.isError) {
+    const handleRetry = () => {
+      void courseQuery.refetch();
+    };
     return (
-      <MissingCourseNotice
-        description={courseQuery.error.message}
-        title="Course not available"
+      <CourseQueryError
+        error={courseQuery.error}
+        isRetrying={courseQuery.isRefetching}
+        onRetry={handleRetry}
       />
     );
   }
@@ -777,6 +851,7 @@ function CoursePageRoute() {
                 playInteractionCue("toggle", { emphasis: "subtle" });
                 setIsOutlinePopoverOpen((currentlyOpen) => !currentlyOpen);
               }}
+              ref={outlineTriggerRef}
               size="icon-sm"
               title="Browse course lessons"
               variant="ghost"
@@ -855,8 +930,14 @@ function CoursePageRoute() {
           is a section, not a nested <main>: the root layout owns the page's
           single main landmark. */}
         <section
-          aria-label="Lesson"
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-none scroll-smooth"
+          aria-label={
+            selectedLesson === undefined
+              ? "Lessons"
+              : `Lesson: ${selectedLesson.title}`
+          }
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-none scroll-smooth outline-none"
+          ref={lessonScrollRef}
+          tabIndex={-1}
         >
           <details
             className="group border-border/70 bg-sidebar mx-4 mt-4 rounded-xl border px-4 py-3 md:hidden"
@@ -896,12 +977,14 @@ function CoursePageRoute() {
           </details>
           <LessonMainContent
             courseId={courseId}
+            coursePollStalled={coursePollStalled}
             emptyState={openLessonEmptyState}
             goToLesson={goToLesson}
             lessonData={lessonQuery.data}
             lessonIsError={lessonQuery.isError}
             lessonIsPending={lessonQuery.isPending}
             nextLesson={nextLesson}
+            onRefreshCourse={refreshCourse}
             onRetryLesson={() => {
               void lessonQuery.refetch();
             }}

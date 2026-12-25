@@ -20,6 +20,8 @@ export type GuidedExplanationIssueCode =
   | "too-few-steps"
   | "empty-narration"
   | "missing-source"
+  | "missing-figure"
+  | "missing-figure-pose"
   | "missing-code-focus"
   | "focus-line-out-of-range"
   | "cursor-token-not-found"
@@ -44,13 +46,40 @@ function normalize(text: string): string {
   return text.trim().replaceAll(/\s+/gu, " ");
 }
 
-function visualIssues(
+function figureIssues(
   visual: GuidedExplanationVisual,
-  narration: string,
+  hasFigure: boolean,
   stepIndex: number
 ): GuidedExplanationIssue[] {
   const issues: GuidedExplanationIssue[] = [];
-  const { source } = visual;
+  if (!hasFigure) {
+    issues.push({
+      code: "missing-figure",
+      detail: `step ${stepIndex + 1} is a figure visual but the lesson has no shared content.figure`,
+      stepIndex,
+    });
+  }
+  if ((visual.pose ?? "").trim() === "") {
+    issues.push({
+      code: "missing-figure-pose",
+      detail: `step ${stepIndex + 1} is a figure visual with no pose token, so the figure never moves`,
+      stepIndex,
+    });
+  }
+  return issues;
+}
+
+function visualIssues(
+  visual: GuidedExplanationVisual,
+  narration: string,
+  stepIndex: number,
+  hasFigure: boolean
+): GuidedExplanationIssue[] {
+  const issues: GuidedExplanationIssue[] = [];
+  if (visual.kind === "figure") {
+    return figureIssues(visual, hasFigure, stepIndex);
+  }
+  const source = visual.source ?? "";
 
   if (normalize(source) === "") {
     issues.push({
@@ -124,7 +153,8 @@ function visualIssues(
 
 function stepIssues(
   step: GuidedExplanationStep,
-  stepIndex: number
+  stepIndex: number,
+  hasFigure: boolean
 ): GuidedExplanationIssue[] {
   const issues: GuidedExplanationIssue[] = [];
   if (normalize(step.narration) === "") {
@@ -134,7 +164,10 @@ function stepIssues(
       stepIndex,
     });
   }
-  return [...issues, ...visualIssues(step.visual, step.narration, stepIndex)];
+  return [
+    ...issues,
+    ...visualIssues(step.visual, step.narration, stepIndex, hasFigure),
+  ];
 }
 
 /** Every issue the content has, in step order. Empty means it is usable. */
@@ -149,8 +182,9 @@ export function validateGuidedExplanation(
       stepIndex: 0,
     });
   }
+  const hasFigure = content.figure !== undefined;
   for (const [stepIndex, step] of content.steps.entries()) {
-    issues.push(...stepIssues(step, stepIndex));
+    issues.push(...stepIssues(step, stepIndex, hasFigure));
   }
   return issues;
 }

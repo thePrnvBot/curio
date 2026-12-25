@@ -3,11 +3,12 @@ import type { LanguageModel } from "ai";
 import { Effect } from "effect";
 
 import type { CourseLessonKind } from "../domain/course";
-import { lessonContentSchema } from "../domain/lesson-content";
+import { lessonContentSchemaForKind } from "../domain/lesson-content";
 import type { LessonContentToolPayload } from "../domain/lesson-content";
 import { LessonGenerationFailed } from "../domain/lesson-generation";
 import type { LessonGenerationBrief } from "../domain/lesson-generation";
 import type { ModelCredentialRequired } from "../domain/model-settings";
+import { GUIDED_FIGURE_GUIDE } from "./anatomy-figure-guide";
 import { CURIO_BASELINE_STYLE } from "./curio-baseline-style";
 import { lessonVideoQuery } from "./lesson-video-search";
 import type { LessonVideo } from "./lesson-video-search";
@@ -40,7 +41,9 @@ const LESSON_GENERATOR_INSTRUCTIONS_HEAD =
   "explanation each) that check the material covered so far.\n" +
   "- guided-explanation: 4-8 sequential steps. Each step is one narration beat " +
   "(one or two spoken sentences) plus a visual that ADDS information beyond the " +
-  "narration: a SHORT code excerpt, a formula, or compact notes/a table. Never " +
+  "narration: a SHORT code excerpt, a formula, compact notes/a table, or a pose " +
+  "of one shared Anatomy figure whose physical mechanism explains the concept. " +
+  "Figure poses must change the narrated parts meaningfully from beat to beat. Never " +
   "repeat the narration text in the visual; code excerpts stay under 80 lines. " +
   "For every code visual set visual.focus.lines to the 1-based line number(s) the " +
   "narration is currently explaining - usually exactly one line, counted from the " +
@@ -61,6 +64,8 @@ const LESSON_GENERATOR_INSTRUCTIONS_HEAD =
  * Instructions for one lesson build. The full baseline stylesheet ships only
  * with the animation kind — the one kind whose output is an HTML document —
  * so the other four kinds no longer carry ~11KB of CSS they can never use.
+ * The Anatomy figure authoring contract ships only with guided explanations,
+ * the one kind whose visuals can include a figure fragment.
  * Exported so the prompt contract is unit-testable.
  */
 export function lessonGeneratorInstructions(
@@ -70,7 +75,9 @@ export function lessonGeneratorInstructions(
     targetKind === "animation"
       ? `\n\nFor animation HTML, embed this exact baseline stylesheet inside <head> and build only on its variables:\n\n${CURIO_BASELINE_STYLE}`
       : "";
-  return `${LESSON_GENERATOR_INSTRUCTIONS_HEAD}${baselineBlock}
+  const figureBlock =
+    targetKind === "guided-explanation" ? `\n\n${GUIDED_FIGURE_GUIDE}` : "";
+  return `${LESSON_GENERATOR_INSTRUCTIONS_HEAD}${baselineBlock}${figureBlock}
 The content must read as finished teaching material — never placeholders, never meta commentary about writing the lesson, no markdown fences around code fields.`;
 }
 
@@ -155,7 +162,7 @@ export function createGenerateTextLessonContent(
             output: Output.object({
               description: `Finished content for the ${brief.targetKind} lesson "${brief.targetTitle}".`,
               name: "LessonContent",
-              schema: lessonContentSchema,
+              schema: lessonContentSchemaForKind(brief.targetKind),
             }),
             prompt: renderPrompt(brief, verifiedVideo),
           });
