@@ -5,6 +5,8 @@ import type {
 } from "@curio/db/schema/course";
 import { z } from "zod";
 
+import type { CourseLessonKind } from "./course";
+
 /**
  * The lesson content shape lives in this file exactly once: the AI SDK tool
  * and the structured-output lesson generator consume the schema, routers
@@ -140,11 +142,32 @@ const guidedFocus = z.object({
     ),
 });
 
+const guidedFigure = z
+  .object({
+    title: z
+      .string()
+      .min(1)
+      .max(80)
+      .optional()
+      .describe("Short human-readable figure title shown in the stage header"),
+    html: z
+      .string()
+      .min(1)
+      .max(80_000)
+      .describe(
+        "One shared Anatomy-style isometric figure fragment for this lesson: a recognisable, detailed physical machine whose parts and motion explain the concept (not generic boxes or floating slabs). Build inline SVG from the injected Anatomy kit globals, add a scoped <style> only if needed, and include ONE inline <script> defining window.curioFigure = { setPose(pose) }. Do NOT emit <html>, <head> or <body>, inline the kit/CSS, call non-injected upstream APIs such as WebGL or the turn runtime, or load external resources. No comment/caption card is needed; the player frames the figure. Use purposeful shaded parts and correct painter's order; animate only the narrated mechanism with distinct poses, calm interpolation and reduced-motion support"
+      ),
+  })
+  .describe(
+    "Optional shared detailed isometric machine inherited by steps whose visual kind is 'figure'. Mounted once in a sandboxed frame; each figure step sends a meaningful visual.pose to setPose so the same mechanism animates in sync with narration"
+  );
+
 const guidedExplanationContent = z
   .object({
     kind: z.literal("guided-explanation"),
     intro: z.string().max(2000).optional(),
     code: guidedCode.optional(),
+    figure: guidedFigure.optional(),
     steps: z
       .array(
         z.object({
@@ -157,7 +180,7 @@ const guidedExplanationContent = z
               "What the narrator says over this step - one or two plain spoken sentences. No markdown, backticks, bullets or literal operator strings; name code identifiers in natural language"
             ),
           visual: z.object({
-            kind: z.enum(["code", "markdown"]),
+            kind: z.enum(["code", "markdown", "figure"]),
             language: z
               .string()
               .max(40)
@@ -169,12 +192,20 @@ const guidedExplanationContent = z
               .max(8000)
               .optional()
               .describe(
-                "What is on screen during this step: a code excerpt, formula, diagram source or structured notes that SUPPORT the narration. Never repeat narration text - the visual must add information the narration alone does not show. Code excerpts under 80 lines; if a markdown visual, prefer a short heading plus a table or code fence, not prose sentences from the narration. Omit this when content.code supplies the shared excerpt; that keeps walkthroughs small and keeps the stage mounted across steps"
+                "What is on screen during this step: a code excerpt, formula, diagram source or structured notes that SUPPORT the narration. Never repeat narration text - the visual must add information the narration alone does not show. Code excerpts under 80 lines; if a markdown visual, prefer a short heading plus a table or code fence, not prose sentences from the narration. Omit this when content.code supplies the shared excerpt; omit it for figure visuals, which use content.figure"
               ),
             focus: guidedFocus
               .optional()
               .describe(
                 "Code-only narration spotlight. REQUIRED for every code visual: name the 1-based line(s) the narration is on and set cursor.token to the exact code text being discussed, copied verbatim. The focused line stays bright while the rest dims"
+              ),
+            pose: z
+              .string()
+              .min(1)
+              .max(400)
+              .optional()
+              .describe(
+                "Figure-only pose token for this step, passed unchanged to the shared figure's window.curioFigure.setPose(pose) as the narration reaches this step (e.g. 'block-1', 'flow', or a compact JSON string the figure parses). REQUIRED for every figure visual; omit for code and markdown"
               ),
           }),
         })
@@ -182,19 +213,53 @@ const guidedExplanationContent = z
       .min(2)
       .max(12)
       .describe(
-        "3-10 sequential steps; each is one narration beat with a SHORT code excerpt or prose on screen. Split long walkthroughs into more steps instead of pasting large files"
+        "3-10 sequential steps; each is one narration beat with a SHORT code excerpt, prose or figure pose on screen. Split long walkthroughs into more steps instead of pasting large files"
       ),
   })
   .refine(
     (content) =>
-      content.code !== undefined ||
-      content.steps.every((step) => step.visual.source !== undefined),
+      content.steps.every((step) => {
+        if (step.visual.kind === "figure") {
+          return content.figure !== undefined && step.visual.pose !== undefined;
+        }
+        if (step.visual.kind === "code") {
+          return content.code !== undefined || step.visual.source !== undefined;
+        }
+        return step.visual.source !== undefined;
+      }),
     {
       message:
-        "Guided explanation steps need visual.source unless content.code supplies a shared excerpt",
+        "Guided explanation steps need visual.source unless content.code supplies a shared excerpt; figure steps need content.figure and visual.pose",
       path: ["steps"],
     }
   );
+
+/** A lesson's kind is already known when generating it, so structured output
+ * uses the corresponding object schema instead of the full root union. Some
+ * OpenAI-compatible providers reject the union's root `oneOf`. */
+export function lessonContentSchemaForKind(kind: CourseLessonKind) {
+  switch (kind) {
+    case "animation": {
+      return animationContent;
+    }
+    case "cards": {
+      return cardsContent;
+    }
+    case "guided-explanation": {
+      return guidedExplanationContent;
+    }
+    case "recap": {
+      return recapContent;
+    }
+    case "video": {
+      return videoContent;
+    }
+    default: {
+      const exhaustiveKind: never = kind;
+      return exhaustiveKind;
+    }
+  }
+}
 
 /** Structured content for one lesson: one variant per lesson kind. */
 export const lessonContentSchema = z.discriminatedUnion("kind", [
@@ -311,9 +376,23 @@ export function toStoredLessonContent(
     }
     case "guided-explanation": {
       return {
+        figure:
+          rawContent.figure === undefined
+            ? undefined
+            : { html: rawContent.figure.html, title: rawContent.figure.title },
         intro: rawContent.intro,
         kind: "guided-explanation",
         steps: rawContent.steps.map((step) => {
+          if (step.visual.kind === "figure") {
+            if (step.visual.pose === undefined) {
+              throw new Error("Figure step is missing visual.pose");
+            }
+            return {
+              durationMs: step.durationMs,
+              narration: step.narration,
+              visual: { kind: "figure", pose: step.visual.pose },
+            };
+          }
           const source = step.visual.source ?? rawContent.code?.source;
           if (source === undefined) {
             throw new Error(

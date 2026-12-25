@@ -11,6 +11,12 @@ import type { LessonContentToolPayload } from "../domain/lesson-content";
 export const CREATE_COURSE_TOOL_NAME = "create_course";
 export const CREATE_LESSON_TOOL_NAME = "create_lesson";
 
+/**
+ * One create_lesson call per lesson leaves 10 of the Director's 60 generation
+ * steps for scaffold creation, research, retries and the final response.
+ */
+const MAX_COURSE_LESSONS = 50;
+
 export interface CourseToolOptions {
   /** Module kinds the learner allows; defaults to every kind. */
   readonly moduleKinds?: readonly CourseLessonKind[] | undefined;
@@ -95,65 +101,81 @@ export function createCourseTool(
         "Step 1 of course creation: register the course SKELETON - just the " +
         "outline. Use it when the user asks to learn something or asks for a " +
         "course. Plan 3 to 6 sections (each a coherent theme) holding 8 to 12 " +
-        "lessons total, using only these module kinds: " +
+        "lessons total, and never more than 50 across all sections, using only " +
+        "these module kinds: " +
         `${kindMenu}. The learner chose this set in Settings: never plan a ` +
         "lesson with any other kind. This call must NOT contain lesson content. " +
         "Immediately afterwards call create_lesson once per lesson id IN ORDER, " +
         "passing the finished content for that lesson each time, until every " +
         "lesson is filled; then tell the user the course is ready in the Courses tab.",
       execute: (input) => chunks.createScopedCourseScaffold(input),
-      inputSchema: z.object({
-        description: z
-          .string()
-          .min(1)
-          .max(2000)
-          .describe("One or two sentences describing what the course covers"),
-        sections: z
-          .array(
-            z.object({
-              lessons: z
-                .array(
-                  z.object({
-                    kind: z
-                      .enum(allowedKinds)
-                      .describe(
-                        `How this lesson will be delivered; one of: ${moduleKinds.join(", ")}`
-                      ),
-                    title: z
-                      .string()
-                      .min(1)
-                      .max(200)
-                      .describe(
-                        "Concrete lesson title, e.g. 'Recap: naming rules'"
-                      ),
-                  })
-                )
-                .min(1)
-                .max(20),
-              title: z
-                .string()
-                .min(1)
-                .max(200)
-                .describe("Sidebar heading, e.g. 'Foundations'"),
-            })
-          )
-          .min(1)
-          .max(12)
-          .describe(
-            "Ordered course sections; each holds the lessons beneath that heading"
-          ),
-        title: z
-          .string()
-          .min(1)
-          .max(200)
-          .describe("Short course title, e.g. 'Prompt Engineering Basics'"),
-      }),
+      inputSchema: z
+        .object({
+          description: z
+            .string()
+            .min(1)
+            .max(2000)
+            .describe("One or two sentences describing what the course covers"),
+          sections: z
+            .array(
+              z.object({
+                lessons: z
+                  .array(
+                    z.object({
+                      kind: z
+                        .enum(allowedKinds)
+                        .describe(
+                          `How this lesson will be delivered; one of: ${moduleKinds.join(", ")}`
+                        ),
+                      title: z
+                        .string()
+                        .min(1)
+                        .max(200)
+                        .describe(
+                          "Concrete lesson title, e.g. 'Recap: naming rules'"
+                        ),
+                    })
+                  )
+                  .min(1)
+                  .max(20),
+                title: z
+                  .string()
+                  .min(1)
+                  .max(200)
+                  .describe("Sidebar heading, e.g. 'Foundations'"),
+              })
+            )
+            .min(1)
+            .max(12)
+            .describe(
+              "Ordered course sections; each holds the lessons beneath that heading"
+            ),
+          title: z
+            .string()
+            .min(1)
+            .max(200)
+            .describe("Short course title, e.g. 'Prompt Engineering Basics'"),
+        })
+        .superRefine((input, refineContext) => {
+          const lessonCount = input.sections.reduce(
+            (total, section) => total + section.lessons.length,
+            0
+          );
+          if (lessonCount > MAX_COURSE_LESSONS) {
+            refineContext.addIssue({
+              code: "custom",
+              message: `Course outlines can contain at most ${MAX_COURSE_LESSONS} lessons total; received ${lessonCount}. Split the material into smaller courses.`,
+              path: ["sections"],
+            });
+          }
+        }),
     }),
     [CREATE_LESSON_TOOL_NAME]: tool({
       description:
         "Step 2 of course creation: fill ONE lesson (by id from create_course) " +
         "with its finished content. Call once per lesson, in order. " +
-        "Pass content as a JSON object, never as a stringified JSON blob. " +
+        "Pass content as a JSON object. If a provider wraps it as a string, " +
+        "the string must contain valid JSON matching the lesson content shape. " +
         "Guided-explanation code steps need visual.focus: 1-based lines counted " +
         "from the first line of the excerpt, plus cursor.token copied verbatim " +
         "from the code (the UI locates that exact text; line/column are only " +
@@ -165,9 +187,15 @@ export function createCourseTool(
         "as content.videoUrl. Never invent or guess a YouTube id. " +
         "Write narration as plain spoken sentences without markdown, backticks " +
         "or literal operator symbols.",
-      execute: (input) => chunks.createScopedCourseLesson(input),
+      execute: (input) => {
+        const content =
+          typeof input.content === "string"
+            ? lessonContentSchema.parse(JSON.parse(input.content) as unknown)
+            : input.content;
+        return chunks.createScopedCourseLesson({ ...input, content });
+      },
       inputSchema: z.object({
-        content: lessonContentSchema,
+        content: z.union([lessonContentSchema, z.string()]),
         courseId: z.string().min(1).max(64),
         lessonId: z.string().min(1).max(64),
       }),

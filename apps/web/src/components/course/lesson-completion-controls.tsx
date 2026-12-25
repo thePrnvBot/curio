@@ -6,6 +6,7 @@ import { useReducer } from "react";
 import type { ReactElement } from "react";
 import { toast } from "sonner";
 
+import { logger } from "@/utils/logger";
 import { playInteractionCue } from "@/utils/sound";
 import { useTRPC } from "@/utils/trpc";
 
@@ -53,17 +54,15 @@ export function LessonCompletionControls(props: {
         playInteractionCue("success", { emphasis: "subtle" });
       } else {
         playInteractionCue("success", { emphasis: "strong" });
+        toast.success(`New badge: ${badgeLabel}`);
       }
       dispatch({ type: "success", badgeLabel });
       props.onGoToLesson(props.nextLessonId);
     } catch (completionError: unknown) {
+      logger.warn("Failed to complete course lesson", completionError);
       dispatch({ type: "error" });
       playInteractionCue("error", { emphasis: "subtle" });
-      toast.error(
-        completionError instanceof Error
-          ? completionError.message
-          : "Couldn't complete the lesson"
-      );
+      toast.error("Couldn't complete the lesson. Please try again.");
     }
   }
 
@@ -96,8 +95,8 @@ export function LessonCompletionControls(props: {
           <p className="text-[13px] font-medium">{earnedBadgeLabel}</p>
         </div>
       )}
-      <div className="flex items-center justify-between gap-4">
-        <div>
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
             {props.completed ? (
               <span
@@ -109,7 +108,7 @@ export function LessonCompletionControls(props: {
             ) : null}
             <p className="text-[13px] font-medium">{statusText}</p>
           </div>
-          <p className="text-muted-foreground mt-0.5 text-xs">
+          <p className="text-muted-foreground mt-0.5 text-xs wrap-anywhere">
             {props.nextLessonTitle ??
               (props.completed
                 ? "You've reached the end of this course"
@@ -117,14 +116,15 @@ export function LessonCompletionControls(props: {
           </p>
         </div>
         <Button
-          className="gap-1"
+          aria-busy={isBusy}
+          className="shrink-0 gap-1"
           disabled={isBusy}
           onClick={() => {
             void completeAndContinue();
           }}
           size="sm"
         >
-          {buttonText}
+          {isBusy ? "Completing…" : buttonText}
           <ChevronRightIcon className="size-4" aria-hidden="true" />
         </Button>
       </div>

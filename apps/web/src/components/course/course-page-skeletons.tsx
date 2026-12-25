@@ -1,10 +1,12 @@
+import { Button } from "@curio/ui/components/button";
 import { Skeleton } from "@curio/ui/components/skeleton";
 import { Link } from "@tanstack/react-router";
 import type { ReactElement } from "react";
 
 export function LessonContentSkeleton(): ReactElement {
   return (
-    <div className="space-y-4">
+    <div aria-busy="true" className="space-y-4">
+      <output className="sr-only">Loading lesson…</output>
       <Skeleton className="h-6 w-40" />
       <Skeleton className="h-10 w-3/4" />
       <div className="space-y-2 pt-4">
@@ -20,7 +22,11 @@ export function LessonContentSkeleton(): ReactElement {
 
 export function CoursePageSkeleton(): ReactElement {
   return (
-    <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[280px_1fr]">
+    <div
+      aria-busy="true"
+      className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[280px_1fr]"
+    >
+      <output className="sr-only">Loading course…</output>
       <div className="bg-sidebar border-border/70 space-y-7 border-r px-4 py-5">
         <Skeleton className="h-4 w-24" />
         <div className="space-y-2">
@@ -45,6 +51,8 @@ export function CoursePageSkeleton(): ReactElement {
 
 export function MissingCourseNotice(props: {
   description: string;
+  isRetrying?: boolean;
+  onRetry?: (() => void) | undefined;
   title: string;
 }): ReactElement {
   return (
@@ -56,12 +64,21 @@ export function MissingCourseNotice(props: {
         <p className="text-muted-foreground mt-2 text-sm">
           {props.description}
         </p>
-        <Link
-          className="text-foreground hover:text-brand mt-4 inline-block text-[13px] font-medium underline underline-offset-4 transition-colors"
-          to="/courses"
-        >
-          Back to courses
-        </Link>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          {props.onRetry === undefined ? null : (
+            <Button
+              aria-busy={props.isRetrying}
+              disabled={props.isRetrying}
+              onClick={props.onRetry}
+              size="sm"
+            >
+              {props.isRetrying === true ? "Retrying…" : "Retry"}
+            </Button>
+          )}
+          <Button render={<Link to="/courses" />} size="sm" variant="outline">
+            Back to courses
+          </Button>
+        </div>
       </div>
     </div>
   );

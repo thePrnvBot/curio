@@ -1,14 +1,12 @@
 import type { GuidedExplanationFocus } from "@curio/api/domain/course";
-import { highlightCode } from "@curio/ui/components/ai-elements/code-block";
+import { highlightCode } from "@curio/ui/lib/ai-elements/code-highlighter";
 import type {
   BundledLanguage,
   ThemedToken,
   TokenizedCode,
-} from "@curio/ui/components/ai-elements/code-block";
-import { MessageResponse } from "@curio/ui/components/ai-elements/message";
+} from "@curio/ui/lib/ai-elements/code-highlighter";
 import { MousePointer2 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import type { Variants } from "motion/react";
 import {
   memo,
   useCallback,
@@ -87,107 +85,6 @@ interface GuidedTokens {
 interface GuidedCursorLayout {
   readonly x: number;
   readonly y: number;
-}
-
-/** Effect-Institute-style stage transitions for prose and for the wrapper that
- * swaps a code stage for a prose stage: the incoming visual slides up from the
- * narration direction with a blur-fade, the outgoing one lifts away. Mirrored
- * when stepping backwards. */
-export const stageVariants: Variants = {
-  enter: (direction: number) => ({
-    opacity: 0,
-    y: 26 * direction,
-    filter: "blur(6px)",
-  }),
-  center: {
-    opacity: 1,
-    y: 0,
-    filter: "blur(0px)",
-    transition: { duration: 0.34, ease: [0.22, 1, 0.36, 1] },
-  },
-  exit: (direction: number) => ({
-    opacity: 0,
-    y: -20 * direction,
-    filter: "blur(4px)",
-    transition: { duration: 0.22, ease: [0.4, 0, 1, 1] },
-  }),
-};
-
-/** Reduced motion: crossfade only, no travel. */
-export const reducedStageVariants: Variants = {
-  enter: { opacity: 0 },
-  center: { opacity: 1, transition: { duration: 0.15 } },
-  exit: { opacity: 0, transition: { duration: 0.1 } },
-};
-
-/** The Director may omit a step's language; guess from the source instead of
- * falling straight to "text", which removes all syntax color. The result is
- * a best-effort hint: highlightCode degrades unknown names to plain. */
-export function guidedCodeLanguageHint(
-  language: string | undefined,
-  source: string
-): string {
-  const aliases: Record<string, string> = {
-    cjs: "javascript",
-    go: "go",
-    js: "javascript",
-    jsx: "jsx",
-    mjs: "javascript",
-    shell: "bash",
-    sh: "bash",
-    ts: "typescript",
-    tsx: "tsx",
-    yml: "yaml",
-    zsh: "bash",
-  };
-  const languageHint = language?.trim().toLowerCase();
-  // A generic "text"/"code" hint disables syntax color even when the excerpt
-  // is unmistakably JavaScript or Python, so treat those as "guess for me".
-  const genericHints = new Set([
-    "",
-    "code",
-    "none",
-    "plain",
-    "plaintext",
-    "text",
-  ]);
-  if (languageHint !== undefined && !genericHints.has(languageHint)) {
-    return aliases[languageHint] ?? languageHint;
-  }
-  if (/\bdef\s+\w+\s*\(|:\s*$/mu.test(source) && !/[;{]\s*$/mu.test(source)) {
-    return "python";
-  }
-  if (
-    /^\s*(?:CREATE TABLE|INSERT INTO|SELECT\s|UPDATE\s|ALTER TABLE)/imu.test(
-      source
-    )
-  ) {
-    return "sql";
-  }
-  if (
-    source.startsWith("#!") ||
-    /^\s*(?:cd |sudo |npm |pnpm |yarn |git |curl |echo )/mu.test(source)
-  ) {
-    return "bash";
-  }
-  if (
-    /^\s*(?:const |let |import |export |function |async function)/mu.test(
-      source
-    ) ||
-    source.includes("=>")
-  ) {
-    return "typescript";
-  }
-  if (/\bfunc\s+\w+\s*\(/u.test(source)) {
-    return "go";
-  }
-  if (/\bfn\s+\w+\s*\(|\blet\s+mut\s/u.test(source)) {
-    return "rust";
-  }
-  if (/\{\s*"[^"]*"\s*:/u.test(source)) {
-    return "json";
-  }
-  return "text";
 }
 
 /** Maps a shiki token's bitflag font styles onto CSS properties. */
@@ -688,32 +585,6 @@ export function GuidedCodeStage(props: {
           )}
         </AnimatePresence>
       </pre>
-    </div>
-  );
-}
-
-/** Markdown stage: prose blocks drift in one by one, in narration order. */
-export function GuidedMarkdownStage(props: { source: string }): ReactElement {
-  const blocks = props.source
-    .split(/\n{2,}/u)
-    .map((block) => block.trim())
-    .filter((block) => block.length > 0);
-
-  return (
-    <div className="space-y-5 text-[16px] leading-8">
-      {blocks.map((block, blockIndex) => (
-        <div
-          className="animate-guided-block-in"
-          key={blockIndex}
-          style={
-            {
-              "--guided-delay": `${120 + Math.min(blockIndex * 90, 800)}ms`,
-            } as CSSProperties
-          }
-        >
-          <MessageResponse>{block}</MessageResponse>
-        </div>
-      ))}
     </div>
   );
 }

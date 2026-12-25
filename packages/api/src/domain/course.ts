@@ -85,6 +85,7 @@ export type CourseStoreFailure =
 
 export type {
   GuidedExplanationCursor,
+  GuidedExplanationFigure,
   GuidedExplanationFocus,
   GuidedExplanationStep,
   GuidedExplanationVisual,

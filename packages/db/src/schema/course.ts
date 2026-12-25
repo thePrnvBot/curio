@@ -72,15 +72,30 @@ export interface GuidedExplanationFocus {
   readonly cursor?: GuidedExplanationCursor | undefined;
 }
 
+/** Shared Anatomy-style interactive figure for a guided explanation. The
+ * player mounts it once in a sandboxed frame and sends each step's pose token,
+ * so consecutive figure steps ease between poses instead of remounting. */
+export interface GuidedExplanationFigure {
+  /** Figure fragment: inline SVG markup, scoped styles and one inline script
+   * defining `window.curioFigure = { setPose(pose) }`. Curio wraps it with the
+   * Anatomy kit, theme tokens and the pose bridge. */
+  readonly html: string;
+  /** Human-readable figure title shown in the stage header. */
+  readonly title?: string | undefined;
+}
+
 /** Narrated, step-sequenced explanation rendered one step per view.
- * Steps reveal code or prose in sync with the narration script. */
+ * Steps reveal code, prose or a figure pose in sync with the narration. */
 export interface GuidedExplanationVisual {
-  readonly kind: "code" | "markdown";
+  readonly kind: "code" | "markdown" | "figure";
   /** Syntax hint for code visuals. */
   readonly language?: string | undefined;
-  readonly source: string;
+  /** Code or markdown source; figure steps get it from the shared figure. */
+  readonly source?: string | undefined;
   /** Code-only spotlight for the line(s) and token being narrated. */
   readonly focus?: GuidedExplanationFocus | undefined;
+  /** Figure-only pose token sent to the shared figure while this step plays. */
+  readonly pose?: string | undefined;
 }
 
 export interface GuidedExplanationStep {
@@ -93,6 +108,8 @@ export interface GuidedExplanationStep {
 export interface GuidedExplanationLessonContent {
   readonly kind: "guided-explanation";
   readonly intro?: string | undefined;
+  /** Shared figure rendered by steps whose visual kind is "figure". */
+  readonly figure?: GuidedExplanationFigure | undefined;
   readonly steps: readonly GuidedExplanationStep[];
 }
 
