@@ -211,6 +211,8 @@ export interface CourseLessonSummary {
   readonly completed: boolean;
   /** False while the lesson is still an unfilled outline skeleton. */
   readonly hasContent: boolean;
+  /** True when the last background generation attempt failed. */
+  readonly generationFailed: boolean;
 }
 
 export interface CourseLessonDetail {
@@ -221,6 +223,14 @@ export interface CourseLessonDetail {
   readonly position: number;
   readonly completed: boolean;
   readonly content: LessonContent | null;
+  readonly generationFailed: boolean;
+}
+
+export interface LessonGenerationFailureInput {
+  readonly courseId: string;
+  readonly lessonId: string;
+  readonly userId: string;
+  readonly failed: boolean;
 }
 
 export interface LessonCompletionResult {

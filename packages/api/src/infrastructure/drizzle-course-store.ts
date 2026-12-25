@@ -57,6 +57,7 @@ interface CourseSectionRow {
 
 interface CourseLessonSummaryRow {
   readonly completedAt: Date | null;
+  readonly generationFailedAt: Date | null;
   readonly hasContent: boolean;
   readonly id: string;
   readonly kind: string;
@@ -118,6 +119,7 @@ export function toLessonSummary(
 ): CourseLessonSummary {
   return {
     completed: row.completedAt !== null,
+    generationFailed: row.generationFailedAt !== null,
     hasContent: row.hasContent,
     id: row.id,
     kind: normalizeLessonKind(row.kind),
@@ -151,6 +153,7 @@ const courseSelection = {
 const lessonSelection = {
   completedAt: courseLesson.completedAt,
   courseId: courseLesson.courseId,
+  generationFailedAt: courseLesson.generationFailedAt,
   hasContent: sql<boolean>`(${courseLesson.content} is not null)`,
   id: courseLesson.id,
   kind: courseLesson.kind,
@@ -378,7 +381,7 @@ export function createDrizzleCourseStore(
               async (transactionDatabase) => {
                 const rows = await transactionDatabase
                   .update(courseLesson)
-                  .set({ content })
+                  .set({ content, generationFailedAt: null })
                   .where(
                     onlyIfEmpty
                       ? and(
@@ -530,11 +533,47 @@ export function createDrizzleCourseStore(
             completed: lessonRow.completedAt !== null,
             content: lessonRow.content,
             courseId: lessonRow.courseId,
+            generationFailed: lessonRow.generationFailedAt !== null,
             id: lessonRow.id,
             kind: normalizeLessonKind(lessonRow.kind),
             position: normalizeLessonPosition(lessonRow.position),
             title: lessonRow.title,
           } satisfies CourseLessonDetail;
+        })
+      ),
+
+    setLessonGenerationFailed: ({ courseId, failed, lessonId, userId }) =>
+      withCourseError("setLessonGenerationFailed")(
+        Effect.gen(function* recordGenerationFailure() {
+          const courseRows = yield* Effect.tryPromise(() =>
+            database
+              .select({ id: course.id })
+              .from(course)
+              .where(and(eq(course.id, courseId), eq(course.userId, userId)))
+              .limit(1)
+          );
+          if (courseRows.at(0) === undefined) {
+            return yield* Effect.fail(new CourseNotFound({ courseId }));
+          }
+
+          const updatedRows = yield* Effect.tryPromise(() =>
+            database
+              .update(courseLesson)
+              .set({ generationFailedAt: failed ? new Date() : null })
+              .where(
+                and(
+                  eq(courseLesson.id, lessonId),
+                  eq(courseLesson.courseId, courseId)
+                )
+              )
+              .returning({ id: courseLesson.id })
+          );
+          if (updatedRows.length === 0) {
+            return yield* Effect.fail(
+              new LessonNotFound({ courseId, lessonId })
+            );
+          }
+          yield* Effect.void;
         })
       ),
 

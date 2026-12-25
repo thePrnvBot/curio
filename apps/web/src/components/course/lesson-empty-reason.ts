@@ -15,6 +15,7 @@ export type OpenLessonQueueState =
 export function openLessonEmptyReason(input: {
   readonly contentIsNull: boolean;
   readonly coursePollStalled: boolean;
+  readonly generationFailed: boolean;
   readonly queueState: OpenLessonQueueState;
 }): LessonEmptyReason | null {
   if (!input.contentIsNull) {
@@ -22,6 +23,14 @@ export function openLessonEmptyReason(input: {
   }
   if (input.queueState.kind === "queue-failed") {
     return "queue-failed";
+  }
+  // While a request is in flight the server may not have cleared an older
+  // failure marker yet; treat the fresh attempt as generating.
+  if (input.queueState.kind === "attempting") {
+    return "generating";
+  }
+  if (input.generationFailed) {
+    return "generation-failed";
   }
   if (input.coursePollStalled) {
     return "stalled";

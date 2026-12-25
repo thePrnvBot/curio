@@ -18,6 +18,7 @@ import type {
   CourseDetail,
   LessonCompletionInput,
   LessonCompletionResult,
+  LessonGenerationFailureInput,
 } from "../domain/course";
 
 /** Storage for the user's courses, sections, lessons and badges. */
@@ -48,6 +49,10 @@ export interface CourseStoreContract {
   readonly getLesson: (
     lookup: CourseLessonLookupInput
   ) => Effect.Effect<CourseLessonDetail, CourseStoreFailure>;
+  /** Records or clears the background-generation failure flag for a lesson. */
+  readonly setLessonGenerationFailed: (
+    failureInput: LessonGenerationFailureInput
+  ) => Effect.Effect<void, CourseStoreFailure>;
   readonly completeLesson: (
     completionInput: LessonCompletionInput
   ) => Effect.Effect<LessonCompletionResult, CourseStoreFailure>;

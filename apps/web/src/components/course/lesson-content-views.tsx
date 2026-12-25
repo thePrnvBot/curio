@@ -13,12 +13,13 @@ import { toEmbeddableVideo } from "./lesson-video";
 export type LessonEmptyReason =
   | "generating"
   | "queue-failed"
+  | "generation-failed"
   | "stalled"
   | "legacy";
 
 export interface LessonEmptyState {
   readonly reason: LessonEmptyReason;
-  /** Queue the Director's generation run again ("queue-failed"). */
+  /** Queue the Director's generation run again ("queue-failed" / "generation-failed"). */
   readonly onRetryGeneration?: () => void;
   /** Refetch the course structure now ("stalled"). */
   readonly onRefresh?: () => void;
@@ -62,6 +63,27 @@ function LessonEmptyView({
           variant="outline"
         >
           Try queueing again
+        </Button>
+      </div>
+    );
+  }
+  if (emptyState.reason === "generation-failed") {
+    return (
+      <div className="surface-card flex flex-col items-center gap-1.5 p-6 text-center">
+        <p className="font-medium">Couldn&apos;t write this lesson</p>
+        <p className="text-muted-foreground text-sm">
+          The Director ran into a problem while writing it. Try generating it
+          again.
+        </p>
+        <Button
+          className="mt-2"
+          onClick={() => {
+            emptyState.onRetryGeneration?.();
+          }}
+          size="sm"
+          variant="outline"
+        >
+          Try generating again
         </Button>
       </div>
     );

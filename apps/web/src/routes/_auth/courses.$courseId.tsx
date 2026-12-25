@@ -90,6 +90,7 @@ interface LessonLike {
   readonly title: string;
   readonly position: number;
   readonly completed: boolean;
+  readonly generationFailed: boolean;
   readonly hasContent: boolean;
 }
 
@@ -132,7 +133,7 @@ function lessonScreenReaderStatus(lesson: LessonLike): string {
     return "Completed";
   }
   if (!lesson.hasContent) {
-    return "Queued";
+    return lesson.generationFailed ? "Generation failed" : "Queued";
   }
   return "";
 }
@@ -199,7 +200,11 @@ function LessonListButton({
       </span>
       <span className="text-muted-foreground pl-6 text-[11px] leading-4">
         {lessonKindLabel(lesson.kind)}
-        {!lesson.hasContent && <span aria-hidden="true"> · queued</span>}
+        {!lesson.hasContent && (
+          <span aria-hidden="true">
+            {lesson.generationFailed ? " · failed" : " · queued"}
+          </span>
+        )}
       </span>
     </button>
   );
@@ -551,6 +556,11 @@ function CoursePageRoute() {
     scrollOwner?.focus({ preventScroll: true });
   }, [selectedLessonId]);
 
+  const flatLessons = sections.flatMap((section) => section.lessons);
+  const selectedLesson = flatLessons.find(
+    (lesson) => lesson.id === selectedLessonId
+  );
+
   const lessonQuery = useQuery({
     ...trpc.courses.getLesson.queryOptions({
       courseId,
@@ -558,18 +568,18 @@ function CoursePageRoute() {
     }),
     enabled: selectedLessonId !== null,
     // A skeleton lesson is filled in the background; poll until content
-    // lands — but once the course poll has given up (nothing landed for a
-    // long stretch), stop here too: "check back or refresh" on screen must
-    // be true, and the announce effect still patches content in the moment
-    // a generation finishes.
+    // lands — but once generation failed, or the course poll has given up
+    // (nothing landed for a long stretch), stop here too. The failure state
+    // offers a retry; the announce effect still patches content in the
+    // moment a generation finishes.
     refetchInterval: (query) =>
-      query.state.data?.content === null && !coursePollStalled ? 2000 : false,
+      query.state.data?.content === null &&
+      selectedLesson?.generationFailed !== true &&
+      !coursePollStalled
+        ? 2000
+        : false,
   });
 
-  const flatLessons = sections.flatMap((section) => section.lessons);
-  const selectedLesson = flatLessons.find(
-    (lesson) => lesson.id === selectedLessonId
-  );
   const nextLesson =
     selectedLesson === undefined || selectedLessonId === null
       ? flatLessons.at(1)
@@ -624,8 +634,35 @@ function CoursePageRoute() {
               lessonId: outcome.lessonId,
               title: outcome.title,
             };
+            // Clear the stale failure marker immediately so the empty view
+            // switches back to "generating" instead of flashing the failure
+            // card until the invalidated query refetches.
+            queryClient.setQueryData(
+              trpc.courses.get.queryKey({ courseId }),
+              (current) =>
+                current === undefined
+                  ? current
+                  : {
+                      ...current,
+                      sections: current.sections.map((section) => ({
+                        ...section,
+                        lessons: section.lessons.map((lesson) =>
+                          lesson.id === outcome.lessonId &&
+                          lesson.generationFailed
+                            ? { ...lesson, generationFailed: false }
+                            : lesson
+                        ),
+                      })),
+                    }
+            );
             void queryClient.invalidateQueries({
               queryKey: trpc.courses.get.queryKey({ courseId }),
+            });
+            void queryClient.invalidateQueries({
+              queryKey: trpc.courses.getLesson.queryKey({
+                courseId,
+                lessonId: outcome.lessonId,
+              }),
             });
             break;
           }
@@ -710,11 +747,19 @@ function CoursePageRoute() {
       });
       // The single-flight run just finished. If the reader is parked on
       // another unfilled lesson, queue it now — it could not start while
-      // the previous run held the per-course generation slot.
-      if (selectedLessonId !== null && selectedLesson?.hasContent === false) {
+      // the previous run held the per-course generation slot. A lesson whose
+      // own generation failed waits for the reader's retry instead.
+      if (
+        selectedLessonId !== null &&
+        selectedLesson?.hasContent === false &&
+        selectedLesson.generationFailed !== true
+      ) {
         // oxlint-disable-next-line react/set-state-in-effect -- re-queueing the parked lesson the moment polled data lands is the point of this effect
         void queueNextLesson(selectedLessonId);
       }
+    } else if (targetLesson?.generationFailed === true) {
+      // The background run failed; its retry button owns the next attempt.
+      scheduledLessonRef.current = null;
     }
   }, [
     courseId,
@@ -791,19 +836,23 @@ function CoursePageRoute() {
   const emptyReason = openLessonEmptyReason({
     contentIsNull: lessonQuery.data?.content === null,
     coursePollStalled,
+    generationFailed: selectedLesson?.generationFailed === true,
     queueState: openLessonQueue,
   });
   let openLessonEmptyState: LessonEmptyState | undefined;
   if (emptyReason === null) {
     openLessonEmptyState = undefined;
-  } else if (emptyReason === "queue-failed") {
+  } else if (
+    emptyReason === "queue-failed" ||
+    emptyReason === "generation-failed"
+  ) {
     openLessonEmptyState = {
       onRetryGeneration: () => {
         if (selectedLessonId !== null) {
           void queueNextLesson(selectedLessonId);
         }
       },
-      reason: "queue-failed",
+      reason: emptyReason,
     };
   } else if (emptyReason === "stalled") {
     openLessonEmptyState = { onRefresh: refreshCourse, reason: "stalled" };

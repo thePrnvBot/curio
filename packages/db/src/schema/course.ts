@@ -207,6 +207,10 @@ export const courseLesson = pgTable(
     kind: text("kind").notNull(),
     title: text("title").notNull(),
     content: jsonb("content").$type<LessonContent>(),
+    // Set when the background generator fails for this lesson; cleared when
+    // a retry is scheduled or the content lands. Lets the course page show a
+    // retryable failure instead of pretending generation is still running.
+    generationFailedAt: timestamp("generation_failed_at"),
     completedAt: timestamp("completed_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },

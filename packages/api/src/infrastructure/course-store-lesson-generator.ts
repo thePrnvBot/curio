@@ -162,14 +162,53 @@ export function createCourseStoreLessonGenerator(
         }
         inFlight.add(generationKey);
 
+        // Clear any stale failure marker before starting the retry so the
+        // course page shows "generating" until this attempt actually fails.
+        yield* config.courseStore
+          .setLessonGenerationFailed({
+            courseId,
+            failed: false,
+            lessonId: resolution.target.lessonId,
+            userId,
+          })
+          .pipe(
+            Effect.mapError(mapStoreError(resolution.target.title)),
+            Effect.tapError(() =>
+              Effect.sync(() => {
+                inFlight.delete(generationKey);
+              })
+            )
+          );
+
         yield* Effect.forkDetach(
           generateTarget(resolution.target, { courseId, userId }).pipe(
             Effect.tapError((generationError) =>
-              Effect.logError(
-                "Background lesson generation failed",
-                resolution.target.lessonId,
-                generationError
-              )
+              Effect.gen(function* recordGenerationFailure() {
+                yield* Effect.logError(
+                  "Background lesson generation failed",
+                  resolution.target.lessonId,
+                  generationError
+                );
+                if (generationError instanceof CourseNotFound) {
+                  return;
+                }
+                yield* config.courseStore
+                  .setLessonGenerationFailed({
+                    courseId,
+                    failed: true,
+                    lessonId: resolution.target.lessonId,
+                    userId,
+                  })
+                  .pipe(
+                    Effect.catch((recordError) =>
+                      Effect.logWarning(
+                        "Failed to record lesson generation failure",
+                        resolution.target.lessonId,
+                        recordError
+                      )
+                    )
+                  );
+              })
             ),
             Effect.ignore,
             Effect.ensuring(

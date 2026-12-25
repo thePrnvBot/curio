@@ -1,0 +1,1 @@
+ALTER TABLE "course_lesson" ADD COLUMN "generation_failed_at" timestamp;

@@ -4,11 +4,21 @@ import { isTRPCClientError } from "@trpc/client";
  * lesson skeletons. Only a non-empty, fully filled course can stop polling. */
 export function courseNeedsContentPolling(detail: {
   readonly sections: readonly {
-    readonly lessons: readonly { readonly hasContent: boolean }[];
+    readonly lessons: readonly {
+      readonly generationFailed: boolean;
+      readonly hasContent: boolean;
+    }[];
   }[];
 }): boolean {
   const lessons = detail.sections.flatMap((section) => section.lessons);
-  return lessons.length === 0 || lessons.some((lesson) => !lesson.hasContent);
+  if (lessons.length === 0) {
+    return true;
+  }
+  // A lesson whose background generation failed is no longer "about to
+  // land": the reader gets a retry action instead of a stalled spinner.
+  return lessons.some(
+    (lesson) => !lesson.hasContent && !lesson.generationFailed
+  );
 }
 
 /** Only an API NOT_FOUND proves that the course is missing. Network failures
