@@ -3,6 +3,7 @@ import { getRabbitHoleSession } from "@curio/api/infrastructure/rabbit-hole/sess
 import { generateText } from "ai";
 import { Option } from "effect";
 
+import { readLimitedJsonBody } from "../routes/api/-json-body";
 import { createScopedModel } from "../services";
 import { requestSession, unauthorizedResponse } from "./api-session";
 import { logger } from "./logger";
@@ -113,25 +114,18 @@ export async function readJsonBody(
   | { readonly ok: true; readonly body: unknown }
   | { readonly ok: false; readonly response: Response }
 > {
-  const contentLength = Number(request.headers.get("content-length") ?? "0");
-  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-    return {
-      ok: false,
-      response: withSecurityHeaders(
-        Response.json({ error: "Request body is too large" }, { status: 413 })
-      ),
-    };
+  const result = await readLimitedJsonBody(request, MAX_BODY_BYTES);
+  if (result.ok) {
+    return { body: result.body, ok: true };
   }
-  try {
-    return { body: await request.json(), ok: true };
-  } catch {
-    return {
-      ok: false,
-      response: withSecurityHeaders(
-        Response.json({ error: "Invalid JSON body" }, { status: 400 })
-      ),
-    };
-  }
+  return {
+    ok: false,
+    response: withSecurityHeaders(
+      result.reason === "too-large"
+        ? Response.json({ error: "Request body is too large" }, { status: 413 })
+        : Response.json({ error: "Invalid JSON body" }, { status: 400 })
+    ),
+  };
 }
 
 export function rabbitHoleJson(body: unknown, init?: ResponseInit): Response {

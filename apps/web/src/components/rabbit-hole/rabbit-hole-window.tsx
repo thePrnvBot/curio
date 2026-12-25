@@ -173,6 +173,8 @@ export function RabbitHoleWindow({
   const [notePending, setNotePending] = useState(false);
   const [takeaways, setTakeaways] = useState("");
   const [errorMessage, setErrorMessage] = useState("Session unavailable");
+  const errorSourceRef = useRef<"finish" | "load">("load");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [iframeUrl, setIframeUrl] = useState<string | null>(null);
   const [frameReady, setFrameReady] = useState(false);
   // Bumped on every user navigation; a snapshot that resolves after one must
@@ -192,6 +194,8 @@ export function RabbitHoleWindow({
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const addressInputRef = useRef<HTMLInputElement | null>(null);
   const keepBrowsingRef = useRef<HTMLButtonElement | null>(null);
+  const endConfirmationRef = useRef<HTMLDivElement | null>(null);
+  const endSessionRef = useRef<HTMLButtonElement | null>(null);
   const focusedAddressOnceRef = useRef(false);
   const finishGuardRef = useRef(false);
   const selectionRef = useRef<{
@@ -228,6 +232,7 @@ export function RabbitHoleWindow({
       return;
     }
     finishGuardRef.current = true;
+    errorSourceRef.current = "finish";
     setPhase("ending");
     try {
       const response = await postJson(
@@ -260,6 +265,11 @@ export function RabbitHoleWindow({
     onClose();
   }, [onClose]);
 
+  const cancelEndConfirmation = useCallback((): void => {
+    setIsConfirmingEnd(false);
+    endSessionRef.current?.focus();
+  }, []);
+
   // The window is a real modal without native showModal(): focus enters with
   // it, Tab is trapped inside (below), and closing returns focus to whatever
   // the learner was on before the window opened.
@@ -289,7 +299,7 @@ export function RabbitHoleWindow({
       if (keyboardEvent.key === "Escape") {
         keyboardEvent.preventDefault();
         if (isConfirmingEnd) {
-          setIsConfirmingEnd(false);
+          cancelEndConfirmation();
           return;
         }
         if (phase === "live" || phase === "loading") {
@@ -303,14 +313,17 @@ export function RabbitHoleWindow({
         return;
       }
       if (keyboardEvent.key === "Tab") {
-        trapTabKey(dialog, keyboardEvent);
+        const trapRoot = isConfirmingEnd ? endConfirmationRef.current : dialog;
+        if (trapRoot !== null) {
+          trapTabKey(trapRoot, keyboardEvent);
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [isConfirmingEnd, onClose, phase, hideWindow]);
+  }, [cancelEndConfirmation, isConfirmingEnd, onClose, phase, hideWindow]);
 
   // Browsing focus lands in the omnibox as soon as it exists; after that the
   // learner's focus is left alone.
@@ -336,6 +349,7 @@ export function RabbitHoleWindow({
     const epochAtStart = navigationEpochRef.current;
 
     async function loadSession(): Promise<void> {
+      errorSourceRef.current = "load";
       try {
         const response = await fetch(
           `/api/rabbit-hole/${encodeURIComponent(sessionId)}`,
@@ -394,7 +408,8 @@ export function RabbitHoleWindow({
     return () => {
       cancelled = true;
     };
-  }, [finish, sessionId]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- loadAttempt exists to restart the snapshot request
+  }, [finish, loadAttempt, sessionId]);
 
   // Live feed: trail, notes, state and the ending signal. There are no frames.
   useEffect(() => {
@@ -937,6 +952,7 @@ export function RabbitHoleWindow({
                 // Ending digests and freezes the session — ask first.
                 setIsConfirmingEnd((current) => !current);
               }}
+              ref={endSessionRef}
               size="icon-sm"
               variant="ghost"
             >
@@ -1032,8 +1048,11 @@ export function RabbitHoleWindow({
             {/* Browser stage */}
             <div className="relative min-h-0 flex-1 bg-white">
               {iframeUrl === null ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-black/90 p-6">
-                  <div className="w-full max-w-md space-y-3 text-center">
+                <output
+                  aria-live="polite"
+                  className="absolute inset-0 flex items-center justify-center bg-black/90 p-6"
+                >
+                  <span className="block w-full max-w-md space-y-3 text-center">
                     <span className="mx-auto flex size-10 items-center justify-center rounded-full bg-white/10 text-white">
                       {phase === "loading" ? (
                         <Loader2Icon className="size-5 animate-spin" />
@@ -1041,18 +1060,18 @@ export function RabbitHoleWindow({
                         <RabbitIcon className="size-5" />
                       )}
                     </span>
-                    <p className="text-sm font-medium text-white">
+                    <span className="block text-sm font-medium text-white">
                       {phase === "loading"
                         ? "Opening the Rabbit Hole…"
                         : "The Rabbit Hole is open"}
-                    </p>
-                    <p className="text-xs text-white/70">
+                    </span>
+                    <span className="block text-xs text-white/70">
                       {phase === "loading"
                         ? "Preparing a tracked, disposable browser session."
                         : "Type a URL or a search above, or paste a link. Everything you visit is captured for the digest."}
-                    </p>
-                  </div>
-                </div>
+                    </span>
+                  </span>
+                </output>
               ) : (
                 <iframe
                   allow="autoplay; clipboard-read; clipboard-write; fullscreen"
@@ -1066,25 +1085,39 @@ export function RabbitHoleWindow({
               )}
 
               {!frameReady && iframeUrl !== null && phase !== "error" && (
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/40 text-center text-white">
+                <output
+                  aria-live="polite"
+                  className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/40 text-center text-white"
+                >
                   <Loader2Icon className="size-6 animate-spin" />
-                  <p className="text-xs">Connecting to the page…</p>
-                </div>
+                  <span className="text-xs">Connecting to the page…</span>
+                </output>
               )}
 
               {phase === "ending" && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 text-white">
+                <output
+                  aria-live="polite"
+                  className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 text-white"
+                >
                   <Loader2Icon className="size-6 animate-spin" />
-                  <p className="text-xs">Digesting the trail…</p>
-                </div>
+                  <span className="text-xs">Digesting the trail…</span>
+                </output>
               )}
               {phase === "error" && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 text-center text-white">
+                <div
+                  className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 text-center text-white"
+                  role="alert"
+                >
                   <TriangleAlertIcon className="size-6 text-amber-300" />
                   <p className="max-w-sm text-xs">{errorMessage}</p>
                   <div className="flex gap-2">
                     <Button
                       onClick={() => {
+                        if (errorSourceRef.current === "load") {
+                          setPhase("loading");
+                          setLoadAttempt((current) => current + 1);
+                          return;
+                        }
                         void finish();
                       }}
                       size="sm"
@@ -1110,7 +1143,9 @@ export function RabbitHoleWindow({
                   <div
                     aria-describedby="rabbit-hole-end-confirm-description"
                     aria-labelledby="rabbit-hole-end-confirm-title"
+                    aria-modal="true"
                     className="bg-background text-foreground w-full max-w-sm rounded-xl border p-5 shadow-2xl"
+                    ref={endConfirmationRef}
                     role="alertdialog"
                   >
                     <p
@@ -1128,10 +1163,7 @@ export function RabbitHoleWindow({
                     </p>
                     <div className="mt-4 flex justify-end gap-2">
                       <Button
-                        onClick={() => {
-                          setIsConfirmingEnd(false);
-                          dialogRef.current?.focus();
-                        }}
+                        onClick={cancelEndConfirmation}
                         ref={keepBrowsingRef}
                         size="sm"
                         variant="outline"
@@ -1165,6 +1197,7 @@ export function RabbitHoleWindow({
               </div>
               <div className="flex shrink-0 gap-1.5 px-3 pb-2">
                 <Input
+                  aria-label="Add a note"
                   className="h-8 text-xs"
                   maxLength={1000}
                   onChange={(event) => {

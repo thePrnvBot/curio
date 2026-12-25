@@ -30,6 +30,7 @@ export interface WebPageReadResult {
  */
 
 const OBSCURA_DEFAULT_TIMEOUT_MS = 45_000;
+const OBSCURA_FORCE_KILL_GRACE_MS = 1000;
 const WEB_READ_MAX_CHARS = 12_000;
 const MAX_SPAWN_OUTPUT_CHARS = 1_000_000;
 
@@ -273,8 +274,8 @@ export function formatObscuraStderrTail(
     : `…${collapsed.slice(-maxChars)}`;
 }
 
-/** One attempt to run the Obscura CLI: interruption-safe via the callback's
- * finalizer (kill the child + clear the timeout on cancel). */
+/** One attempt to run the Obscura CLI. Every completion path detaches the
+ * child and clears its timers; timeout and interruption also terminate it. */
 const spawnObscuraEffect = (
   binary: string,
   args: readonly string[],
@@ -288,44 +289,87 @@ const spawnObscuraEffect = (
     let stdout = "";
     let stderr = "";
     let settled = false;
-    const timerState: { killTimer?: ReturnType<typeof setTimeout> } = {};
-    const settle = (
-      outcome: Effect.Effect<string, ObscuraSpawnFailed>
-    ): void => {
-      if (settled) {
-        return;
+    let cleanedUp = false;
+    let terminationStarted = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    let forceKillTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const onStdout = (chunk: Buffer): void => {
+      if (stdout.length < MAX_SPAWN_OUTPUT_CHARS) {
+        stdout += chunk.toString("utf-8");
       }
-      settled = true;
-      clearTimeout(timerState.killTimer);
-      resume(outcome);
+    };
+    // The CLI explains itself on stderr; without it a nonzero exit is a
+    // bare code that helps nobody debug the install.
+    const onStderr = (chunk: Buffer): void => {
+      if (stderr.length < MAX_SPAWN_OUTPUT_CHARS) {
+        stderr += chunk.toString("utf-8");
+      }
     };
     const withStderrTail = (message: string): string => {
       const tail = formatObscuraStderrTail(stderr);
       return tail === "" ? message : `${message}: ${tail}`;
     };
-    timerState.killTimer = setTimeout(() => {
-      settle(
-        Effect.fail({
-          message: withStderrTail(
-            `Obscura fetch timed out after ${timeoutMs}ms`
-          ),
-          reason: "timeout",
-        })
-      );
-    }, timeoutMs);
-    child.stdout?.on("data", (chunk: Buffer) => {
-      if (stdout.length < MAX_SPAWN_OUTPUT_CHARS) {
-        stdout += chunk.toString("utf-8");
+    const cleanup = (): void => {
+      if (cleanedUp) {
+        return;
       }
-    });
-    // The CLI explains itself on stderr; without it a nonzero exit is a
-    // bare code that helps nobody debug the install.
-    child.stderr?.on("data", (chunk: Buffer) => {
-      if (stderr.length < MAX_SPAWN_OUTPUT_CHARS) {
-        stderr += chunk.toString("utf-8");
+      cleanedUp = true;
+      clearTimeout(killTimer);
+      clearTimeout(forceKillTimer);
+      killTimer = undefined;
+      forceKillTimer = undefined;
+      child.stdout?.removeListener("data", onStdout);
+      child.stderr?.removeListener("data", onStderr);
+      child.removeAllListeners("error");
+      child.removeAllListeners("close");
+    };
+    const signalChild = (signal?: NodeJS.Signals): void => {
+      try {
+        if (signal === undefined) {
+          child.kill();
+        } else {
+          child.kill(signal);
+        }
+      } catch {
+        // The process can exit between the state check and the signal.
       }
-    });
-    child.on("error", (error: NodeJS.ErrnoException) => {
+    };
+    const childIsRunning = (): boolean =>
+      child.exitCode === null && child.signalCode === null;
+    const terminateChild = (): void => {
+      if (terminationStarted || !childIsRunning()) {
+        return;
+      }
+      terminationStarted = true;
+      if (!child.killed) {
+        signalChild();
+      }
+      // SIGTERM is cooperative. Escalate once after a short grace, without
+      // making the Effect's completion depend on a potentially missing close.
+      forceKillTimer = setTimeout(() => {
+        forceKillTimer = undefined;
+        if (childIsRunning()) {
+          signalChild("SIGKILL");
+        }
+      }, OBSCURA_FORCE_KILL_GRACE_MS);
+      forceKillTimer.unref();
+    };
+    const settle = (
+      outcome: Effect.Effect<string, ObscuraSpawnFailed>,
+      terminate = false
+    ): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      if (terminate) {
+        terminateChild();
+      }
+      resume(outcome);
+    };
+    function onError(error: NodeJS.ErrnoException): void {
       settle(
         Effect.fail({
           message:
@@ -335,8 +379,8 @@ const spawnObscuraEffect = (
           reason: error.code === "ENOENT" ? "binary-missing" : "exit",
         })
       );
-    });
-    child.on("close", (code: number | null) => {
+    }
+    function onClose(code: number | null): void {
       if (code === 0) {
         settle(Effect.succeed(stdout));
       } else {
@@ -349,14 +393,32 @@ const spawnObscuraEffect = (
           })
         );
       }
-    });
+    }
+
+    child.stdout?.on("data", onStdout);
+    child.stderr?.on("data", onStderr);
+    child.on("error", onError);
+    child.on("close", onClose);
+    killTimer = setTimeout(() => {
+      settle(
+        Effect.fail({
+          message: withStderrTail(
+            `Obscura fetch timed out after ${timeoutMs}ms`
+          ),
+          reason: "timeout",
+        }),
+        true
+      );
+    }, timeoutMs);
 
     // Finalizer: interruption (or runtime shutdown) tears the child down.
     return Effect.sync(() => {
-      clearTimeout(timerState.killTimer);
-      if (!child.killed) {
-        child.kill();
+      if (settled) {
+        return;
       }
+      settled = true;
+      cleanup();
+      terminateChild();
     });
   });
 

@@ -316,9 +316,9 @@ export function buildTrackerScript(options: TrackerOptions): string {
           }
         }
       }
-      target = next;
       const proxied =
         typeof url === "string" || url instanceof URL ? toProxy(String(url)) : url;
+      target = next;
       const result = original.call(history, state, title, proxied);
       window.setTimeout(reportPage, 300);
       // SPAs often paint their new route after the history call; a second
