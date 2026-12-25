@@ -33,7 +33,9 @@ export function ArtifactPreviewer({ data }: { data: ArtifactUIData }) {
       return (
         <img
           alt={Option.getOrElse(data.title, () => "Artifact preview")}
-          className="max-h-[420px] w-full rounded-md"
+          className="h-auto max-h-[420px] w-full rounded-md"
+          decoding="async"
+          loading="lazy"
           src={`data:image/svg+xml;utf8,${encodeURIComponent(data.content)}`}
         />
       );

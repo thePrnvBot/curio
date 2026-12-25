@@ -139,6 +139,12 @@ export function PendingQuestionsPanel({
   const currentQuestion = questions[currentStep];
   const { picks } = state;
   const pickedChoiceIndex = Option.fromNullishOr(picks.get(currentStep));
+  const questionHeadingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (currentQuestion !== undefined) {
+      questionHeadingRef.current?.focus();
+    }
+  }, [currentQuestion]);
 
   if (currentQuestion === undefined) {
     // A malformed or superseded question set collapses instead of rendering
@@ -162,18 +168,27 @@ export function PendingQuestionsPanel({
         <p className="text-muted-foreground text-[13px] leading-6">
           {pendingQuestions.intro}
         </p>
-        <p className="text-muted-foreground shrink-0 text-xs tabular-nums">
-          {currentStep + 1} of {questions.length}
-        </p>
+        <output
+          aria-live="polite"
+          className="text-muted-foreground shrink-0 text-xs tabular-nums"
+        >
+          {state.kind === "submitted"
+            ? "Sending answers…"
+            : `Question ${currentStep + 1} of ${questions.length}`}
+        </output>
       </div>
 
       {/* Fixed-size stage: the header and progress row stay put while
         stepping, and longer question/option sets scroll inside the reserved
         box instead of shifting the surrounding input. */}
       <div className="min-h-[190px] w-full flex-1 [scrollbar-width:thin] overflow-y-auto overscroll-none pr-1">
-        <p className="text-foreground w-full text-base font-medium">
+        <h3
+          className="text-foreground w-full text-base font-medium outline-none"
+          ref={questionHeadingRef}
+          tabIndex={-1}
+        >
           {currentQuestion.question}
-        </p>
+        </h3>
         <div className="mt-3 flex w-full flex-col gap-2">
           {currentQuestion.options.map((option, optionIndex) => {
             const isPicked = Option.match(pickedChoiceIndex, {

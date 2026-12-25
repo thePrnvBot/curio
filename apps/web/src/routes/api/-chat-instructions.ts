@@ -15,6 +15,7 @@ import {
   MAX_CUSTOM_INSTRUCTIONS_LENGTH,
   normalizeModuleKinds,
 } from "@curio/api/domain/learning-preferences";
+import { GUIDED_FIGURE_GUIDE } from "@curio/api/infrastructure/anatomy-figure-guide";
 import { CURIO_ARTIFACT_DESIGN_RULES } from "@curio/api/infrastructure/curio-baseline-style";
 
 export const CHAT_BASE_INSTRUCTIONS =
@@ -41,11 +42,14 @@ export const CHAT_BASE_INSTRUCTIONS =
   "verified videoUrl, card decks for condensed reads, one or two interactive HTML animations across the whole " +
   "course, recaps with 2-4 crafted quiz questions, and guided explanations for the concept or code " +
   "walkthroughs that deserve a narrated, step-by-step reveal (guided explanation steps stay short: a " +
-  "two-sentence plain-spoken narration and one focused code excerpt per step; every code step needs " +
+  "two-sentence plain-spoken narration and one visual per step - a focused code excerpt, compact notes, " +
+  "or a pose of one shared Anatomy isometric figure; every code step needs " +
   "visual.focus with 1-based line numbers and cursor.token copied verbatim from the code - the token " +
   "is what keeps the highlight and pointer accurate; when every step reuses the same excerpt, put it " +
-  "once in content.code and omit visual.source from each step - pass content as a JSON object, never " +
-  "a stringified JSON blob). Stream the whole build without " +
+  "once in content.code and omit visual.source from each step; figure steps use visual.kind 'figure' " +
+  "with visual.pose and one shared content.figure; pass content as a JSON object, never " +
+  "a stringified JSON blob). " +
+  `${GUIDED_FIGURE_GUIDE} Stream the whole build without ` +
   "stopping: immediately after each create_lesson result, call create_lesson again for the next " +
   "lesson - do not write prose between lesson calls, do not ask for confirmation, and do not end your " +
   "turn until every lesson id from the scaffold is filled exactly once. Never skip or reorder lessons. " +

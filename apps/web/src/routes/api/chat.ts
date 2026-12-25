@@ -30,7 +30,13 @@ import { ChatRunStore } from "@curio/api/services/chat-run-store";
 import { ChatStore } from "@curio/api/services/chat-store";
 import { ChatTitleComposer } from "@curio/api/services/chat-title-composer";
 import { createFileRoute } from "@tanstack/react-router";
-import type { LanguageModel, ModelMessage, UIMessage, ToolUIPart } from "ai";
+import type {
+  FileUIPart,
+  LanguageModel,
+  ModelMessage,
+  ToolUIPart,
+  UIMessage,
+} from "ai";
 import {
   convertToModelMessages,
   createIdGenerator,
@@ -56,6 +62,7 @@ import { requestSession, unauthorizedResponse } from "../../utils/api-session";
 import {
   isSupportedChatAttachment,
   normalizeChatAttachmentMediaType,
+  validateChatAttachments,
 } from "../../utils/chat-attachments";
 import { toCourseCreatedData } from "../../utils/chat-schemas";
 import {
@@ -70,6 +77,7 @@ import { logger } from "../../utils/logger";
 import { checkRateLimit } from "../../utils/rate-limit";
 import { withSecurityHeaders } from "../../utils/security-headers";
 import { buildChatInstructions } from "./-chat-instructions";
+import { readLimitedJsonBody } from "./-json-body";
 
 /**
  * Human-in-the-loop reconstruction: an ask_user call can stay unresolved
@@ -119,6 +127,9 @@ function sanitizePendingQuestionTools(
 }
 
 const MAX_STREAM_STEPS = 60;
+/** Five 8 MiB attachments expand to roughly 53.3 MiB as base64; leave a
+ * bounded 2.7 MiB envelope for message text and JSON metadata. */
+const MAX_CHAT_REQUEST_BODY_BYTES = 56 * 1024 * 1024;
 
 /**
  * Tools the Director may call while it is still filling a course. Video
@@ -209,6 +220,16 @@ const generateAssistantMessageId = createIdGenerator({
 
 function secureJson(body: unknown, init?: ResponseInit): Response {
   return withSecurityHeaders(Response.json(body, init));
+}
+
+function chatBodyErrorResponse(reason: "invalid" | "too-large"): Response {
+  if (reason === "too-large") {
+    return secureJson(
+      { error: "Chat request body is too large" },
+      { status: 413 }
+    );
+  }
+  return secureJson({ error: "Invalid chat request body" }, { status: 400 });
 }
 
 const chatRequestSchema = z.object({
@@ -433,12 +454,15 @@ async function createChatResponse({
     const uiStream = toUIMessageStream({
       generateMessageId: generateAssistantMessageId,
       onError: (streamError) => {
-        if (typeof streamError === "string") {
-          return streamError;
-        }
-        return streamError instanceof Error
-          ? streamError.message
-          : JSON.stringify(streamError);
+        logger.error(
+          "Chat stream failed",
+          streamError instanceof Error
+            ? streamError
+            : "Non-Error stream failure"
+        );
+        // Provider responses can contain credentials, internal hosts, circular
+        // values or BigInt. None of them belong in the browser error chunk.
+        return "The Director hit a problem while answering. Your saved conversation is intact — try again.";
       },
       onEnd: async ({ isAborted, messages: generatedMessages }) => {
         // The committed-chunk writer persists the stopped run's partial
@@ -586,6 +610,21 @@ async function resolveSubmittedMessage({
         ),
       };
     }
+    // Enforce the composer limits on the server before history writes, model
+    // resolution or run admission. In particular, base64 text length is not a
+    // substitute for the decoded bytes the provider will receive.
+    const attachmentValidation = validateChatAttachments(
+      normalizedParts.filter((part): part is FileUIPart => part.type === "file")
+    );
+    if (!attachmentValidation.ok) {
+      return {
+        ok: false,
+        response: secureJson(
+          { error: attachmentValidation.error },
+          { status: attachmentValidation.status }
+        ),
+      };
+    }
     return {
       message: { ...validatedMessage, parts: normalizedParts },
       ok: true,
@@ -616,17 +655,15 @@ export const Route = createFileRoute("/api/chat")({
           return chatRateLimitResponse(rateLimit.headers);
         }
 
-        let requestBody: unknown;
-        try {
-          requestBody = await request.json();
-        } catch {
-          return secureJson(
-            { error: "Invalid chat request body" },
-            { status: 400 }
-          );
+        const bodyResult = await readLimitedJsonBody(
+          request,
+          MAX_CHAT_REQUEST_BODY_BYTES
+        );
+        if (!bodyResult.ok) {
+          return chatBodyErrorResponse(bodyResult.reason);
         }
 
-        const parsedRequestBody = chatRequestSchema.safeParse(requestBody);
+        const parsedRequestBody = chatRequestSchema.safeParse(bodyResult.body);
 
         if (!parsedRequestBody.success) {
           logger.error("Chat request body rejected", parsedRequestBody.error);

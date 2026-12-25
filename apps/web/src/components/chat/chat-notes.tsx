@@ -83,7 +83,8 @@ export function LessonChunkNote({
  * skeleton, so drawing it again would duplicate the sidebar. */
 export function ChatSkeleton() {
   return (
-    <div className="flex size-full">
+    <div aria-busy="true" className="flex size-full">
+      <output className="sr-only">Loading conversation…</output>
       {/* Conversation column */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <div className="mx-auto w-full max-w-3xl flex-1 space-y-6 overflow-hidden px-5 py-8">

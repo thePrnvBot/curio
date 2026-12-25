@@ -1,4 +1,3 @@
-import { toUIMessage } from "@curio/api/domain/chat";
 import type { ChatNotFound, ChatOperationFailed } from "@curio/api/domain/chat";
 import type { ChatRunInFlight } from "@curio/api/domain/chat-run-in-flight";
 import { ChatRunStore } from "@curio/api/services/chat-run-store";
@@ -217,20 +216,9 @@ export const persistCommittedPartial = Effect.fnUntraced(
     }
 
     const chatStore = yield* ChatStore;
-    const messageRecords = yield* chatStore.listMessageRecords(chatId, userId);
-    const alreadyPersisted = messageRecords.some(
-      (record) => record.id === partialMessage.id
-    );
-    if (alreadyPersisted) {
-      return;
-    }
-    yield* chatStore.replaceMessages(
-      {
-        chatId,
-        messages: [...messageRecords.map(toUIMessage), partialMessage],
-      },
-      userId
-    );
+    // Append-only and idempotent at storage: a newer user turn admitted while
+    // recovery was reading chunks must never be deleted by a stale snapshot.
+    yield* chatStore.appendMessage(chatId, userId, partialMessage);
   }
 );
 
@@ -249,19 +237,13 @@ const recoverStaleRun = Effect.fnUntraced(function* markStaleRunCrashed(
   const chatRunStore = yield* ChatRunStore;
   const { chatId: staleRunChatId, id: runId } = staleRun;
 
-  const runOption = yield* chatRunStore.getRun(runId);
-  if (Option.isNone(runOption)) {
-    // The run vanished; nothing to recover.
-    return;
-  }
-  const run = runOption.value;
-  if (run.status !== "running" || !isStaleRun(run)) {
-    // Already finished elsewhere in between, or alive after all.
-    return;
-  }
-  yield* chatRunStore.finishRun(runId, "crashed");
-
+  // Persist first, while the stale run still holds the database admission
+  // slot. Concurrent submitters will either perform the same idempotent
+  // append or keep seeing ChatRunInFlight; none can read a transcript without
+  // the partial and then replace it with a stale snapshot.
   yield* persistCommittedPartial(runId, staleRunChatId, userId);
+
+  yield* chatRunStore.crashRunIfStale(runId, STALE_RUN_THRESHOLD_MS);
 });
 
 /**

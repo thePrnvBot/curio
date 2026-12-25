@@ -189,6 +189,33 @@ export function createDrizzleChatRunStore(
         })
       ),
 
+    crashRunIfStale: (runId, stalenessMs) =>
+      withChatRunError("crashRunIfStale")(
+        Effect.tryPromise(async () => {
+          const staleCutoff = new Date(Date.now() - stalenessMs);
+          // The cutoff is checked against the row's current timestamp inside
+          // the atomic UPDATE. This both handles timestamp precision better
+          // than round-tripping a JS Date and lets a concurrent chunk writer
+          // refresh the row before the claim is applied.
+          const claimedRows = await database
+            .update(chatRun)
+            .set({ status: "crashed" })
+            .where(
+              and(
+                eq(chatRun.id, runId),
+                eq(chatRun.status, "running"),
+                lt(chatRun.updatedAt, staleCutoff)
+              )
+            )
+            .returning({ id: chatRun.id });
+          if (claimedRows.at(0) !== undefined) {
+            nextSeqByRunId.delete(runId);
+            return true;
+          }
+          return false;
+        })
+      ),
+
     finishRun: (runId, status) =>
       withChatRunError("finishRun")(
         Effect.tryPromise(async () => {

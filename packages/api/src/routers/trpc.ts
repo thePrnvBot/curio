@@ -55,17 +55,24 @@ export const respondBadRequest = (
     })
   );
 
-/** Fails the program with a 500 for domain failures clients cannot recover from. */
+export const INTERNAL_ERROR_MESSAGE =
+  "Something went wrong while processing your request. Please try again.";
+
+/** Logs the full domain failure but exposes only stable client copy. Driver,
+ * provider and SQL messages stay out of the wire response. */
 export const respondInternalError = (
   domainError: Error
 ): Effect.Effect<never, TRPCError> =>
-  Effect.fail(
-    new TRPCError({
-      cause: domainError,
-      code: "INTERNAL_SERVER_ERROR",
-      message: domainError.message,
-    })
-  );
+  Effect.gen(function* internalErrorResponse() {
+    yield* Effect.logError("Internal request failed", domainError);
+    return yield* Effect.fail(
+      new TRPCError({
+        cause: domainError,
+        code: "INTERNAL_SERVER_ERROR",
+        message: INTERNAL_ERROR_MESSAGE,
+      })
+    );
+  });
 
 /**
  * Throws the 429 answer for a denied rate-limit decision. Mutating

@@ -61,6 +61,13 @@ export interface ChatRunStoreContract {
     chunks: readonly UIMessageChunk[]
   ) => Effect.Effect<void, ChatOperationFailed>;
 
+  /** Atomically claims one observed stale run for crash recovery. Returns
+   * false when it finished or was refreshed after the caller's last read. */
+  readonly crashRunIfStale: (
+    runId: string,
+    stalenessMs: number
+  ) => Effect.Effect<boolean, ChatOperationFailed>;
+
   /** Marks the run terminal (`done`, `stopped`, `error` or `crashed`). */
   readonly finishRun: (
     runId: string,
