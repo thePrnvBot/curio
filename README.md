@@ -113,17 +113,17 @@ Read the [Rabbit Hole deep dive](docs/rabbit-hole.md) for the proxy rewriting, c
 
 ## Tech stack
 
-| Layer           | Choice                                                   |
-| --------------- | -------------------------------------------------------- |
-| App framework   | [TanStack Start](https://tanstack.com/start) + React 19  |
-| API             | [tRPC](https://trpc.io) and TanStack Start server routes |
-| AI              | [Vercel AI SDK](https://sdk.vercel.ai)                   |
-| Effects / DI    | [Effect](https://effect.website) v4                      |
-| Database        | PostgreSQL + [Drizzle ORM](https://orm.drizzle.team)     |
-| Auth            | [Better Auth](https://www.better-auth.com)               |
-| UI              | Tailwind CSS v4, shadcn/ui primitives, Base UI           |
-| Markdown / code | [Streamdown](https://streamdown.ai) + Shiki              |
-| Tooling         | pnpm workspaces, Vite 8 (Rolldown), Oxlint/Oxfmt (Ultracite) |
+| Layer | Choice |
+| --- | --- |
+| App framework | [TanStack Start](https://tanstack.com/start) + React 19 |
+| API | [tRPC](https://trpc.io) and TanStack Start server routes |
+| AI | [Vercel AI SDK](https://sdk.vercel.ai) |
+| Effects / DI | [Effect](https://effect.website) v4 |
+| Database | PostgreSQL + [Drizzle ORM](https://orm.drizzle.team) |
+| Auth | [Better Auth](https://www.better-auth.com) |
+| UI | Tailwind CSS v4, shadcn/ui primitives, Base UI |
+| Markdown / code | [Streamdown](https://streamdown.ai) + Shiki |
+| Tooling | pnpm workspaces, Vite 8 (Rolldown), Oxlint/Oxfmt (Ultracite) |
 
 ## Repository layout
 
@@ -263,23 +263,21 @@ HTML artifacts receive `CURIO_BASELINE_STYLE` at preview time and render inside 
 
 ## Available scripts
 
-| Command              | What it does                                        |
-| -------------------- | --------------------------------------------------- |
-| `pnpm dev`           | Start all workspaces in development mode.           |
-| `pnpm dev:web`       | Start only the web app.                             |
-| `pnpm build`         | Build all workspaces.                               |
-| `pnpm check-types`   | Type-check every package.                           |
-| `pnpm check`         | Ultracite checks, workspace type checks, and tests. |
-| `pnpm lint`          | Run Oxlint.                                         |
-| `pnpm format`        | Run Oxfmt.                                          |
-| `pnpm fix`           | Apply Ultracite fixes and formatting.               |
-| `pnpm test`          | Run the Vitest workspace suite.                     |
-| `pnpm test:coverage` | Run the suite with coverage.                        |
-| `pnpm db:push`       | Push the Drizzle schema to the database.            |
-| `pnpm db:generate`   | Generate a migration from schema changes.           |
-| `pnpm db:migrate`    | Apply checked-in migrations.                        |
-| `pnpm db:studio`     | Open Drizzle Studio.                                |
-| `pnpm auth:generate` | Regenerate the Better Auth Drizzle schema.          |
+| Command              | What it does                                |
+| -------------------- | ------------------------------------------- |
+| `pnpm dev`           | Start all workspaces in development mode.   |
+| `pnpm dev:web`       | Start only the web app.                     |
+| `pnpm build`         | Build all workspaces.                       |
+| `pnpm check-types`   | Type-check every package.                   |
+| `pnpm check`         | Ultracite checks and workspace type checks. |
+| `pnpm lint`          | Run Oxlint.                                 |
+| `pnpm format`        | Run Oxfmt.                                  |
+| `pnpm fix`           | Apply Ultracite fixes and formatting.       |
+| `pnpm db:push`       | Push the Drizzle schema to the database.    |
+| `pnpm db:generate`   | Generate a migration from schema changes.   |
+| `pnpm db:migrate`    | Apply checked-in migrations.                |
+| `pnpm db:studio`     | Open Drizzle Studio.                        |
+| `pnpm auth:generate` | Regenerate the Better Auth Drizzle schema.  |
 
 ## Deployment notes
 
@@ -305,7 +303,7 @@ HTML artifacts receive `CURIO_BASELINE_STYLE` at preview time and render inside 
 Curio is an active MVP built for local and single-user deployments first:
 
 - Single server process: durable run coordination, Rabbit Hole sessions, rate-limit buckets and abort controllers are in memory.
-- CI runs the local gate trio (lint, type-check, tests) on push and pull request; Dependabot tracks every workspace manifest and the GitHub Actions used here.
+- CI runs lint and type-check on push and pull request; automated tests are currently not maintained.
 - AI routes and every mutating tRPC procedure are rate limited per user (the limiter is in-memory, so a multi-instance deployment needs a shared store).
 - Optional integrations (Obscura) degrade gracefully but are not required for the core flow.
 - The UI and content schemas are still moving; breaking changes are possible.
@@ -325,10 +323,10 @@ Curio is an active MVP built for local and single-user deployments first:
 ## Contributing
 
 1. Fork and create a feature branch.
-2. Run the local gates — `pnpm lint`, `pnpm check-types`, and `pnpm test` — before opening a pull request. Use `pnpm fix` to apply formatting and lint fixes; CI runs the same trio.
+2. Run the local gates — `pnpm lint` and `pnpm check-types` — before opening a pull request. Use `pnpm fix` to apply formatting and lint fixes; CI runs the same gates.
 3. Keep domain contracts in `packages/api/src/domain` and `services` free of framework imports.
 4. Match the surrounding patterns: services are `Context.Service`s (`Context.Tag` no longer exists in Effect v4), domain failures are `Data.TaggedError`s, and runtime wiring lives in `packages/api/src/composition` and `apps/web/src/services.ts`.
-5. After changing the Drizzle schema, run `pnpm db:generate` and commit the migration; the `packages/db` drift test fails until the snapshot and schema agree.
+5. After changing the Drizzle schema, run `pnpm db:generate`, review and commit the migration, then use `pnpm db:push` for push-managed local databases.
 
 ## License
 
