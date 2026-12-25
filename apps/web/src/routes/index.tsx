@@ -11,7 +11,6 @@ import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
 
 import { LandingBackground } from "@/components/landing-background";
-import { LandingGuidedPreview } from "@/components/landing-guided-preview";
 import { Reveal } from "@/components/reveal";
 import { authClient } from "@/lib/auth-client";
 import { stagePendingLandingPrompt } from "@/utils/chat-drafts";
@@ -186,8 +185,6 @@ function HomeComponent() {
           </Reveal>
         </div>
       </section>
-
-      <LandingGuidedPreview onStartCourse={startWithPrompt} />
 
       {/* How it works */}
       <section className="border-y" id="how-it-works">
