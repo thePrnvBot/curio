@@ -22,6 +22,9 @@ type ChildNode = DefaultTreeAdapterTypes.ChildNode;
 
 const REQUEST_TIMEOUT_MS = 60_000;
 const MAX_INLINE_BODY_BYTES = 4_000_000;
+// Rewritten documents and stylesheets must be buffered before parsing. Cap
+// them at 4 MB to bound proxy memory use; other assets still stream directly.
+const MAX_REWRITTEN_RESPONSE_BYTES = 4_000_000;
 const PAGE_TEXT_LIMIT = 12_000;
 
 const REMOVE_ATTRS = new Set(["integrity"]);
@@ -748,6 +751,56 @@ function decodeBody(buffer: ArrayBuffer, contentType: string): string {
 }
 
 /**
+ * Buffers a response that needs rewriting without trusting Content-Length.
+ * Returns null after cancelling the upstream body if it exceeds the cap.
+ */
+async function readRewrittenBody(
+  upstream: Response
+): Promise<ArrayBuffer | null> {
+  const declaredBytes = Number(upstream.headers.get("content-length") ?? "0");
+  if (declaredBytes > MAX_REWRITTEN_RESPONSE_BYTES) {
+    await upstream.body?.cancel().catch(() => null);
+    return null;
+  }
+
+  if (upstream.body === null) {
+    return new ArrayBuffer(0);
+  }
+
+  const reader = upstream.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- stream chunks must be counted in order
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_REWRITTEN_RESPONSE_BYTES) {
+        break;
+      }
+      chunks.push(value);
+    }
+    if (totalBytes > MAX_REWRITTEN_RESPONSE_BYTES) {
+      await reader.cancel().catch(() => null);
+      return null;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const buffer = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    buffer.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return buffer.buffer;
+}
+
+/**
  * Proxies one request for the Rabbit Hole iframe.
  *
  * The caller has already validated the session token. This function owns the
@@ -815,12 +868,19 @@ export async function proxyRabbitHoleRequest({
       headers,
       method: request.method,
       redirect: "manual",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      // A disconnecting client and the proxy deadline both stop upstream work.
+      signal: AbortSignal.any([
+        request.signal,
+        AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      ]),
     });
-  } catch (error: unknown) {
-    const message =
-      error instanceof Error ? error.message : "The site did not respond.";
-    return errorPage(message, 502);
+  } catch {
+    // Fetch error strings can include internal addresses and provider details;
+    // keep them out of the proxied document.
+    return errorPage(
+      "The site could not be reached. Try again in a moment.",
+      502
+    );
   }
 
   if (upstream.status >= 300 && upstream.status < 400) {
@@ -879,7 +939,18 @@ export async function proxyRabbitHoleRequest({
   }
 
   if (contentType.toLowerCase().includes("text/html")) {
-    const buffer = await upstream.arrayBuffer();
+    let buffer: ArrayBuffer | null;
+    try {
+      buffer = await readRewrittenBody(upstream);
+    } catch {
+      return errorPage("The page response could not be read.", 502);
+    }
+    if (buffer === null) {
+      return errorPage(
+        "That page or stylesheet is too large to open through Rabbit Hole.",
+        502
+      );
+    }
     const decoded = decodeBody(buffer, contentType);
     const rewritten = rewriteHtml(decoded, {
       basePath,
@@ -906,7 +977,18 @@ export async function proxyRabbitHoleRequest({
   }
 
   if (contentType.toLowerCase().includes("text/css")) {
-    const buffer = await upstream.arrayBuffer();
+    let buffer: ArrayBuffer | null;
+    try {
+      buffer = await readRewrittenBody(upstream);
+    } catch {
+      return errorPage("The stylesheet response could not be read.", 502);
+    }
+    if (buffer === null) {
+      return errorPage(
+        "That page or stylesheet is too large to open through Rabbit Hole.",
+        502
+      );
+    }
     const css = decodeBody(buffer, contentType);
     responseHeaders.set("cache-control", "no-store");
     responseHeaders.set("content-type", "text/css; charset=utf-8");
