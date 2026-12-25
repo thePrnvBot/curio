@@ -9,6 +9,7 @@ import type { ToolUIPart } from "ai";
 import { Option } from "effect";
 import type { ReactNode } from "react";
 
+import { toolFailureMessage } from "@/utils/chat-error-state";
 import { toArtifactData } from "@/utils/chat-schemas";
 import type { ArtifactUIData } from "@/utils/ui-messages";
 
@@ -58,6 +59,20 @@ function artifactInputSummary(
   state: ToolUIPart["state"]
 ): ReactNode {
   if (Option.isNone(artifactData)) {
+    if (state === "output-error") {
+      return (
+        <p className="text-muted-foreground text-xs leading-5">
+          The artifact could not be built.
+        </p>
+      );
+    }
+    if (state === "output-denied") {
+      return (
+        <p className="text-muted-foreground text-xs leading-5">
+          The artifact was not published.
+        </p>
+      );
+    }
     return (
       <p className="text-muted-foreground text-xs leading-5">
         {state === "output-available"
@@ -108,6 +123,8 @@ export function ArtifactToolView({
     part.state === "output-available"
       ? toArtifactData(part.input)
       : Option.none();
+  const hasFailure =
+    part.state === "output-error" || part.state === "output-denied";
 
   return (
     <Tool defaultOpen={false}>
@@ -126,8 +143,13 @@ export function ArtifactToolView({
             summary={artifactInputSummary(inlineArtifactData, part.state)}
           />
         )}
-        {part.state === "output-error" && (
-          <ToolErrorDisplay>{part.errorText}</ToolErrorDisplay>
+        {hasFailure && (
+          <ToolErrorDisplay>
+            {toolFailureMessage(part, {
+              denied: "This artifact was not approved for publishing.",
+              error: "The artifact could not be built.",
+            })}
+          </ToolErrorDisplay>
         )}
         {part.state === "output-available" &&
           Option.isSome(inlineArtifactData) &&

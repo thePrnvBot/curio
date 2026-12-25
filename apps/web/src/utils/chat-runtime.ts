@@ -1,7 +1,8 @@
 import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import type { UIMessage } from "ai";
+import type { UIMessage, UIMessageChunk } from "ai";
 
+import { userFacingStreamError } from "./chat-error-state";
 import { isRunTailCapSignal } from "./chat-stream-signals";
 
 /**
@@ -19,6 +20,49 @@ const RESUME_DELAYS_MS = [1500, 4000, 8000] as const;
 /** A capped replay tail reconnects quickly: nothing failed, the connection
  * simply reached its open-request bound while the run stayed alive. */
 const TAIL_CAP_RESUME_DELAY_MS = 750;
+
+/**
+ * Last user-facing stream failure per chat. The SDK's auto-resume cycle
+ * clears its own `error` state while reconnecting — and a reconnect that finds
+ * no active run finishes with status `ready` — so the failure lives here
+ * until a fresh turn starts or a resumed stream completes successfully.
+ */
+const chatStreamErrors = new Map<string, string>();
+const chatStreamErrorListeners = new Set<() => void>();
+
+function emitChatStreamErrorChange(): void {
+  for (const listener of chatStreamErrorListeners) {
+    listener();
+  }
+}
+
+export function subscribeToChatStreamError(
+  listener: () => void
+): () => void {
+  chatStreamErrorListeners.add(listener);
+  return () => {
+    chatStreamErrorListeners.delete(listener);
+  };
+}
+
+export function getChatStreamError(chatId: string): string | null {
+  return chatStreamErrors.get(chatId) ?? null;
+}
+
+function setChatStreamError(chatId: string, message: string): void {
+  if (chatStreamErrors.get(chatId) === message) {
+    return;
+  }
+  chatStreamErrors.set(chatId, message);
+  emitChatStreamErrorChange();
+}
+
+function clearChatStreamError(chatId: string): void {
+  if (!chatStreamErrors.delete(chatId)) {
+    return;
+  }
+  emitChatStreamErrorChange();
+}
 
 /** Cancels any scheduled reconnect for a conversation. */
 function clearResumeTimer(chatId: string): void {
@@ -51,6 +95,15 @@ export function clearChatStopped(chatId: string): void {
  */
 class ReplayDefaultChatTransport extends DefaultChatTransport<UIMessage> {
   override readonly resumeStreamIsReplay = true;
+
+  override sendMessages(
+    options: Parameters<DefaultChatTransport<UIMessage>["sendMessages"]>[0]
+  ): Promise<ReadableStream<UIMessageChunk>> {
+    // Every fresh turn (send, regenerate, retry) supersedes the previous
+    // failure; the chat's persisted error banner clears with the new attempt.
+    clearChatStreamError(options.chatId);
+    return super.sendMessages(options);
+  }
 }
 
 function createTransport(): DefaultChatTransport<UIMessage> {
@@ -188,8 +241,10 @@ export function resetChatRuntime(): void {
   stoppedChatIds.clear();
   resumeAttempts.clear();
   activity.clear();
+  chatStreamErrors.clear();
   unsavedChatId = null;
   emitActivityChange();
+  emitChatStreamErrorChange();
 }
 
 /**
@@ -229,16 +284,20 @@ export function getChatInstance(
     if (evictable !== undefined) {
       instances.delete(evictable);
       clearResumeTimer(evictable);
+      clearChatStreamError(evictable);
     }
   }
   const created = new Chat({
     id: chatId,
     messages: seedMessages ? [...seedMessages] : [],
     transport: createTransport(),
-    onFinish: () => {
+    onFinish: ({ isError }) => {
       clearResumeTimer(chatId);
       stoppedChatIds.delete(chatId);
       resumeAttempts.delete(chatId);
+      if (!isError) {
+        clearChatStreamError(chatId);
+      }
       markChatIdle(chatId);
       emitFinish(chatId);
     },
@@ -249,6 +308,10 @@ export function getChatInstance(
       emitFinish(chatId);
       if (wasStopped) {
         return;
+      }
+      const streamErrorMessage = userFacingStreamError(error);
+      if (streamErrorMessage !== null) {
+        setChatStreamError(chatId, streamErrorMessage);
       }
       // The run is detached from the request: a dropped connection must
       // reconnect to the committed replay instead of surfacing a dead chat.

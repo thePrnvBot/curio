@@ -36,10 +36,16 @@ import {
   ReasoningContent,
   ReasoningTrigger,
 } from "@curio/ui/components/ai-elements/reasoning";
+import {
+  Tool,
+  ToolContent,
+  ToolErrorDisplay,
+  ToolHeader,
+} from "@curio/ui/components/ai-elements/tool";
 import { Button } from "@curio/ui/components/button";
 import { useQueryClient } from "@tanstack/react-query";
 import { isToolUIPart } from "ai";
-import type { UIMessage } from "ai";
+import type { ToolUIPart, UIMessage } from "ai";
 import { Option } from "effect";
 import {
   ArrowUpRightIcon,
@@ -48,6 +54,7 @@ import {
   PanelRightIcon,
   RefreshCwIcon,
   SparklesIcon,
+  TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
 import {
@@ -58,6 +65,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type {
   CSSProperties,
@@ -111,11 +119,18 @@ import {
   writeComposerDraft,
 } from "@/utils/chat-drafts";
 import {
+  settleInterruptedToolParts,
+  toolFailureMessage,
+  userFacingStreamError,
+} from "@/utils/chat-error-state";
+import {
   clearChatStopped,
   getChatInstance,
+  getChatStreamError,
   markChatIdle,
   markChatStopped,
   markChatStreaming,
+  subscribeToChatStreamError,
 } from "@/utils/chat-runtime";
 import {
   toArtifactData,
@@ -319,6 +334,83 @@ function isStructuralPart(part: MessagePart): boolean {
   );
 }
 
+function CourseToolFailureCard({
+  part,
+  title,
+}: {
+  part: ToolUIPart;
+  title: string;
+}) {
+  return (
+    <Tool defaultOpen={false} key={part.toolCallId}>
+      <ToolHeader state={part.state} title={title} type={part.type} />
+      <ToolContent>
+        <ToolErrorDisplay>
+          {toolFailureMessage(part, {
+            denied: `${title} was not approved.`,
+            error: `${title} failed before the course could be updated.`,
+          })}
+        </ToolErrorDisplay>
+      </ToolContent>
+    </Tool>
+  );
+}
+
+function renderCreateCoursePart(
+  part: ToolUIPart,
+  structuralKey: string
+): ReactNode {
+  if (part.state === "output-error" || part.state === "output-denied") {
+    return (
+      <div className="w-full" key={structuralKey}>
+        <CourseToolFailureCard part={part} title="Create course" />
+      </div>
+    );
+  }
+  if (part.state !== "output-available") {
+    return null;
+  }
+  const createdCourseData = toCourseCreatedData(part.output);
+  if (Option.isNone(createdCourseData)) {
+    return null;
+  }
+  return (
+    <div className="w-full" key={structuralKey}>
+      <CourseCreatedNote courseData={createdCourseData.value} />
+    </div>
+  );
+}
+
+function renderCreateLessonPart(
+  part: ToolUIPart,
+  structuralKey: string
+): ReactNode {
+  // Streaming chunk progress: each filled lesson is its own tiny note
+  // while the course builds up.
+  if (part.state === "output-error" || part.state === "output-denied") {
+    return (
+      <div className="w-full" key={structuralKey}>
+        <CourseToolFailureCard part={part} title="Fill lesson" />
+      </div>
+    );
+  }
+  if (part.state !== "output-available") {
+    return null;
+  }
+  const lessonChunkData = toLessonChunkData(part.output);
+  if (Option.isNone(lessonChunkData)) {
+    return null;
+  }
+  return (
+    <div className="w-full" key={structuralKey}>
+      <LessonChunkNote
+        position={lessonChunkData.value.position}
+        title={lessonChunkData.value.title}
+      />
+    </div>
+  );
+}
+
 function renderStructuralPart(part: MessagePart, partIndex: number): ReactNode {
   const structuralKey = `artifact-structural-${partIndex}`;
 
@@ -348,37 +440,10 @@ function renderStructuralPart(part: MessagePart, partIndex: number): ReactNode {
   }
 
   if (part.type === `tool-${CREATE_COURSE_TOOL_NAME}`) {
-    if (part.state !== "output-available") {
-      return null;
-    }
-    const createdCourseData = toCourseCreatedData(part.output);
-    if (Option.isNone(createdCourseData)) {
-      return null;
-    }
-    return (
-      <div className="w-full" key={structuralKey}>
-        <CourseCreatedNote courseData={createdCourseData.value} />
-      </div>
-    );
+    return renderCreateCoursePart(part, structuralKey);
   }
   if (part.type === `tool-${CREATE_LESSON_TOOL_NAME}`) {
-    // Streaming chunk progress: each filled lesson is its own tiny note
-    // while the course builds up.
-    if (part.state !== "output-available") {
-      return null;
-    }
-    const lessonChunkData = toLessonChunkData(part.output);
-    if (Option.isNone(lessonChunkData)) {
-      return null;
-    }
-    return (
-      <div className="w-full" key={structuralKey}>
-        <LessonChunkNote
-          position={lessonChunkData.value.position}
-          title={lessonChunkData.value.title}
-        />
-      </div>
-    );
+    return renderCreateLessonPart(part, structuralKey);
   }
   if (part.type === TOOL_WEB_SEARCH || part.type === TOOL_WEB_READ) {
     // Web tool calls render as collapsible cards, live: running while the
@@ -530,7 +595,7 @@ const ChatMessageRow = memo(
     isLastTextAssistant: boolean;
     isStreaming: boolean;
     message: UIMessage;
-    onRegenerate: () => void;
+    onRegenerate: (messageId: string) => void;
   }) => {
     const isAssistant = message.role === "assistant";
     const messageText = message.parts
@@ -563,7 +628,7 @@ const ChatMessageRow = memo(
               label="Regenerate"
               onClick={() => {
                 playInteractionCue("tap", { emphasis: "subtle" });
-                onRegenerate();
+                onRegenerate(message.id);
               }}
               tooltip="Regenerate"
             >
@@ -632,10 +697,30 @@ function ChatConversation({
   } = useChat({ chat, resume: true });
 
   const isStreaming = status === "submitted" || status === "streaming";
+  // The runtime keeps the last failure after the SDK's auto-resume cycle
+  // clears `error`, so the transcript still explains a dead run on return.
+  const runtimeStreamError = useSyncExternalStore(
+    subscribeToChatStreamError,
+    () => getChatStreamError(chatId),
+    () => null
+  );
+  // null hides both transient tail-cap reconnects and an absent error.
+  const streamErrorMessage = userFacingStreamError(error) ?? runtimeStreamError;
+  const isStreamFailure = streamErrorMessage !== null;
+  const treatLastAssistantAsActive =
+    isStreaming || (error !== undefined && !isStreamFailure);
+  const displayMessages = useMemo(
+    () =>
+      settleInterruptedToolParts(messages, {
+        keepLastAssistantActive: treatLastAssistantAsActive,
+        preservePendingQuestions: !isStreamFailure,
+      }),
+    [messages, treatLastAssistantAsActive, isStreamFailure]
+  );
   let streamAnnouncement = "";
   if (isStreaming) {
     streamAnnouncement = "Director is responding.";
-  } else if (error !== undefined) {
+  } else if (isStreamFailure) {
     streamAnnouncement = "Director stopped responding because of an error.";
   } else if (messages.some((message) => message.role === "assistant")) {
     streamAnnouncement =
@@ -645,6 +730,7 @@ function ChatConversation({
   useEffect(() => {
     isStreamingRef.current = isStreaming;
   }, [isStreaming]);
+  const stopSequenceRef = useRef(0);
   // GitHub links pasted into the composer become chips; the URL is appended
   // to the outgoing message so the Director still receives the full link.
   const [stagedRepos, setStagedRepos] = useState<readonly GitHubRepoRef[]>([]);
@@ -714,22 +800,34 @@ function ChatConversation({
     },
     [reportSendError, sendMessage]
   );
-  const regenerateAssistant = useCallback(async (): Promise<void> => {
-    playInteractionCue("tap", { emphasis: "subtle" });
-    try {
-      await regenerate();
-    } catch (sendError: unknown) {
-      reportSendError(sendError);
-    }
-  }, [regenerate, reportSendError]);
+  const regenerateAssistant = useCallback(
+    async (messageId?: string): Promise<void> => {
+      playInteractionCue("tap", { emphasis: "subtle" });
+      // A retry is a fresh turn: invalidate any pending server stop fetch and
+      // cancel a scheduled reconnect for the failed run before rerunning.
+      stopSequenceRef.current += 1;
+      clearChatStopped(chatId);
+      try {
+        await regenerate(messageId === undefined ? {} : { messageId });
+      } catch (sendError: unknown) {
+        reportSendError(sendError);
+      }
+    },
+    [chatId, regenerate, reportSendError]
+  );
 
   // Long transcripts render through a sliding window of the most recent
   // messages; earlier history is one click away and slices locally.
   const [visibleMessageCount, setVisibleMessageCount] =
     useState(MESSAGE_WINDOW_STEP);
-  const hiddenMessageCount = Math.max(0, messages.length - visibleMessageCount);
+  const hiddenMessageCount = Math.max(
+    0,
+    displayMessages.length - visibleMessageCount
+  );
   const visibleMessages =
-    hiddenMessageCount > 0 ? messages.slice(hiddenMessageCount) : messages;
+    hiddenMessageCount > 0
+      ? displayMessages.slice(hiddenMessageCount)
+      : displayMessages;
 
   // After expanding the window, the freshly prepended rows would shove the
   // viewport down; keep the reader anchored where they clicked from.
@@ -792,7 +890,9 @@ function ChatConversation({
         (part) => part.type === "text" && part.text.trim() !== ""
       )
   );
-  const stopSequenceRef = useRef(0);
+  const trailingMessage = messages.at(-1);
+  const retryAssistantMessageId =
+    trailingMessage?.role === "assistant" ? trailingMessage.id : undefined;
   const [isSessionPanelOpen, setIsSessionPanelOpen] = useState(false);
   const { isLeftCollapsed, isRightCollapsed } = useChatSidebarLayout();
   const chatGutters = getChatSidebarGutters({
@@ -804,8 +904,8 @@ function ChatConversation({
     "--chat-gutter-end": `${chatGutters.end}px`,
   } as CSSProperties;
   const pendingQuestions = useMemo(
-    () => extractPendingQuestions(messages),
-    [messages]
+    () => extractPendingQuestions(displayMessages),
+    [displayMessages]
   );
   const trpc = useTRPC();
   const queryClient = useQueryClient();
@@ -816,19 +916,19 @@ function ChatConversation({
   // message can still gain parts, so this never rescans the whole transcript.
   const countedCourseToolCallsRef = useRef(new Set<string>());
   useEffect(() => {
-    const trailingMessage = messages.at(-1);
-    if (trailingMessage === undefined) {
+    const latestMessage = messages.at(-1);
+    if (latestMessage === undefined) {
       return;
     }
     let newCourseChunkCount = 0;
-    for (const part of trailingMessage.parts) {
+    for (const part of latestMessage.parts) {
       if (
         isToolUIPart(part) &&
         (part.type === "tool-create_course" ||
           part.type === "tool-create_lesson") &&
         part.state === "output-available"
       ) {
-        const toolCallKey = `${trailingMessage.id}:${part.toolCallId}`;
+        const toolCallKey = `${latestMessage.id}:${part.toolCallId}`;
         if (!countedCourseToolCallsRef.current.has(toolCallKey)) {
           countedCourseToolCallsRef.current.add(toolCallKey);
           newCourseChunkCount += 1;
@@ -1145,6 +1245,33 @@ function ChatConversation({
                 onRegenerate={regenerateAssistant}
               />
             ))}
+            {streamErrorMessage !== null && !isStreaming && (
+              <div
+                className="border-destructive/30 bg-destructive/5 mt-2 flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between"
+                role="alert"
+              >
+                <p className="text-destructive flex min-w-0 items-start gap-2 text-[13px] leading-5">
+                  <TriangleAlertIcon
+                    aria-hidden="true"
+                    className="mt-0.5 size-4 shrink-0"
+                  />
+                  <span className="min-w-0 break-words">
+                    {streamErrorMessage}
+                  </span>
+                </p>
+                <Button
+                  className="shrink-0 self-end sm:self-auto"
+                  onClick={() => {
+                    void regenerateAssistant(retryAssistantMessageId);
+                  }}
+                  size="sm"
+                  variant="outline"
+                >
+                  <RefreshCwIcon aria-hidden="true" />
+                  Try again
+                </Button>
+              </div>
+            )}
           </ConversationContent>
           <ConversationScrollButton />
         </Conversation>
@@ -1253,7 +1380,7 @@ function ChatConversation({
 
       {/* Right-hand session tracker: artifacts, files, audio, video, links. */}
       <ChatSessionPanel
-        messages={messages}
+        messages={displayMessages}
         mobileOpen={isSessionPanelOpen}
         onCloseMobile={() => {
           setIsSessionPanelOpen(false);

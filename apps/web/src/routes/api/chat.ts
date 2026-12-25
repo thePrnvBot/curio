@@ -64,6 +64,11 @@ import {
   normalizeChatAttachmentMediaType,
   validateChatAttachments,
 } from "../../utils/chat-attachments";
+import {
+  appendAssistantFailureNote,
+  CHAT_STREAM_FAILURE_TEXT,
+  settleInterruptedToolParts,
+} from "../../utils/chat-error-state";
 import { toCourseCreatedData } from "../../utils/chat-schemas";
 import {
   createDurableRun,
@@ -100,7 +105,11 @@ function sanitizePendingQuestionTools(
     if (part.type !== `tool-${ASK_USER_TOOL_NAME}`) {
       return part;
     }
-    if (part.state === "output-available") {
+    if (
+      part.state === "output-available" ||
+      part.state === "output-error" ||
+      part.state === "output-denied"
+    ) {
       return part;
     }
     // Rebuilding a tool part across the SDK's state union requires one
@@ -462,14 +471,24 @@ async function createChatResponse({
         );
         // Provider responses can contain credentials, internal hosts, circular
         // values or BigInt. None of them belong in the browser error chunk.
-        return "The Director hit a problem while answering. Your saved conversation is intact — try again.";
+        return CHAT_STREAM_FAILURE_TEXT;
       },
-      onEnd: async ({ isAborted, messages: generatedMessages }) => {
+      onEnd: async ({ isAborted, messages: generatedMessages, outcome }) => {
         // The committed-chunk writer persists the stopped run's partial
         // transcript; writing again here would race that snapshot.
         if (isAborted) {
           return;
         }
+        const failed = outcome.status === "failed";
+        // A dead stream must not persist tool calls as still running, and a
+        // reloaded transcript needs a visible note instead of a truncated
+        // answer that looks complete.
+        const settledMessages = settleInterruptedToolParts(
+          failed
+            ? appendAssistantFailureNote(generatedMessages)
+            : generatedMessages,
+          { preservePendingQuestions: !failed }
+        );
         const isFirstExchange =
           conversation.filter((message) => message.role === "user").length ===
           1;
@@ -478,15 +497,15 @@ async function createChatResponse({
           await persistGeneratedMessages({
             chatId,
             chatTitle: isFirstExchange
-              ? deriveFallbackChatTitle(generatedMessages)
+              ? deriveFallbackChatTitle(settledMessages)
               : null,
-            generatedMessages,
+            generatedMessages: settledMessages,
             userId,
           });
-          if (isFirstExchange) {
+          if (isFirstExchange && !failed) {
             await composeAndPersistChatTitle({
               chatId,
-              generatedMessages,
+              generatedMessages: settledMessages,
               userId,
             });
           }

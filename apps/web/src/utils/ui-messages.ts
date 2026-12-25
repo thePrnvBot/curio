@@ -3,6 +3,8 @@ import type { UIMessage } from "ai";
 import type { Option } from "effect";
 import { z } from "zod";
 
+import { settleInterruptedToolParts } from "./chat-error-state";
+
 /**
  * Shape of the `data-artifact` UI part payload, shared between message
  * restoration and inline artifact rendering.
@@ -38,7 +40,9 @@ export async function restoreUIMessages(
     })),
   });
 
-  return restoredMessages;
+  // Older transcripts may still carry tool calls left mid-flight by a failed
+  // stream. Settle them on restore so no card renders Pending/Running forever.
+  return settleInterruptedToolParts(restoredMessages);
 }
 
 /**

@@ -28,7 +28,8 @@ export function extractPendingQuestions(
       isToolUIPart(part) &&
       part.type === `tool-${ASK_USER_TOOL_NAME}` &&
       part.state !== "output-available" &&
-      part.state !== "output-error"
+      part.state !== "output-error" &&
+      part.state !== "output-denied"
     ) {
       return toPendingQuestions(part.input);
     }

@@ -20,13 +20,7 @@ import {
 import { fileMatchesAccept } from "@curio/ui/lib/accept";
 import { cn } from "@curio/ui/lib/utils";
 import type { ChatStatus, FileUIPart } from "ai";
-import {
-  ArrowUpIcon,
-  ImageIcon,
-  PlusIcon,
-  SquareIcon,
-  XIcon,
-} from "lucide-react";
+import { ArrowUpIcon, ImageIcon, PlusIcon, SquareIcon } from "lucide-react";
 import { nanoid } from "nanoid";
 import type {
   ChangeEvent,
@@ -1002,12 +996,13 @@ export const PromptInputSubmit = ({
   // otherwise it submits. Enter still queues a follow-up during a run, so the
   // composer never loses the typed text.
   const canStop = isGenerating && onStop !== undefined;
-  let icon = <ArrowUpIcon className="size-4" />;
-  if (canStop) {
-    icon = <SquareIcon className="size-4" />;
-  } else if (status === "error") {
-    icon = <XIcon className="size-4" />;
-  }
+  // Error state still submits a fresh turn (the inline stream error owns
+  // retry/dismiss messaging), so the control keeps its normal submit icon.
+  const icon = canStop ? (
+    <SquareIcon className="size-4" />
+  ) : (
+    <ArrowUpIcon className="size-4" />
+  );
 
   return (
     <InputGroupButton

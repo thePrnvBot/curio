@@ -2,6 +2,7 @@ import { CodeBlock } from "@curio/ui/components/ai-elements/code-block";
 import {
   Tool,
   ToolContent,
+  ToolErrorDisplay,
   ToolHeader,
   ToolInput,
 } from "@curio/ui/components/ai-elements/tool";
@@ -10,6 +11,7 @@ import { Option } from "effect";
 import { ExternalLinkIcon, GlobeIcon, SearchIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { toolFailureMessage } from "@/utils/chat-error-state";
 import {
   toWebReadToolOutput,
   toWebReadToolUrl,
@@ -138,9 +140,13 @@ function webToolContent(part: ToolUIPart, toolName: string): ReactNode {
     return null;
   }
   // Without a committed output the card is pure "running" chrome; once one
-  // arrives, the card stays (possibly empty if the payload fails decode).
+  // arrives, the card stays and malformed payloads show a readable fallback.
   const body = webToolBody(toolName, part.output);
-  if (Option.isNone(body) && part.output === undefined) {
+  if (
+    Option.isNone(body) &&
+    part.output === undefined &&
+    part.state !== "output-available"
+  ) {
     return null;
   }
 
@@ -152,7 +158,15 @@ function webToolContent(part: ToolUIPart, toolName: string): ReactNode {
       {toolName === "web_search" && (
         <SearchIcon className="text-muted-foreground mt-0.5 size-3.5 shrink-0" />
       )}
-      <div className="min-w-0 flex-1">{Option.getOrElse(body, () => null)}</div>
+      <div className="min-w-0 flex-1">
+        {Option.getOrElse(body, () => (
+          <p className="text-muted-foreground text-xs">
+            {toolName === "web_search"
+              ? "The search result could not be read."
+              : "The page result could not be read."}
+          </p>
+        ))}
+      </div>
     </div>
   );
 }
@@ -189,11 +203,11 @@ function webToolInputSummary(
 }
 
 export function WebToolView({ part }: { part: ToolUIPart }) {
-  const { errorText, input, state, toolCallId, type } = part;
+  const { input, state, toolCallId, type } = part;
   // isToolUIPart guarantees type === `tool-${string}`.
   const toolName = type.slice("tool-".length);
   const label = WEB_TOOL_LABELS[toolName] ?? toolName;
-  const hasError = typeof errorText === "string" && errorText.length > 0;
+  const hasFailure = state === "output-error" || state === "output-denied";
 
   return (
     <Tool key={toolCallId}>
@@ -205,12 +219,19 @@ export function WebToolView({ part }: { part: ToolUIPart }) {
             summary={webToolInputSummary(toolName, input)}
           />
         )}
-        {hasError && (
-          <p className="bg-destructive/10 text-destructive ring-destructive/20 rounded-md p-3 text-xs ring-1">
-            {errorText}
-          </p>
+        {hasFailure ? (
+          <ToolErrorDisplay>
+            {toolFailureMessage(part, {
+              denied: "This web tool call was not approved.",
+              error:
+                toolName === "web_search"
+                  ? "The web search failed."
+                  : "The page could not be read.",
+            })}
+          </ToolErrorDisplay>
+        ) : (
+          webToolContent(part, toolName)
         )}
-        {!hasError && webToolContent(part, toolName)}
       </ToolContent>
     </Tool>
   );
