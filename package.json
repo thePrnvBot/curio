@@ -10,12 +10,9 @@
     "dev": "pnpm --filter web dev",
     "build": "pnpm --filter web build",
     "check-types": "pnpm -r check-types",
-    "check": "ultracite check && vp run -r check-types && pnpm test",
+    "check": "ultracite check && pnpm check-types",
     "lint": "oxlint",
     "format": "oxfmt",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage",
     "staged": "vp staged",
     "hooks:setup": "vp config",
     "dev:web": "pnpm --filter web dev",
@@ -31,18 +28,12 @@
   },
   "devDependencies": {
     "@curio/config": "workspace:*",
-    "@testing-library/jest-dom": "^7.0.1",
-    "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.6",
-    "@vitest/coverage-v8": "^5.1.1",
-    "happy-dom": "^21.0.4",
-    "jsdom": "^31.0.1",
     "oxfmt": "^0.79.0",
     "oxlint": "^1.94.0",
     "typescript": "catalog:",
     "ultracite": "8.3.0",
-    "vite-plus": "0.3.1",
-    "vitest": "^5.1.1"
+    "vite-plus": "0.3.1"
   },
   "packageManager": "pnpm@11.8.0"
 }

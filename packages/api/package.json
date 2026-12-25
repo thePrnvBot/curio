@@ -6,9 +6,7 @@
     "./*": "./src/*.ts"
   },
   "scripts": {
-    "check-types": "tsc --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "check-types": "tsc --noEmit"
   },
   "dependencies": {
     "@ai-sdk/openai": "catalog:",
@@ -25,8 +23,6 @@
   },
   "devDependencies": {
     "@curio/config": "workspace:*",
-    "jsdom": "^31.0.1",
-    "typescript": "catalog:",
-    "vitest": "^5.1.1"
+    "typescript": "catalog:"
   }
 }

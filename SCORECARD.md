@@ -2,6 +2,8 @@
 
 Generated: 2026-11-07
 
+> Current status: the automated test suite and its runner configuration were removed at the user's request. Historical iteration entries below describe the repository before that removal; current CI runs lint and type checks only.
+
 ## Iteration 1 — Initial State
 
 | Category | Score | Notes |
@@ -309,8 +311,7 @@ pnpm test        # 98 files, 821 tests — PASSED
 ## Remaining Future Work
 
 - Move abort controllers/run coordination and rate-limit buckets to a shared store for multi-instance deployments.
-- Add tRPC router and SSE replay integration tests against a disposable Postgres (the drift test covers schema/snapshot agreement, not query behavior).
+- Reintroduce automated tests only if the project later chooses to maintain a test suite; include tRPC router and SSE replay integration coverage.
 - Adopt Vite+ 1.x once the host allows its native binding; the security-floor overrides and upgrade path are already in place.
-- Revisit vitest environment reuse (`vmThreads`) if upstream adds Web Streams to the VM sandbox.
 - Extract `rowToMessageRecord` from the chat store to pin the full message projection, not only the role degrade.
 - Consider workspace-level chunk budgets now that the landing shader is deleted and Shiki grammars are lazy; remaining large chunks are intentional (local voice worker, ONNX wasm, heavy language grammars).

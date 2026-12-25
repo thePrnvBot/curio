@@ -15,15 +15,11 @@ When writing Effect code, consult the installed package sources under `node_modu
   - Public contract methods return `Effect<Success, ErrorUnion>` with requirements `R = never`: dependencies belong at Layer construction (`composition/runtime.ts`), never in the service interface.
   - When several stores share an error-wrapping shape, use the shared parameterized helper in `infrastructure/store-errors.ts` instead of re-implementing it; it preserves lookup failures (`ChatNotFound`-style) so ownership conflicts map to 404, not 500.
 
-## Testing
+## Validation
 
-- Tests run with Vitest through a workspace config (`vitest.config.ts` at the root, project configs under `packages/db/vitest.config.ts`, `packages/api/vitest.config.ts` and `apps/web/vitest.config.ts`).
-- Run the full suite with `pnpm test` and coverage with `pnpm test:coverage`.
-- `apps/web` tests use `jsdom` and `@testing-library/jest-dom` (setup in `apps/web/src/test/setup.ts`).
-- The three local gates are `pnpm lint`, `pnpm check-types`, and `pnpm test`; run all three before committing. CI (`.github/workflows/ci.yml`) runs the same trio server-side on push and pull request.
-- Do not configure Vitest to pass when no tests are found: an empty suite must fail the gate instead of passing vacuously.
-- When adding new pure helpers (e.g. parsers, validators, URL filters), export them and add unit tests in the same directory using the existing `.test.ts` convention.
-- `packages/db` includes a drift test that compares the Drizzle schema against the newest migration snapshot; if it fails after a schema change, run `pnpm db:generate` and commit the migration.
+- The repository currently has no automated test suite. Do not add test-runner configuration or test-only dependencies unless the project explicitly reinstates automated tests.
+- Run `pnpm lint` and `pnpm check-types` before committing. CI (`.github/workflows/ci.yml`) runs both gates on push and pull request.
+- After a database schema change, run `pnpm db:generate`, review and commit the generated migration, then use `pnpm db:push` for push-managed local databases.
 - Local databases are **push-managed** (created with `drizzle-kit push`, no migration history), so `db:migrate` will fail on them with "already exists". After a schema change run `pnpm db:push` to apply it locally; the generated migration is for deployed databases.
 
 ## Dependencies

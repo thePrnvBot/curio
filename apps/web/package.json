@@ -7,8 +7,6 @@
     "serve": "vite preview",
     "dev": "vite dev",
     "check-types": "vite build && tsc --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest",
     "auth:generate": "pnpm dlx auth@latest generate --config src/services.ts --output ../../packages/db/src/schema/auth.ts --yes"
   },
   "dependencies": {
@@ -19,7 +17,6 @@
     "@curio/auth": "workspace:*",
     "@curio/db": "workspace:*",
     "@curio/ui": "workspace:*",
-    "@fontsource-variable/geist": "^5.3.0",
     "@huggingface/transformers": "3.8.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-form": "^1.33.5",
@@ -32,8 +29,6 @@
     "@trpc/tanstack-react-query": "^11.29.5",
     "ai": "catalog:",
     "better-auth": "catalog:",
-    "class-variance-authority": "^0.7.1",
-    "cn": "catalog:",
     "dotenv": "^18.0.10",
     "effect": "catalog:",
     "kokoro-js": "^1.2.1",
@@ -52,15 +47,11 @@
     "@curio/config": "workspace:*",
     "@tanstack/react-query-devtools": "^5.108.0",
     "@tanstack/react-router-devtools": "^1.167.3",
-    "@testing-library/dom": "^10.4.2",
-    "@testing-library/react": "^16.3.3",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "^6.3.0",
-    "jsdom": "^31.0.1",
     "shadcn": "^4.23.0",
     "typescript": "catalog:",
-    "vite": "^8.3.4",
-    "web-vitals": "^6.2.3"
+    "vite": "^8.3.4"
   }
 }
