@@ -12,9 +12,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { LogInIcon } from "lucide-react";
 import type { ReactElement } from "react";
+import { useState } from "react";
+import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
 import { resetChatRuntime } from "@/utils/chat-runtime";
+import { logger } from "@/utils/logger";
 import { playInteractionCue } from "@/utils/sound";
 
 function AccountMenuContent({
@@ -24,6 +27,31 @@ function AccountMenuContent({
 }): ReactElement {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const displayName = session.user.name?.trim() || session.user.email;
+
+  async function signOut(): Promise<void> {
+    setIsSigningOut(true);
+    try {
+      const { error } = await authClient.signOut();
+      if (error === null) {
+        playInteractionCue("close", { emphasis: "subtle" });
+        resetChatRuntime();
+        queryClient.clear();
+        await navigate({ to: "/" });
+      } else {
+        logger.warn("Sign out request failed", error);
+        toast.error(
+          error.message || error.statusText || "Couldn't sign out. Try again."
+        );
+      }
+    } catch (error: unknown) {
+      logger.warn("Sign out failed unexpectedly", error);
+      toast.error("Couldn't sign out. Check your connection and try again.");
+    }
+    setIsSigningOut(false);
+  }
+
   return (
     <DropdownMenuContent className="bg-card">
       <DropdownMenuGroup>
@@ -32,7 +60,7 @@ function AccountMenuContent({
           informational. */}
         <div className="px-2 pt-1.5 pb-1 text-left">
           <p className="text-foreground truncate text-[13px] font-medium">
-            {session.user.name}
+            {displayName}
           </p>
           <p className="text-muted-foreground truncate text-xs">
             {session.user.email}
@@ -40,23 +68,15 @@ function AccountMenuContent({
         </div>
         <DropdownMenuSeparator />
         <DropdownMenuItem
+          disabled={isSigningOut}
           variant="destructive"
           onClick={() => {
-            playInteractionCue("close", { emphasis: "subtle" });
-            authClient.signOut({
-              fetchOptions: {
-                onSuccess: () => {
-                  resetChatRuntime();
-                  queryClient.clear();
-                  navigate({
-                    to: "/",
-                  });
-                },
-              },
-            });
+            if (!isSigningOut) {
+              void signOut();
+            }
           }}
         >
-          Sign out
+          {isSigningOut ? "Signing out…" : "Sign out"}
         </DropdownMenuItem>
       </DropdownMenuGroup>
     </DropdownMenuContent>
@@ -109,11 +129,15 @@ export default function UserMenu({
     );
   }
 
+  const displayName = session.user.name?.trim() || session.user.email;
+
   if (compact) {
     // A 1.75rem circle with the name's initial: same fixed footprint as the
     // dock's other elements. Its dropdown is anchored to the circle and
     // keeps the library's own min-width floor for the email content.
-    const initial = (session.user.name ?? "C").slice(0, 1).toUpperCase();
+    const initial = (session.user.name?.trim() || session.user.email)
+      .slice(0, 1)
+      .toUpperCase();
     return (
       <DropdownMenu>
         <DropdownMenuTrigger
@@ -138,12 +162,13 @@ export default function UserMenu({
       <DropdownMenuTrigger
         render={
           <Button
+            aria-label="Open account menu"
             className="max-w-40 min-w-32 truncate rounded-full"
             variant="outline"
           />
         }
       >
-        {session.user.name}
+        {displayName}
       </DropdownMenuTrigger>
       <AccountMenuContent session={session} />
     </DropdownMenu>

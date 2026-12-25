@@ -14,18 +14,11 @@ import { Button } from "@curio/ui/components/button";
 import { Input } from "@curio/ui/components/input";
 import { Skeleton } from "@curio/ui/components/skeleton";
 import { Textarea } from "@curio/ui/components/textarea";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@curio/ui/components/tooltip";
 import { cn } from "@curio/ui/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   ChevronDownIcon,
-  InfoIcon,
   MonitorIcon,
   MoonStarIcon,
   SunIcon,
@@ -39,6 +32,7 @@ import { SettingsAccountSection } from "@/components/account/settings-account-se
 import { PageContainer, PageHeader } from "@/components/page-layout";
 import { AppPageSkeleton } from "@/components/page-skeletons";
 import { getRuntimeSettings } from "@/functions/get-runtime-settings";
+import { logger } from "@/utils/logger";
 import { createRouteHead } from "@/utils/route-head";
 import {
   disableInteractionSounds,
@@ -64,10 +58,12 @@ import {
   saveVoicePreferences,
   subscribeToVoiceModelDownload,
   subscribeToVoicePreferences,
+  subscribeToVoiceStatus,
   warmVoiceWorker,
 } from "@/utils/voice/voice-manager";
 import type {
   VoiceGpuPreference,
+  VoiceManagerStatus,
   VoiceModelDownloadState,
   VoicePreferences,
 } from "@/utils/voice/voice-manager";
@@ -136,9 +132,8 @@ interface ProviderFormState {
 
 /* ------------------------------- row layout ------------------------------- */
 
-/** Vercel-style settings row: title on the left (with the explanation hidden
- * behind a hover ⓘ icon), the one control that belongs to the setting on the
- * right, hairline dividers between rows. No cards, no boxed panels. */
+/** One setting per row, with persistent help text and a single control group.
+ * Hairline dividers keep the page quiet without hiding explanations on hover. */
 function SettingsRow({
   children,
   description,
@@ -151,25 +146,8 @@ function SettingsRow({
   return (
     <div className="grid gap-3 py-6 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] md:gap-12">
       <div>
-        <div className="flex items-center gap-1.5">
-          <h3 className="text-foreground text-[13px] font-medium">{title}</h3>
-          <TooltipProvider delay={120}>
-            <Tooltip>
-              <TooltipTrigger
-                aria-label={`About ${title}`}
-                className="focus-visible:ring-ring/60 text-muted-foreground/50 hover:text-muted-foreground inline-flex cursor-help items-center rounded-sm outline-none focus-visible:ring-2"
-              >
-                <InfoIcon aria-hidden="true" className="size-3.5" />
-              </TooltipTrigger>
-              <TooltipContent className="text-left leading-relaxed" side="top">
-                {description}
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        </div>
-        {/* Touch and narrow screens have no hover tooltip, so keep the
-            explanation readable there instead of hiding it behind the icon. */}
-        <p className="text-muted-foreground mt-1.5 text-xs leading-5 md:hidden">
+        <h3 className="text-foreground text-[13px] font-medium">{title}</h3>
+        <p className="text-muted-foreground mt-1.5 max-w-md text-xs leading-5">
           {description}
         </p>
       </div>
@@ -218,14 +196,14 @@ function SegmentedControl({
   return (
     <fieldset
       aria-label={ariaLabel}
-      className="border-border bg-background inline-flex h-8 items-stretch divide-x overflow-hidden rounded-lg border"
+      className="border-border bg-background inline-flex h-11 max-w-full items-stretch divide-x overflow-x-auto rounded-lg border sm:h-8"
     >
       {options.map((option) => {
         const isActive = value === option.value;
         return (
           <button
             aria-pressed={isActive}
-            className={`focus-visible:ring-ring flex min-w-0 items-center justify-center gap-1.5 px-3 text-xs font-medium whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none ${
+            className={`focus-visible:ring-ring flex min-w-0 items-center justify-center gap-1.5 px-3 text-xs font-medium whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset ${
               isActive
                 ? "bg-muted text-foreground"
                 : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
@@ -245,7 +223,7 @@ function SegmentedControl({
   );
 }
 
-/** Minimal switch: track + knob, no surrounding chrome. */
+/** Minimal switch with a full 44px activation area around the visual track. */
 function SettingSwitch({
   ariaLabel,
   checked,
@@ -261,19 +239,29 @@ function SettingSwitch({
     <button
       aria-checked={checked}
       aria-label={ariaLabel}
-      className={`focus-visible:ring-ring/40 relative h-5 w-9 shrink-0 rounded-full transition-colors outline-none focus-visible:ring-2 ${
-        checked ? "bg-brand" : "bg-input"
-      } ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
+      className={cn(
+        "focus-visible:ring-ring/40 inline-flex size-11 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2",
+        disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+      )}
       disabled={disabled}
       onClick={onToggle}
       role="switch"
       type="button"
     >
       <span
-        className={`bg-background absolute top-0.5 left-0.5 rounded-full shadow-xs transition-transform ${
-          checked ? "translate-x-4" : "translate-x-0"
-        } size-4`}
-      />
+        aria-hidden="true"
+        className={cn(
+          "relative h-5 w-9 rounded-full transition-colors",
+          checked ? "bg-brand" : "bg-input"
+        )}
+      >
+        <span
+          className={cn(
+            "bg-background absolute top-0.5 left-0.5 size-4 rounded-full shadow-xs transition-transform",
+            checked ? "translate-x-4" : "translate-x-0"
+          )}
+        />
+      </span>
     </button>
   );
 }
@@ -352,6 +340,50 @@ function gpuStatusMessage(detection: VoiceGpuDetection | null): string | null {
   return "These are the graphics cards this browser can use for narration. On Windows, Chrome uses a single card for the whole browser; to prefer your faster card, set Chrome to High performance under Windows Settings → System → Display → Graphics.";
 }
 
+function NarrationGpuOptions({
+  detectionFailed,
+  enabled,
+  gpuDetection,
+  gpuPreference,
+}: {
+  detectionFailed: boolean;
+  enabled: boolean;
+  gpuDetection: VoiceGpuDetection | null;
+  gpuPreference: VoiceGpuPreference;
+}): ReactElement {
+  if (!enabled) {
+    return (
+      <option value={gpuPreference}>Enable narration to choose a GPU</option>
+    );
+  }
+
+  const adapters = gpuDetection?.adapters ?? [];
+  const currentGpuIsListed =
+    gpuPreference === "wasm" ||
+    adapters.some((adapter) => adapter.id === gpuPreference);
+  return (
+    <>
+      {detectionFailed ? (
+        <option value="">GPU detection unavailable</option>
+      ) : null}
+      {!detectionFailed && gpuDetection === null ? (
+        <option value="">Looking for graphics cards…</option>
+      ) : null}
+      {adapters.map((adapter) => (
+        <option key={adapter.id} value={adapter.id}>
+          {adapter.name}
+        </option>
+      ))}
+      {currentGpuIsListed ? null : (
+        <option value={gpuPreference}>
+          {voiceGpuFallbackLabel(gpuPreference)}
+        </option>
+      )}
+      <option value="wasm">CPU only (slower)</option>
+    </>
+  );
+}
+
 /**
  * One-time Kokoro model download disclosure: nothing is fetched until the
  * learner accepts it here. After consent, the row reports download progress
@@ -365,10 +397,12 @@ function acceptVoiceDownload(): void {
 
 function NarrationModelDownloadDisclosure({
   consented,
+  failure,
   onAccept,
   state,
 }: {
   consented: boolean;
+  failure: string | null;
   onAccept: () => void;
   state: VoiceModelDownloadState;
 }): ReactElement | null {
@@ -386,16 +420,44 @@ function NarrationModelDownloadDisclosure({
       </div>
     );
   }
-  let statusText = "Preparing the narration voice…";
-  if (state.kind === "ready") {
-    statusText = "Narration voice is downloaded and ready.";
-  } else if (state.kind === "loading") {
-    statusText =
-      state.percent === 0
-        ? "Preparing the narration voice…"
-        : `Downloading narration voice… ${state.percent}%`;
+  if (failure !== null) {
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-3" role="alert">
+        <p className="text-destructive text-xs">
+          Couldn’t download the narration voice. Check your connection and try
+          again.
+        </p>
+        <Button onClick={onAccept} size="sm" variant="outline">
+          Retry download
+        </Button>
+      </div>
+    );
   }
-  return <p className="text-muted-foreground mt-3 text-xs">{statusText}</p>;
+
+  if (state.kind === "loading") {
+    return (
+      <output className="mt-3 block space-y-2">
+        <p className="text-muted-foreground text-xs">
+          {state.percent === 0
+            ? "Preparing the narration voice…"
+            : "Downloading the narration voice…"}
+        </p>
+        <progress
+          aria-label="Narration voice download progress"
+          className="accent-brand block h-1 w-full max-w-xs"
+          max={100}
+          value={state.percent}
+        />
+      </output>
+    );
+  }
+  return (
+    <output className="text-muted-foreground mt-3 block text-xs">
+      {state.kind === "ready"
+        ? "Narration voice is downloaded and ready."
+        : "Preparing the narration voice…"}
+    </output>
+  );
 }
 
 function compareVoiceGrades(first: string, second: string): number {
@@ -602,15 +664,16 @@ function ModelProviderSection(): ReactElement {
     setForm(next);
   }
 
+  const providerSettings = settingsQuery.data;
   // Initialize the form from the server settings once; deriving this from
   // the query data during render would reset user edits on every render.
   // The update is scheduled in a rAF so React Compiler does not see it as a
   // synchronous setState inside the effect.
   useEffect(() => {
-    if (formInitialized || settingsQuery.data === undefined) {
+    if (formInitialized || providerSettings === undefined) {
       return;
     }
-    const { data } = settingsQuery;
+    const data = providerSettings;
     const frame = requestAnimationFrame(() => {
       setFormInitialized(true);
       if (data === null) {
@@ -625,7 +688,7 @@ function ModelProviderSection(): ReactElement {
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [formInitialized, settingsQuery]);
+  }, [formInitialized, providerSettings]);
 
   const setSettingsMutation = useMutation(
     trpc.modelSettings.set.mutationOptions()
@@ -1000,11 +1063,16 @@ function SettingsRoute(): ReactElement {
   const [voiceCatalogState, setVoiceCatalogState] = useState<
     "loading" | "ready" | "error"
   >(() => (getVoiceCatalogSnapshot() === null ? "loading" : "ready"));
+  const [voiceCatalogAttempt, setVoiceCatalogAttempt] = useState(0);
   const [gpuDetection, setGpuDetection] = useState<VoiceGpuDetection | null>(
     null
   );
+  const [gpuDetectionFailed, setGpuDetectionFailed] = useState(false);
   const [voiceDownloadState, setVoiceDownloadState] =
     useState<VoiceModelDownloadState>(getVoiceModelDownloadState);
+  const [voiceStatus, setVoiceStatus] = useState<VoiceManagerStatus>({
+    kind: "idle",
+  });
 
   // Hydration guard + initial sound preference read; these are client-only
   // values so they must be set after mount. The initial reads are scheduled
@@ -1025,7 +1093,7 @@ function SettingsRoute(): ReactElement {
   // Static catalogs are already ready on first paint; async providers still
   // resolve after mount and keep the select disabled until then.
   useEffect(() => {
-    if (getVoiceCatalogSnapshot() !== null) {
+    if (voiceCatalogAttempt === 0 && getVoiceCatalogSnapshot() !== null) {
       return;
     }
     let cancelled = false;
@@ -1036,7 +1104,8 @@ function SettingsRoute(): ReactElement {
           setVoiceCatalog(catalog);
           setVoiceCatalogState("ready");
         }
-      } catch {
+      } catch (error: unknown) {
+        logger.warn("Failed to load narration voice catalog", error);
         if (!cancelled) {
           setVoiceCatalogState("error");
         }
@@ -1046,7 +1115,7 @@ function SettingsRoute(): ReactElement {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [voiceCatalogAttempt]);
 
   // Adapter discovery only powers option labels; the preference is a WebGPU
   // power hint, not an adapter index (the web API has no such thing). It is
@@ -1059,9 +1128,17 @@ function SettingsRoute(): ReactElement {
     }
     let cancelled = false;
     void (async () => {
-      const detection = await detectVoiceGpus();
-      if (!cancelled) {
-        setGpuDetection(detection);
+      try {
+        const detection = await detectVoiceGpus();
+        if (!cancelled) {
+          setGpuDetection(detection);
+          setGpuDetectionFailed(false);
+        }
+      } catch (error: unknown) {
+        logger.warn("Failed to detect narration GPUs", error);
+        if (!cancelled) {
+          setGpuDetectionFailed(true);
+        }
       }
     })();
     return () => {
@@ -1073,10 +1150,16 @@ function SettingsRoute(): ReactElement {
   // disclosure in this row; the background service warms the worker the
   // moment consent lands. Progress comes straight from the worker.
   const narrationModelConsented = hasVoiceDownloadConsent();
-  useEffect(
-    () => subscribeToVoiceModelDownload(setVoiceDownloadState),
-    []
-  );
+  useEffect(() => {
+    const unsubscribeDownload = subscribeToVoiceModelDownload(
+      setVoiceDownloadState
+    );
+    const unsubscribeStatus = subscribeToVoiceStatus(setVoiceStatus);
+    return () => {
+      unsubscribeDownload();
+      unsubscribeStatus();
+    };
+  }, []);
 
   async function toggleSound(): Promise<void> {
     if (soundState.kind === "enabled") {
@@ -1105,13 +1188,12 @@ function SettingsRoute(): ReactElement {
   }
 
   const isNarrationEnabled = narrationPreferences.enabled;
-  const gpuAdapters = gpuDetection?.adapters ?? [];
-  const gpuStatus = gpuStatusMessage(gpuDetection);
-  const currentGpuIsListed =
-    narrationPreferences.gpuPreference === "wasm" ||
-    gpuAdapters.some(
-      (adapter) => adapter.id === narrationPreferences.gpuPreference
-    );
+  let gpuStatus: string | null = null;
+  if (isNarrationEnabled) {
+    gpuStatus = gpuDetectionFailed
+      ? "Could not inspect graphics cards. The browser's default will be used."
+      : gpuStatusMessage(gpuDetection);
+  }
 
   return (
     <div className="-mt-14 min-h-0 flex-1 overflow-y-auto overscroll-none">
@@ -1162,7 +1244,7 @@ function SettingsRoute(): ReactElement {
               title="Interaction sounds"
             >
               {soundState.kind === "uninitialized" ? (
-                <Skeleton className="h-5 w-9" />
+                <Skeleton className="my-3 h-5 w-9 rounded-full" />
               ) : (
                 <SettingSwitch
                   ariaLabel="Interaction sounds"
@@ -1285,12 +1367,38 @@ function SettingsRoute(): ReactElement {
                   </SettingsSelect>
                 </div>
               )}
+              {voiceCatalogState === "error" ? (
+                <div
+                  className="mt-3 flex flex-wrap items-center gap-3"
+                  role="alert"
+                >
+                  <p className="text-destructive text-xs">
+                    Couldn’t load the narration voices.
+                  </p>
+                  <Button
+                    onClick={() => {
+                      setVoiceCatalogState("loading");
+                      setVoiceCatalogAttempt((attempt) => attempt + 1);
+                    }}
+                    size="sm"
+                    variant="outline"
+                  >
+                    Retry voices
+                  </Button>
+                </div>
+              ) : null}
               {/* Model download disclosure: nothing is fetched until the
                 learner says yes here, once. Rendered post-hydration only —
                 the consent flag lives in localStorage. */}
               {soundState.kind !== "uninitialized" && isNarrationEnabled ? (
                 <NarrationModelDownloadDisclosure
                   consented={narrationModelConsented}
+                  failure={
+                    voiceDownloadState.kind !== "ready" &&
+                    voiceStatus.kind === "voice-failed"
+                      ? voiceStatus.message
+                      : null
+                  }
                   onAccept={acceptVoiceDownload}
                   state={voiceDownloadState}
                 />
@@ -1317,22 +1425,12 @@ function SettingsRoute(): ReactElement {
                   }}
                   value={narrationPreferences.gpuPreference}
                 >
-                  {gpuDetection === null ? (
-                    <option value="">Looking for graphics cards…</option>
-                  ) : null}
-                  {gpuAdapters.map((adapter) => (
-                    <option key={adapter.id} value={adapter.id}>
-                      {adapter.name}
-                    </option>
-                  ))}
-                  {currentGpuIsListed ? null : (
-                    <option value={narrationPreferences.gpuPreference}>
-                      {voiceGpuFallbackLabel(
-                        narrationPreferences.gpuPreference
-                      )}
-                    </option>
-                  )}
-                  <option value="wasm">CPU only (slower)</option>
+                  <NarrationGpuOptions
+                    detectionFailed={gpuDetectionFailed}
+                    enabled={isNarrationEnabled}
+                    gpuDetection={gpuDetection}
+                    gpuPreference={narrationPreferences.gpuPreference}
+                  />
                 </SettingsSelect>
                 {gpuStatus === null ? null : (
                   <p className="text-muted-foreground text-xs">{gpuStatus}</p>

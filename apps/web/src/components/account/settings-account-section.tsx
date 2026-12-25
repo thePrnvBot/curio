@@ -1,6 +1,5 @@
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -205,7 +204,9 @@ function PasswordRow(): ReactElement {
           </span>
         </label>
         <label htmlFor="account-confirm-password">
-          <span className="section-label mb-1.5 block">Confirm new password</span>
+          <span className="section-label mb-1.5 block">
+            Confirm new password
+          </span>
           <Input
             aria-describedby={
               passwordsDiffer ? "account-confirm-password-error" : undefined
@@ -262,7 +263,7 @@ function SessionsRow(): ReactElement {
 
   return (
     <AccountRow title="Sessions">
-      <div className="flex max-w-md items-center justify-between gap-4">
+      <div className="flex max-w-md flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-muted-foreground text-xs">
           Ends the session on every device, including this one — useful after
           using a shared computer.
@@ -308,6 +309,8 @@ function DeleteAccountRow({
       return;
     }
     playInteractionCue("close", { emphasis: "subtle" });
+    setConfirmOpen(false);
+    setPassword("");
     resetChatRuntime();
     queryClient.clear();
     void navigate({ to: "/" });
@@ -316,7 +319,7 @@ function DeleteAccountRow({
 
   return (
     <AccountRow title="Delete account">
-      <div className="flex max-w-md items-center justify-between gap-4">
+      <div className="flex max-w-md flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-muted-foreground text-xs">
           Deleting your account removes your chats and courses permanently. This
           cannot be undone.
@@ -336,10 +339,14 @@ function DeleteAccountRow({
 
       <AlertDialog
         onOpenChange={(open) => {
-          if (open) {
+          if (isDeleting) {
             return;
           }
-          setConfirmOpen(false);
+          setConfirmOpen(open);
+          if (!open) {
+            setPassword("");
+            setDeleteError(null);
+          }
         }}
         open={confirmOpen}
       >
@@ -356,6 +363,10 @@ function DeleteAccountRow({
               Confirm with your password
             </span>
             <Input
+              aria-describedby={
+                deleteError === null ? undefined : "account-delete-error"
+              }
+              aria-invalid={deleteError !== null}
               aria-label="Password to confirm account deletion"
               autoComplete="current-password"
               autoFocus
@@ -369,10 +380,17 @@ function DeleteAccountRow({
             />
           </label>
           {deleteError === null ? null : (
-            <p className="text-destructive text-sm">{deleteError}</p>
+            <p
+              className="text-destructive text-sm"
+              id="account-delete-error"
+              role="alert"
+            >
+              {deleteError}
+            </p>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel
+              disabled={isDeleting}
               onClick={() => {
                 setConfirmOpen(false);
                 setPassword("");
@@ -380,15 +398,16 @@ function DeleteAccountRow({
             >
               Keep my account
             </AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive/10 text-destructive hover:bg-destructive/20"
+            <Button
+              aria-busy={isDeleting}
               disabled={password === "" || isDeleting}
               onClick={() => {
                 void deleteAccount();
               }}
+              variant="destructive"
             >
               {isDeleting ? "Deleting…" : "Delete everything"}
-            </AlertDialogAction>
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

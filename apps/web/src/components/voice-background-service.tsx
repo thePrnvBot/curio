@@ -8,6 +8,7 @@ import {
 import { runVoiceBackgroundSweep } from "@/utils/voice/voice-background";
 import {
   getOrSynthesizeUtterance,
+  hasCachedUtterance,
   isForegroundNarrationActive,
   readVoicePreferences,
   restartVoiceWorker,
@@ -117,9 +118,14 @@ export function VoiceBackgroundService(): null {
             await trpcClient.courses.getLesson.query({ courseId, lessonId }),
           isCancelled: () => cancelled,
           listCourses: async () => await trpcClient.courses.list.query(),
+          isCached: (text) => hasCachedUtterance(text, readVoicePreferences()),
           shouldYield: isForegroundNarrationActive,
           synthesize: (text) =>
-            getOrSynthesizeUtterance(text, readVoicePreferences()),
+            getOrSynthesizeUtterance(
+              text,
+              readVoicePreferences(),
+              "background"
+            ),
         });
         if (!result.cancelled) {
           narrationLog(

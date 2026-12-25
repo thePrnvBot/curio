@@ -388,6 +388,30 @@ export function readCachedUtteranceKeys(
   });
 }
 
+/** Selects precisely the records to evict, independently of IndexedDB key order. */
+export function selectOldestUtteranceKeys(
+  records: readonly Pick<CachedUtterance, "createdAt" | "key">[],
+  deleteCount: number
+): string[] {
+  if (deleteCount <= 0) {
+    return [];
+  }
+  return records
+    .toSorted((left, right) => {
+      if (left.createdAt !== right.createdAt) {
+        return left.createdAt - right.createdAt;
+      }
+      // Timestamp ties need a stable winner so pruning still deletes the exact
+      // requested count instead of depending on cursor implementation details.
+      if (left.key === right.key) {
+        return 0;
+      }
+      return left.key < right.key ? -1 : 1;
+    })
+    .slice(0, deleteCount)
+    .map(({ key }) => key);
+}
+
 export function writeCachedUtterance(
   record: CachedUtterance
 ): Effect.Effect<void, VoiceCacheFailedError> {
@@ -438,7 +462,7 @@ export function writeCachedUtterance(
                   cause instanceof Error ? cause.message : "cache prune failed",
               }),
         try: async () => {
-          let staleDeleted = 0;
+          const candidates: Pick<CachedUtterance, "createdAt" | "key">[] = [];
           // IndexedDB cursor iteration is callback-based; wrapping it in a
           // promise is the only way to await completion.
           // oxlint-disable-next-line promise/avoid-new
@@ -464,21 +488,22 @@ export function writeCachedUtterance(
             cursorRequest.addEventListener("success", () => {
               const cursor = cursorRequest.result;
               if (cursor === null) {
+                const keysToDelete = selectOldestUtteranceKeys(
+                  candidates,
+                  transactionCount - CACHE_MAX_ENTRIES
+                );
+                for (const key of keysToDelete) {
+                  void pruneStore.delete(key);
+                }
                 void finish(resolve);
                 return;
               }
               const candidate = cursor.value as CachedUtterance | undefined;
-              if (
-                candidate !== undefined &&
-                candidate.key !== record.key &&
-                candidate.createdAt < record.createdAt
-              ) {
-                void cursor.delete();
-                staleDeleted += 1;
-              }
-              if (staleDeleted > transactionCount - CACHE_MAX_ENTRIES) {
-                void finish(resolve);
-                return;
+              if (candidate !== undefined) {
+                candidates.push({
+                  createdAt: candidate.createdAt,
+                  key: candidate.key,
+                });
               }
               cursor.continue();
             });

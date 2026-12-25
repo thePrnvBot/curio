@@ -85,12 +85,19 @@ export function holdScreenAwake(source: WakeLockSource | null): () => void {
     return ignoreError;
   }
   let sentinel: WakeLockSentinelLike | null = null;
+  let requestInFlight = false;
   let disposed = false;
 
   const acquire = (): void => {
-    if (disposed || sentinel !== null || !source.isVisible()) {
+    if (
+      disposed ||
+      sentinel !== null ||
+      requestInFlight ||
+      !source.isVisible()
+    ) {
       return;
     }
+    requestInFlight = true;
     void (async () => {
       try {
         const next = await source.request();
@@ -106,6 +113,8 @@ export function holdScreenAwake(source: WakeLockSource | null): () => void {
         });
       } catch {
         // Refused (permissions policy, battery saver): normal idle behavior.
+      } finally {
+        requestInFlight = false;
       }
     })();
   };

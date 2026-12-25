@@ -22,6 +22,7 @@ import { KOKORO_VOICE_CATALOG } from "./voice-catalog";
 import { narrationLog } from "./voice-playback";
 import type {
   VoiceCatalogEntry,
+  VoiceRequestPriority,
   VoiceWorkerRequest,
   VoiceWorkerResponse,
 } from "./voice-worker-protocol";
@@ -57,7 +58,11 @@ export interface VoiceProvider {
   /** Lazily initialized; may download model weights on first call. */
   readonly synthesize: (
     text: string,
-    preferences: { readonly speed: number; readonly voiceId: string }
+    preferences: {
+      readonly priority: VoiceRequestPriority;
+      readonly speed: number;
+      readonly voiceId: string;
+    }
   ) => Effect.Effect<SynthesizedUtterance, VoiceSynthesisFailedError>;
   /** Voice list; must not require model weights. Providers with static
    * metadata may return the catalog synchronously for instant first paint. */
@@ -386,7 +391,7 @@ export const kokoroWebVoiceProvider: VoiceProvider = {
       nextRequestId += 1;
       const response = yield* postSynthesizeRequest({
         id: requestId,
-        priority: isForegroundNarrationActive() ? "foreground" : "background",
+        priority: preferences.priority,
         speed: preferences.speed,
         text,
         type: "synthesize",
@@ -427,9 +432,7 @@ export function getVoiceCatalogSnapshot(): readonly VoiceCatalogEntry[] | null {
   return snapshot;
 }
 
-export async function getVoiceCatalog(): Promise<
-  readonly VoiceCatalogEntry[]
-> {
+export async function getVoiceCatalog(): Promise<readonly VoiceCatalogEntry[]> {
   const catalog = await activeProvider.listVoices();
   cachedVoiceCatalog = catalog;
   return catalog;
@@ -554,7 +557,8 @@ export async function countCachedUtterances(
 async function synthesizeUncached(
   key: string,
   text: string,
-  preferences: VoicePreferences
+  preferences: VoicePreferences,
+  priority: VoiceRequestPriority
 ): Promise<VoiceUtterance | null> {
   const cached = await Effect.runPromise(
     // oxlint-disable-next-line promise/valid-params
@@ -591,6 +595,7 @@ async function synthesizeUncached(
   try {
     const utterance = await Effect.runPromise(
       activeProvider.synthesize(text, {
+        priority,
         speed: preferences.speed,
         voiceId: preferences.voiceId,
       })
@@ -644,7 +649,10 @@ async function synthesizeUncached(
 
 export function getOrSynthesizeUtterance(
   text: string,
-  preferences: VoicePreferences
+  preferences: VoicePreferences,
+  priority: VoiceRequestPriority = isForegroundNarrationActive()
+    ? "foreground"
+    : "background"
 ): Promise<VoiceUtterance | null> {
   if (!preferences.enabled) {
     return Promise.resolve(null);
@@ -667,7 +675,7 @@ export function getOrSynthesizeUtterance(
     }
     const synthesis = (async () => {
       try {
-        return await synthesizeUncached(key, spokenText, preferences);
+        return await synthesizeUncached(key, spokenText, preferences, priority);
       } finally {
         inFlightUtterances.delete(key);
       }

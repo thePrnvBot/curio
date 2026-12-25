@@ -1,10 +1,10 @@
-import { IconLoader } from "@tabler/icons-react";
 import { cn } from "cn";
+import { LoaderCircleIcon } from "lucide-react";
 import * as React from "react";
 
 function Spinner({ className, stroke, ...props }: React.ComponentProps<"svg">) {
   return (
-    <IconLoader
+    <LoaderCircleIcon
       data-slot="spinner"
       role="status"
       aria-label="Loading"

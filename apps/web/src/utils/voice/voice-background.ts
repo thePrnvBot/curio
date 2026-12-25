@@ -42,6 +42,8 @@ export interface VoiceBackgroundSweepDeps {
     readonly courseId: string;
     readonly lessonId: string;
   }) => Promise<CourseLessonDetail>;
+  /** Cache-presence probe that avoids materializing audio on repeat sweeps. */
+  readonly isCached?: (text: string) => Promise<boolean>;
   readonly listCourses: () => Promise<readonly CourseSummary[]>;
   /** True while user-facing narration is playing; the sweep pauses between
    * lines so playback never queues behind background prefetch work. */
@@ -157,6 +159,10 @@ export async function runVoiceBackgroundSweep(
           continue;
         }
         seenSentences.add(sentence);
+        // oxlint-disable-next-line no-await-in-loop -- cache probes share the ordered prefill lane
+        if (deps.isCached !== undefined && (await deps.isCached(sentence))) {
+          continue;
+        }
         // oxlint-disable-next-line no-await-in-loop -- pause point between lines
         await waitForClearLane(deps, cancelled);
         if (cancelled()) {
