@@ -1,12 +1,12 @@
 "use client";
 
 import {
-  IconCircleCheck,
-  IconInfoCircle,
-  IconAlertTriangle,
-  IconAlertOctagon,
-  IconLoader,
-} from "@tabler/icons-react";
+  CircleCheckIcon,
+  InfoIcon,
+  LoaderCircleIcon,
+  OctagonAlertIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import { useTheme } from "next-themes";
 import * as React from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
@@ -23,11 +23,16 @@ const Toaster = ({ ...props }: ToasterProps) => {
       theme={toasterTheme}
       className="toaster group"
       icons={{
-        success: <IconCircleCheck className="size-4" />,
-        info: <IconInfoCircle className="size-4" />,
-        warning: <IconAlertTriangle className="size-4" />,
-        error: <IconAlertOctagon className="size-4" />,
-        loading: <IconLoader className="size-4 animate-spin" />,
+        success: <CircleCheckIcon aria-hidden="true" className="size-4" />,
+        info: <InfoIcon aria-hidden="true" className="size-4" />,
+        warning: <TriangleAlertIcon aria-hidden="true" className="size-4" />,
+        error: <OctagonAlertIcon aria-hidden="true" className="size-4" />,
+        loading: (
+          <LoaderCircleIcon
+            aria-hidden="true"
+            className="size-4 animate-spin"
+          />
+        ),
       }}
       style={
         {

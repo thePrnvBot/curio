@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@curio/ui/components/button";
-import { fnv1a32 } from "@curio/ui/lib/hash";
 import { cn } from "cn";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import type { ComponentProps, CSSProperties, HTMLAttributes } from "react";
@@ -15,111 +14,21 @@ import {
   useRef,
   useState,
 } from "react";
+
+import {
+  getCachedTokens,
+  getTokensCacheKey,
+  createRawTokens,
+  highlightCode,
+  isHighlightableLanguage,
+} from "../../lib/ai-elements/code-highlighter";
 import type {
   BundledLanguage,
-  HighlighterGeneric,
-  LanguageInput,
   ThemedToken,
-  ThemeInput,
-} from "shiki";
-import { createBundledHighlighter } from "shiki/core";
-import { createOnigurumaEngine } from "shiki/engine/oniguruma";
+  TokenizedCode,
+} from "../../lib/ai-elements/code-highlighter";
 
-/** Re-exported so app code can type Shiki languages without importing shiki directly. */
-export type { BundledLanguage };
-
-/**
- * Fine-grained Shiki bundle: only the grammars the Director actually emits
- * are in the graph, dynamically imported per language. The default `shiki`
- * entry point bundles every grammar (hundreds of chunks, several MB); this
- * keeps the editor payload to the languages we support and loads each one on
- * demand.
- */
-const LANGUAGE_LOADERS = {
-  bash: () => import("shiki/langs/bash.mjs").then((module) => module.default),
-  c: () => import("shiki/langs/c.mjs").then((module) => module.default),
-  cpp: () => import("shiki/langs/cpp.mjs").then((module) => module.default),
-  csharp: () =>
-    import("shiki/langs/csharp.mjs").then((module) => module.default),
-  css: () => import("shiki/langs/css.mjs").then((module) => module.default),
-  go: () => import("shiki/langs/go.mjs").then((module) => module.default),
-  html: () => import("shiki/langs/html.mjs").then((module) => module.default),
-  java: () => import("shiki/langs/java.mjs").then((module) => module.default),
-  javascript: () =>
-    import("shiki/langs/javascript.mjs").then((module) => module.default),
-  json: () => import("shiki/langs/json.mjs").then((module) => module.default),
-  jsx: () => import("shiki/langs/jsx.mjs").then((module) => module.default),
-  markdown: () =>
-    import("shiki/langs/markdown.mjs").then((module) => module.default),
-  python: () =>
-    import("shiki/langs/python.mjs").then((module) => module.default),
-  rust: () => import("shiki/langs/rust.mjs").then((module) => module.default),
-  sql: () => import("shiki/langs/sql.mjs").then((module) => module.default),
-  tsx: () => import("shiki/langs/tsx.mjs").then((module) => module.default),
-  typescript: () =>
-    import("shiki/langs/typescript.mjs").then((module) => module.default),
-  yaml: () => import("shiki/langs/yaml.mjs").then((module) => module.default),
-} satisfies Record<string, LanguageInput>;
-
-const THEME_LOADERS = {
-  "github-dark": () =>
-    import("shiki/themes/github-dark.mjs").then((module) => module.default),
-  // Light mode uses One Light instead of GitHub Light: its darker foreground,
-  // blue-purple keywords and green strings keep contrast readable against the
-  // app's off-white surfaces instead of washing out.
-  "one-light": () =>
-    import("shiki/themes/one-light.mjs").then((module) => module.default),
-} satisfies Record<string, ThemeInput>;
-
-type SupportedLanguage = keyof typeof LANGUAGE_LOADERS;
-type SupportedTheme = keyof typeof THEME_LOADERS;
-
-const LANGUAGE_ALIASES: Record<string, SupportedLanguage> = {
-  "c#": "csharp",
-  "c++": "cpp",
-  cjs: "javascript",
-  cs: "csharp",
-  golang: "go",
-  htm: "html",
-  js: "javascript",
-  mjs: "javascript",
-  py: "python",
-  rs: "rust",
-  sh: "bash",
-  shell: "bash",
-  ts: "typescript",
-  yml: "yaml",
-  zsh: "bash",
-};
-
-function resolveSupportedLanguage(
-  language: string
-): SupportedLanguage | undefined {
-  const normalized = language.trim().toLowerCase();
-  if (normalized in LANGUAGE_LOADERS) {
-    return normalized as SupportedLanguage;
-  }
-  return LANGUAGE_ALIASES[normalized];
-}
-
-/** Languages the fine-grained bundle can highlight. */
-export const HIGHLIGHT_LANGUAGES = Object.keys(
-  LANGUAGE_LOADERS
-) as readonly SupportedLanguage[];
-
-/** True when `highlightCode` can highlight this language. */
-export function isHighlightableLanguage(language: string): boolean {
-  return resolveSupportedLanguage(language) !== undefined;
-}
-
-const createCurioHighlighter = createBundledHighlighter<
-  SupportedLanguage,
-  SupportedTheme
->({
-  engine: () => createOnigurumaEngine(import("shiki/wasm")),
-  langs: LANGUAGE_LOADERS,
-  themes: THEME_LOADERS,
-});
+export type { BundledLanguage, ThemedToken, TokenizedCode };
 
 // Shiki uses bitflags for font styles: 1=italic, 2=bold, 4=underline
 const isItalic = (fontStyle: number | undefined) => fontStyle && fontStyle & 1;
@@ -199,16 +108,6 @@ type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
   showLineNumbers?: boolean;
 };
 
-interface TokenizedCode {
-  tokens: ThemedToken[][];
-  fg: string;
-  bg: string;
-}
-
-/** Re-exported so app code can type Shiki results/tokens without importing
- * shiki directly. */
-export type { TokenizedCode, ThemedToken };
-
 interface CodeBlockContextType {
   code: string;
 }
@@ -216,120 +115,6 @@ interface CodeBlockContextType {
 const CodeBlockContext = createContext<CodeBlockContextType>({
   code: "",
 });
-
-const highlighterCache = new Map<
-  SupportedLanguage,
-  Promise<HighlighterGeneric<SupportedLanguage, SupportedTheme>>
->();
-
-const tokensCache = new Map<string, TokenizedCode>();
-
-const subscribers = new Map<string, Set<(result: TokenizedCode) => void>>();
-
-const getTokensCacheKey = (code: string, language: BundledLanguage) =>
-  // Length plus an FNV-1a hash of the full body. The previous key used the
-  // first and last 100 characters, which collided for distinct large bodies
-  // with matching ends; the hash keeps the key exact without storing the
-  // content.
-  `${language}:${code.length}:${fnv1a32(code)}`;
-
-const getHighlighter = (
-  language: SupportedLanguage
-): Promise<HighlighterGeneric<SupportedLanguage, SupportedTheme>> => {
-  const cached = highlighterCache.get(language);
-  if (cached) {
-    return cached;
-  }
-
-  const highlighterPromise = createCurioHighlighter({
-    langs: [language],
-    themes: ["one-light", "github-dark"],
-  });
-
-  highlighterCache.set(language, highlighterPromise);
-  return highlighterPromise;
-};
-
-const createRawTokens = (code: string): TokenizedCode => ({
-  bg: "transparent",
-  fg: "inherit",
-  tokens: code.split("\n").map((line) =>
-    line === ""
-      ? []
-      : [
-          {
-            color: "inherit",
-            content: line,
-          } as ThemedToken,
-        ]
-  ),
-});
-
-export const highlightCode = (
-  code: string,
-  language: BundledLanguage,
-  // oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-callbacks)
-  callback?: (result: TokenizedCode) => void
-): TokenizedCode | null => {
-  const tokensCacheKey = getTokensCacheKey(code, language);
-
-  const cached = tokensCache.get(tokensCacheKey);
-  if (cached) {
-    return cached;
-  }
-
-  const supportedLanguage = resolveSupportedLanguage(language);
-  if (supportedLanguage === undefined) {
-    // Unknown language: callers render raw tokens instead of waiting for a
-    // highlighter that will never load.
-    return null;
-  }
-
-  if (callback) {
-    if (!subscribers.has(tokensCacheKey)) {
-      subscribers.set(tokensCacheKey, new Set());
-    }
-    subscribers.get(tokensCacheKey)?.add(callback);
-  }
-
-  void getHighlighter(supportedLanguage)
-    // highlightCode is intentionally a sync-cache + async-callback API
-    // oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-then)
-    .then((highlighter) => {
-      const result = highlighter.codeToTokens(code, {
-        lang: supportedLanguage,
-        themes: {
-          dark: "github-dark",
-          light: "one-light",
-        },
-      });
-
-      const tokenized: TokenizedCode = {
-        bg: result.bg ?? "transparent",
-        fg: result.fg ?? "inherit",
-        tokens: result.tokens,
-      };
-
-      tokensCache.set(tokensCacheKey, tokenized);
-
-      const subscribedCallbacks = subscribers.get(tokensCacheKey);
-      if (subscribedCallbacks) {
-        for (const subscriberCallback of subscribedCallbacks) {
-          subscriberCallback(tokenized);
-        }
-        subscribers.delete(tokensCacheKey);
-      }
-
-      return tokenized;
-    })
-    // oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-then)
-    .catch((error) => {
-      console.error("Failed to highlight code:", error);
-      subscribers.delete(tokensCacheKey);
-    });
-
-  return null;
-};
 
 const CodeBlockBody = memo(
   ({
@@ -479,45 +264,46 @@ export const CodeBlockContent = ({
   showLineNumbers?: boolean;
 }) => {
   const safeCode = code ?? "";
+  const tokensCacheKey = getTokensCacheKey(safeCode, language);
+  const cachedTokens = getCachedTokens(safeCode, language);
   const rawTokens = useMemo(() => createRawTokens(safeCode), [safeCode]);
-
-  const syncTokens = useMemo(
-    () => highlightCode(safeCode, language) ?? rawTokens,
-    [safeCode, language, rawTokens]
-  );
-
-  const [asyncTokens, setAsyncTokens] = useState<TokenizedCode | null>(null);
-  const asyncKeyRef = useRef({ code: safeCode, language });
-
-  // Synchronously invalidate stale async tokens during render (upstream AI
-  // Elements pattern); reading the ref here keeps the invalidation exact.
-  // oxlint-disable-next-line react(refs)
-  if (
-    // oxlint-disable-next-line react(refs)
-    asyncKeyRef.current.code !== safeCode ||
-    // oxlint-disable-next-line react(refs)
-    asyncKeyRef.current.language !== language
-  ) {
-    // oxlint-disable-next-line react(refs)
-    asyncKeyRef.current = { code: safeCode, language };
-    setAsyncTokens(null);
-  }
+  const [asyncResult, setAsyncResult] = useState<{
+    key: string;
+    tokenized: TokenizedCode;
+  } | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
+    if (cachedTokens !== undefined || !isHighlightableLanguage(language)) {
+      return;
+    }
 
-    highlightCode(safeCode, language, (result) => {
+    let cancelled = false;
+    const applyTokens = (tokenized: TokenizedCode): void => {
       if (!cancelled) {
-        setAsyncTokens(result);
+        setAsyncResult({ key: tokensCacheKey, tokenized });
       }
-    });
+    };
+    // Streaming can update a block for every token. Plain text stays readable
+    // while we coalesce those updates into one highlighting pass after a pause.
+    const timeout = window.setTimeout(() => {
+      const cached = highlightCode(safeCode, language, applyTokens);
+      if (cached !== null) {
+        applyTokens(cached);
+      }
+    }, 64);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timeout);
     };
-  }, [safeCode, language]);
+  }, [cachedTokens, language, safeCode, tokensCacheKey]);
 
-  const tokenized = asyncTokens ?? syncTokens;
+  // A result belongs to exactly one code/language revision. This avoids both
+  // stale highlighting and setState-during-render invalidation on new input.
+  const tokenized =
+    asyncResult !== null && asyncResult.key === tokensCacheKey
+      ? asyncResult.tokenized
+      : (cachedTokens ?? rawTokens);
 
   return (
     <div className="relative overflow-auto" data-slot="code-block-content">

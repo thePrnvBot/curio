@@ -79,11 +79,23 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
     readonly width: number;
   } | null>(null);
 
-  // Measure the active link so the pill can glide under it, plus the hovered
-  // link for the softer hover pill; re-measure on viewport resizes, route
-  // changes and whenever the pointer moves to another link. Only this dock
-  // attaches item refs — the hidden mobile dock below sm must not overwrite
-  // them with zero-width measurements.
+  function updateHoveredIndex(index: number | null): void {
+    setHoveredIndex(index);
+    if (index === null) {
+      return;
+    }
+    const hoveredItem = itemRefs.current[String(index)];
+    if (hoveredItem !== null && hoveredItem !== undefined) {
+      setHoveredPill({
+        left: hoveredItem.offsetLeft,
+        width: hoveredItem.offsetWidth,
+      });
+    }
+  }
+
+  // Route changes and real resizes own the observer lifecycle. Hover updates
+  // only measure the hovered link; they no longer recreate observers, font
+  // callbacks and timers on every pointer move.
   useLayoutEffect(() => {
     function measureActivePill(): void {
       const container = containerRef.current;
@@ -99,15 +111,6 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
         left: activeItem.offsetLeft,
         width: activeItem.offsetWidth,
       });
-      if (hoveredIndex !== null) {
-        const hoveredItem = itemRefs.current[String(hoveredIndex)];
-        if (hoveredItem !== null && hoveredItem !== undefined) {
-          setHoveredPill({
-            left: hoveredItem.offsetLeft,
-            width: hoveredItem.offsetWidth,
-          });
-        }
-      }
     }
     measureActivePill();
     window.addEventListener("resize", measureActivePill);
@@ -144,6 +147,26 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
       window.removeEventListener("resize", measureActivePill);
       window.clearTimeout(fitTimer);
     };
+  }, [activeIndex]);
+
+  // Hover only needs a lightweight measurement pass on pointer/route/resize;
+  // the expensive observer and font lifecycle above stays route-scoped.
+  useLayoutEffect(() => {
+    if (hoveredIndex === null || hoveredIndex === activeIndex) {
+      return;
+    }
+    function measureHoveredPill(): void {
+      const hoveredItem = itemRefs.current[String(hoveredIndex)];
+      if (hoveredItem !== null && hoveredItem !== undefined) {
+        setHoveredPill({
+          left: hoveredItem.offsetLeft,
+          width: hoveredItem.offsetWidth,
+        });
+      }
+    }
+    measureHoveredPill();
+    window.addEventListener("resize", measureHoveredPill);
+    return () => window.removeEventListener("resize", measureHoveredPill);
   }, [activeIndex, hoveredIndex]);
 
   const showHoverPill =
@@ -155,7 +178,7 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
     <nav
       className="border-border bg-card/85 pointer-events-auto relative hidden items-center rounded-full border p-1 shadow-xs shadow-black/[0.03] backdrop-blur-xl sm:flex"
       onPointerLeave={() => {
-        setHoveredIndex(null);
+        updateHoveredIndex(null);
       }}
       ref={containerRef}
     >
@@ -197,7 +220,7 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
               prefetchForPath(navLink.to);
             }}
             onMouseEnter={() => {
-              setHoveredIndex(navLinkIndex);
+              updateHoveredIndex(navLinkIndex);
               prefetchForPath(navLink.to);
             }}
             preload="intent"

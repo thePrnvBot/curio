@@ -11,7 +11,7 @@ export function ThemeToggle() {
 
   return (
     <Button
-      aria-label="Toggle theme"
+      aria-label={`Switch to ${nextTheme} theme`}
       className="rounded-full"
       onClick={() => {
         playInteractionCue("toggle", { emphasis: "subtle" });
@@ -22,7 +22,6 @@ export function ThemeToggle() {
     >
       <SunIcon className="hidden dark:block" />
       <MoonIcon className="dark:hidden" />
-      <span className="sr-only">Toggle theme</span>
     </Button>
   );
 }

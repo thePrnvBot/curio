@@ -204,10 +204,10 @@ export const MessageBranch = ({
 
 export type MessageBranchContentProps = HTMLAttributes<HTMLDivElement>;
 
-export const MessageBranchContent = ({
+export function MessageBranchContent({
   children,
   ...props
-}: MessageBranchContentProps) => {
+}: MessageBranchContentProps) {
   const { currentBranch, setBranches, branches } = useMessageBranch();
   // Children.toArray flattens list children; isValidElement keeps only real
   // elements, which is what the branch context tracks (keys and indices).
@@ -226,20 +226,24 @@ export const MessageBranchContent = ({
     }
   }, [childrenArray, branches, setBranches]);
 
-  return childrenArray.map((branch, index) => (
-    <div
-      key={branch.key}
-      data-slot="message-branch-content"
-      className={cn(
-        "grid gap-2 overflow-hidden [&>div]:pb-0",
-        index === currentBranch ? "block" : "hidden"
-      )}
-      {...props}
-    >
-      {branch}
-    </div>
-  ));
-};
+  return (
+    <>
+      {childrenArray.map((branch, index) => (
+        <div
+          key={branch.key}
+          data-slot="message-branch-content"
+          className={cn(
+            "grid gap-2 overflow-hidden [&>div]:pb-0",
+            index === currentBranch ? "block" : "hidden"
+          )}
+          {...props}
+        >
+          {branch}
+        </div>
+      ))}
+    </>
+  );
+}
 
 export type MessageBranchSelectorProps = ComponentProps<typeof ButtonGroup>;
 
@@ -355,7 +359,15 @@ export function SafeMarkdownImage({
   if (!isSafe) {
     return null;
   }
-  return <img alt={alt ?? ""} src={src} />;
+  return (
+    <img
+      alt={alt ?? ""}
+      className="h-auto max-w-full"
+      decoding="async"
+      loading="lazy"
+      src={src}
+    />
+  );
 }
 
 const streamdownComponents = {

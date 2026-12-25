@@ -1,3 +1,4 @@
+import { Button } from "@curio/ui/components/button";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -60,6 +61,7 @@ function CoursesRoute() {
 
   if (coursesQuery.isError || badgesQuery.isError) {
     const failure = coursesQuery.error ?? badgesQuery.error;
+    const isRetrying = coursesQuery.isRefetching || badgesQuery.isRefetching;
     return (
       <div className="-mt-14 min-h-0 flex-1 overflow-y-auto overscroll-none">
         <PageContainer className="pt-20">
@@ -74,16 +76,18 @@ function CoursesRoute() {
             <p className="text-muted-foreground text-xs leading-relaxed">
               {failure?.message ?? "The server did not answer. Try again."}
             </p>
-            <button
-              className="border-border hover:bg-muted focus-visible:ring-ring rounded-md border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
+            <Button
+              aria-busy={isRetrying}
+              disabled={isRetrying}
               onClick={() => {
                 void coursesQuery.refetch();
                 void badgesQuery.refetch();
               }}
-              type="button"
+              size="sm"
+              variant="outline"
             >
-              Retry
-            </button>
+              {isRetrying ? "Retrying…" : "Retry"}
+            </Button>
           </div>
         </PageContainer>
       </div>

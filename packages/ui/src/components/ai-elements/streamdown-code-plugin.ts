@@ -5,7 +5,7 @@ import {
   HIGHLIGHT_LANGUAGES,
   highlightCode,
   isHighlightableLanguage,
-} from "./code-block";
+} from "../../lib/ai-elements/code-highlighter";
 
 /**
  * Streamdown's syntax-highlighting plugin backed by the same fine-grained

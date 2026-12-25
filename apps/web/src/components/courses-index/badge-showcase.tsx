@@ -66,7 +66,7 @@ export function BadgeShowcaseSection({
               {isEditing ? (
                 <button
                   aria-label={`Delete badge ${badge.label}`}
-                  className={`${deleteBadge.isPending ? "bg-background border-destructive/50 text-destructive" : "bg-background hover:bg-destructive hover:text-destructive-foreground hover:border-destructive"} focus-visible:ring-ring absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border shadow-xs transition-colors focus-visible:ring-2 focus-visible:outline-none`}
+                  className={`${deleteBadge.isPending ? "bg-background border-destructive/50 text-destructive" : "bg-background hover:bg-destructive hover:text-destructive-foreground hover:border-destructive"} focus-visible:ring-ring absolute -top-2 -right-2 flex size-7 items-center justify-center rounded-full border shadow-xs transition-colors focus-visible:ring-2 focus-visible:outline-none`}
                   disabled={deleteBadge.isPending}
                   onClick={() => {
                     removeBadge(badge.id, badge.label);
@@ -74,7 +74,7 @@ export function BadgeShowcaseSection({
                   title={`Delete badge ${badge.label}`}
                   type="button"
                 >
-                  <XIcon aria-hidden="true" className="size-3" />
+                  <XIcon aria-hidden="true" className="size-3.5" />
                 </button>
               ) : null}
             </div>

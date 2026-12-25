@@ -10,40 +10,43 @@ import { PageContainer } from "@/components/page-layout";
  */
 export function AppPageSkeleton(): ReactElement {
   return (
-    <PageContainer width="narrow" aria-hidden="true">
-      <div className="mb-10 flex items-start justify-between gap-3">
-        <div className="space-y-3">
-          <Skeleton className="h-7 w-40" />
-          <Skeleton className="h-4 w-64" />
-        </div>
-        <Skeleton className="size-8 rounded-full" />
-      </div>
-      <div className="space-y-8">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Skeleton className="h-24 rounded-xl" />
-          <Skeleton className="h-24 rounded-xl" />
-        </div>
-        <div className="surface-card p-6">
-          <Skeleton className="h-4 w-28" />
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            <Skeleton className="h-8" />
-            <Skeleton className="h-8" />
+    <>
+      <output className="sr-only">Loading page…</output>
+      <PageContainer width="narrow" aria-hidden="true">
+        <div className="mb-10 flex items-start justify-between gap-3">
+          <div className="space-y-3">
+            <Skeleton className="h-7 w-40" />
+            <Skeleton className="h-4 w-64" />
           </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <Skeleton className="h-8" />
-            <Skeleton className="h-8" />
+          <Skeleton className="size-8 rounded-full" />
+        </div>
+        <div className="space-y-8">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Skeleton className="h-24 rounded-xl" />
+            <Skeleton className="h-24 rounded-xl" />
+          </div>
+          <div className="surface-card p-6">
+            <Skeleton className="h-4 w-28" />
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              <Skeleton className="h-8" />
+              <Skeleton className="h-8" />
+            </div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <Skeleton className="h-8" />
+              <Skeleton className="h-8" />
+            </div>
+          </div>
+          <div className="surface-card p-6">
+            <Skeleton className="h-4 w-36" />
+            <div className="mt-5 space-y-2.5">
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-4/5" />
+              <Skeleton className="h-4 w-2/3" />
+            </div>
           </div>
         </div>
-        <div className="surface-card p-6">
-          <Skeleton className="h-4 w-36" />
-          <div className="mt-5 space-y-2.5">
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-4/5" />
-            <Skeleton className="h-4 w-2/3" />
-          </div>
-        </div>
-      </div>
-    </PageContainer>
+      </PageContainer>
+    </>
   );
 }
 
@@ -57,6 +60,7 @@ const COURSES_SKELETON_BADGES = [0, 1, 2, 3, 4, 5, 6, 7];
 export function CoursesPageSkeleton(): ReactElement {
   return (
     <div className="-mt-14 min-h-0 flex-1 overflow-y-auto overscroll-none">
+      <output className="sr-only">Loading courses…</output>
       <PageContainer aria-hidden="true" className="pt-20">
         <div className="mb-10 space-y-3">
           <Skeleton className="h-7 w-28" />

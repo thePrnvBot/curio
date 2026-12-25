@@ -1,6 +1,5 @@
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -10,6 +9,7 @@ import {
   AlertDialogTrigger,
 } from "@curio/ui/components/alert-dialog";
 import { Badge } from "@curio/ui/components/badge";
+import { Button } from "@curio/ui/components/button";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { LoaderIcon, Share2Icon, Trash2Icon } from "lucide-react";
@@ -17,6 +17,7 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import { toast } from "sonner";
 
+import { ProgressFromZero } from "@/components/animated-progress";
 import { playInteractionCue } from "@/utils/sound";
 import { useTRPC } from "@/utils/trpc";
 
@@ -94,7 +95,14 @@ export function CardActions({
     : `${cardActionButtonClass} hover:border-destructive/40 hover:text-destructive`;
 
   return (
-    <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+    <AlertDialog
+      onOpenChange={(open) => {
+        if (!deleteCourse.isPending) {
+          setConfirmOpen(open);
+        }
+      }}
+      open={confirmOpen}
+    >
       <div className="absolute top-3 right-3 z-10 flex items-center gap-1 transition-opacity duration-150 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
         <button
           aria-label={`Share ${title}`}
@@ -112,6 +120,7 @@ export function CardActions({
         <AlertDialogTrigger
           aria-label={`Delete ${title}`}
           className={deleteButtonClass}
+          disabled={deleteCourse.isPending}
           title="Delete course"
         >
           {deleteCourse.isPending ? (
@@ -139,14 +148,16 @@ export function CardActions({
           >
             Cancel
           </AlertDialogCancel>
-          <AlertDialogAction
+          <Button
+            aria-busy={deleteCourse.isPending}
             disabled={deleteCourse.isPending}
             onClick={() => {
               confirmDelete();
             }}
+            variant="destructive"
           >
             {deleteCourse.isPending ? "Deleting…" : "Delete course"}
-          </AlertDialogAction>
+          </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -168,7 +179,7 @@ function CourseCard({
       key={course.id}
     >
       <Link
-        className="focus-visible:ring-ring block focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
+        className="focus-visible:ring-ring block focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
         data-cue="navigate"
         params={{ courseId: course.id }}
         to="/courses/$courseId"
@@ -189,12 +200,11 @@ function CourseCard({
             </span>
             <span className="font-mono tabular-nums">{`${percent}%`}</span>
           </div>
-          <div className="bg-muted mt-3 h-1 w-full overflow-hidden rounded-full">
-            <div
-              className="bg-brand h-full rounded-full transition-[width] duration-500 ease-out"
-              style={{ width: `${Math.max(percent, 2)}%` }}
-            />
-          </div>
+          <ProgressFromZero
+            className="mt-3 block h-1 w-full"
+            label={`${course.title} progress`}
+            percent={percent}
+          />
         </div>
       </Link>
       <CardActions courseId={course.id} title={course.title} />

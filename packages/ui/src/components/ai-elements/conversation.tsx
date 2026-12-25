@@ -5,24 +5,55 @@ import type { UIMessage } from "ai";
 import { cn } from "cn";
 import { ArrowDownIcon, DownloadIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { useCallback } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
 export type ConversationProps = ComponentProps<typeof StickToBottom>;
 
-export const Conversation = ({ className, ...props }: ConversationProps) => (
-  <StickToBottom
-    className={cn(
-      "relative flex-1 overflow-y-hidden overscroll-none",
-      className
-    )}
-    data-slot="conversation"
-    initial="smooth"
-    resize="smooth"
-    role="log"
-    {...props}
-  />
-);
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+function subscribeToMotionPreference(onChange: () => void): () => void {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return () => {};
+  }
+  const query = window.matchMedia(REDUCED_MOTION_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function reducedMotionSnapshot(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia(REDUCED_MOTION_QUERY).matches
+  );
+}
+
+export const Conversation = ({ className, ...props }: ConversationProps) => {
+  const reduceMotion = useSyncExternalStore(
+    subscribeToMotionPreference,
+    reducedMotionSnapshot,
+    () => false
+  );
+
+  return (
+    <StickToBottom
+      aria-live="off"
+      className={cn(
+        "relative flex-1 overflow-y-hidden overscroll-none",
+        className
+      )}
+      data-slot="conversation"
+      initial={reduceMotion ? "instant" : "smooth"}
+      resize={reduceMotion ? "instant" : "smooth"}
+      role="log"
+      {...props}
+    />
+  );
+};
 
 export type ConversationContentProps = ComponentProps<
   typeof StickToBottom.Content
@@ -136,7 +167,7 @@ const defaultFormatMessage = (message: UIMessage): string => {
   return `**${roleLabel}:** ${getMessageText(message)}`;
 };
 
-export const messagesToMarkdown = (
+const messagesToMarkdown = (
   messages: UIMessage[],
   formatMessage: (
     message: UIMessage,
