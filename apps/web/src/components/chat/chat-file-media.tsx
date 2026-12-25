@@ -72,7 +72,9 @@ export function InlineFilePartView({
       return (
         <img
           alt={mediaPlan.label}
-          className="max-h-80 w-auto max-w-md rounded-lg border"
+          className="h-auto max-h-80 w-auto max-w-full rounded-lg border md:max-w-md"
+          decoding="async"
+          loading="lazy"
           src={mediaPlan.url}
         />
       );

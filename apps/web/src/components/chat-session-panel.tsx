@@ -17,7 +17,6 @@ import {
 import { useMemo, useRef, useState } from "react";
 
 import { useChatSidebarLayout } from "@/components/chat-sidebar-layout";
-import { useMobileDrawerFocus } from "@/utils/use-mobile-drawer-focus";
 import {
   toArtifactToolEntry,
   toInlineDataArtifact,
@@ -27,6 +26,7 @@ import {
 } from "@/utils/chat-schemas";
 import { trimUrlPunctuation } from "@/utils/links";
 import { playInteractionCue } from "@/utils/sound";
+import { useMobileDrawerFocus } from "@/utils/use-mobile-drawer-focus";
 
 type SessionEntryKind =
   | "artifact"
@@ -426,19 +426,21 @@ export function scrollToSessionMessage(messageId: string): void {
     return;
   }
   const scroller = findScrollableAncestor(target);
-  if (scroller === null) {
-    return;
+  if (scroller !== null) {
+    const targetTop =
+      scroller.scrollTop +
+      target.getBoundingClientRect().top -
+      scroller.getBoundingClientRect().top -
+      MESSAGE_SCROLL_EDGE_PADDING_PX;
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    scroller.scrollTo({
+      behavior: reduceMotion ? "instant" : "smooth",
+      top: Math.max(0, targetTop),
+    });
   }
-
-  const targetTop =
-    scroller.scrollTop +
-    target.getBoundingClientRect().top -
-    scroller.getBoundingClientRect().top -
-    MESSAGE_SCROLL_EDGE_PADDING_PX;
-  scroller.scrollTo({
-    behavior: "smooth",
-    top: Math.max(0, targetTop),
-  });
+  target.focus({ preventScroll: true });
 }
 
 function SessionEntryRow({
@@ -499,22 +501,21 @@ function SessionEntryRow({
 
 function SessionKindFilterBar({
   onSelectKind,
-  entries,
+  entriesByKind,
   selectedKind,
 }: {
   selectedKind: SessionEntryKind | null;
-  entries: readonly ChatSessionEntry[];
+  entriesByKind: ReadonlyMap<SessionEntryKind, readonly ChatSessionEntry[]>;
   onSelectKind: (kind: SessionEntryKind | null) => void;
 }) {
   return (
     <div className="border-border bg-background divide-border mx-2 mb-2 flex items-stretch divide-x overflow-hidden rounded-lg border">
       {ENTRY_KIND_ORDER.map((entryKind) => {
-        const kindCount = entries.filter(
-          (entry) => entry.kind === entryKind
-        ).length;
+        const kindEntries = entriesByKind.get(entryKind) ?? [];
+        const kindCount = kindEntries.length;
         const isActive = selectedKind === entryKind;
         const isDisabled = kindCount === 0;
-        const sampleEntry = entries.find((entry) => entry.kind === entryKind);
+        const [sampleEntry] = kindEntries;
         const sampleEntryForIcon =
           sampleEntry ??
           ({
@@ -582,15 +583,35 @@ export default function ChatSessionPanel({
     () => collectSessionEntries(messages),
     [messages]
   );
-  const visibleEntries = useMemo(
-    () =>
-      selectedKind === null
-        ? sessionEntries
-        : sessionEntries.filter((entry) => entry.kind === selectedKind),
-    [selectedKind, sessionEntries]
-  );
+  const entriesByKind = useMemo(() => {
+    const grouped = new Map<SessionEntryKind, ChatSessionEntry[]>();
+    for (const entry of sessionEntries) {
+      const kindEntries = grouped.get(entry.kind);
+      if (kindEntries === undefined) {
+        grouped.set(entry.kind, [entry]);
+      } else {
+        kindEntries.push(entry);
+      }
+    }
+    return grouped;
+  }, [sessionEntries]);
+  const visibleEntries =
+    selectedKind === null
+      ? sessionEntries
+      : (entriesByKind.get(selectedKind) ?? []);
   const visibleKindOrder: readonly SessionEntryKind[] =
     selectedKind === null ? ENTRY_KIND_ORDER : [selectedKind];
+
+  function handleSessionJump(messageId: string): void {
+    if (onJumpToMessage === undefined) {
+      scrollToSessionMessage(messageId);
+    } else {
+      onJumpToMessage(messageId);
+    }
+    if (mobileOpen) {
+      onCloseMobile?.();
+    }
+  }
 
   const collapseToggle = (
     <Button
@@ -650,7 +671,7 @@ export default function ChatSessionPanel({
           </div>
           <button
             aria-label="Close session files"
-            className="hover:bg-muted hover:text-foreground focus-visible:ring-ring rounded-md p-1 transition-colors focus-visible:ring-2 focus-visible:outline-none lg:hidden"
+            className="hover:bg-muted hover:text-foreground focus-visible:ring-ring -m-1 rounded-md p-2 transition-colors focus-visible:ring-2 focus-visible:outline-none lg:hidden"
             onClick={onCloseMobile}
             type="button"
           >
@@ -658,15 +679,13 @@ export default function ChatSessionPanel({
           </button>
         </div>
         <SessionKindFilterBar
-          entries={sessionEntries}
+          entriesByKind={entriesByKind}
           onSelectKind={setSelectedKind}
           selectedKind={selectedKind}
         />
         <div className="flex-1 space-y-4 overflow-y-auto overscroll-none scroll-smooth px-2 pb-2">
           {visibleKindOrder.map((entryKind) => {
-            const kindEntries = visibleEntries.filter(
-              (entry) => entry.kind === entryKind
-            );
+            const kindEntries = entriesByKind.get(entryKind) ?? [];
             if (kindEntries.length === 0) {
               return null;
             }
@@ -685,7 +704,7 @@ export default function ChatSessionPanel({
                     <SessionEntryRow
                       entry={entry}
                       key={entry.key}
-                      onJumpToMessage={onJumpToMessage}
+                      onJumpToMessage={handleSessionJump}
                     />
                   ))}
                 </div>

@@ -1,3 +1,4 @@
+import type { UIMessage } from "ai";
 import type { Effect } from "effect";
 import { Context } from "effect";
 
@@ -11,6 +12,13 @@ import type {
 } from "../domain/chat";
 
 export interface ChatStoreContract {
+  /** Appends one message without rewriting newer transcript rows. Repeating
+   * the same message id is an idempotent no-op. */
+  readonly appendMessage: (
+    chatId: string,
+    userId: string,
+    message: Pick<UIMessage, "id" | "role" | "parts">
+  ) => Effect.Effect<void, ChatNotFound | ChatOperationFailed>;
   readonly listChats: (
     userId: string
   ) => Effect.Effect<readonly ChatSummary[], ChatOperationFailed>;

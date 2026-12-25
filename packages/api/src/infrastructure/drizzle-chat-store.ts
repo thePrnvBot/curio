@@ -119,6 +119,48 @@ export function createDrizzleChatStore(database: Database): ChatStoreContract {
     );
 
   return {
+    appendMessage: (chatId, userId, message) =>
+      withChatLookupError("appendMessage")(
+        Effect.gen(function* appendRecoveredMessage() {
+          const ownedChat = yield* Effect.tryPromise(() =>
+            database.transaction(async (transactionDatabase) => {
+              // Serializes transcript writes for this chat. Recovery can then
+              // allocate the next seq without deleting or overwriting a newer
+              // user turn admitted by another request.
+              const ownedChatRows = await transactionDatabase
+                .select({ id: chat.id })
+                .from(chat)
+                .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
+                .limit(1)
+                .for("update");
+              if (ownedChatRows.at(0) === undefined) {
+                return false;
+              }
+              const highestRows = await transactionDatabase
+                .select({ seq: chatMessage.seq })
+                .from(chatMessage)
+                .where(eq(chatMessage.chatId, chatId))
+                .orderBy(desc(chatMessage.seq))
+                .limit(1);
+              await transactionDatabase
+                .insert(chatMessage)
+                .values({
+                  chatId,
+                  id: message.id,
+                  parts: message.parts,
+                  role: message.role,
+                  seq: (highestRows.at(0)?.seq ?? -1) + 1,
+                })
+                .onConflictDoNothing({ target: chatMessage.id });
+              return true;
+            })
+          );
+          if (!ownedChat) {
+            return yield* Effect.fail(new ChatNotFound({ chatId }));
+          }
+        })
+      ),
+
     listChats: (userId) =>
       withChatError("listChats")(
         Effect.tryPromise(() =>
@@ -207,17 +249,25 @@ export function createDrizzleChatStore(database: Database): ChatStoreContract {
       { chatId, messages }: StoredConversationMessages,
       userId
     ) =>
-      requireChatRow(chatId, userId).pipe(
-        Effect.flatMap(() =>
-          withChatError("replaceMessages")(
-            Effect.tryPromise(() =>
-              database.transaction(async (transactionDatabase) => {
-                await transactionDatabase
-                  .delete(chatMessage)
-                  .where(eq(chatMessage.chatId, chatId));
-                if (messages.length === 0) {
-                  return;
-                }
+      withChatLookupError("replaceMessages")(
+        Effect.gen(function* replaceTranscript() {
+          const replaced = yield* Effect.tryPromise(() =>
+            database.transaction(async (transactionDatabase) => {
+              // Uses the same per-chat lock as appendMessage, so a recovered
+              // partial and a normal turn cannot rewrite each other's work.
+              const ownedChatRows = await transactionDatabase
+                .select({ id: chat.id })
+                .from(chat)
+                .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
+                .limit(1)
+                .for("update");
+              if (ownedChatRows.at(0) === undefined) {
+                return false;
+              }
+              await transactionDatabase
+                .delete(chatMessage)
+                .where(eq(chatMessage.chatId, chatId));
+              if (messages.length > 0) {
                 // seq is the message index (0-based): timestamps cannot
                 // order a transcript rewritten in one statement.
                 await transactionDatabase.insert(chatMessage).values(
@@ -234,11 +284,14 @@ export function createDrizzleChatStore(database: Database): ChatStoreContract {
                     })
                   )
                 );
-              })
-            )
-          )
-        ),
-        Effect.asVoid
+              }
+              return true;
+            })
+          );
+          if (!replaced) {
+            return yield* Effect.fail(new ChatNotFound({ chatId }));
+          }
+        })
       ),
 
     listMessageRecords: (chatId, userId) =>

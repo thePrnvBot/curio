@@ -55,13 +55,13 @@ export function GitHubRepoChip({
         {content}
         <button
           aria-label={`Remove ${repo.slug}`}
-          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring -mr-0.5 rounded-sm p-0.5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring -m-1 rounded-sm p-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
           onClick={() => {
             onRemove(repo);
           }}
           type="button"
         >
-          <XIcon className="size-3" />
+          <XIcon aria-hidden="true" className="size-3" />
         </button>
       </span>
     );

@@ -2,6 +2,21 @@
 
 /** Keep request bodies, data URLs and provider payloads bounded. */
 export const MAX_CHAT_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+export const MAX_CHAT_ATTACHMENTS = 5;
+
+/**
+ * Aggregate decoded attachment budget: 40 MiB, matching five maximum-sized
+ * uploads in the composer. Measuring decoded bytes avoids base64 overhead
+ * making the effective limit depend on the data URL encoding.
+ */
+export const MAX_CHAT_ATTACHMENT_TOTAL_BYTES =
+  MAX_CHAT_ATTACHMENTS * MAX_CHAT_ATTACHMENT_BYTES;
+
+export const CHAT_ATTACHMENT_LIMITS = {
+  maxBytes: MAX_CHAT_ATTACHMENT_BYTES,
+  maxCount: MAX_CHAT_ATTACHMENTS,
+  maxTotalBytes: MAX_CHAT_ATTACHMENT_TOTAL_BYTES,
+} as const;
 
 /** Extensions whose files are readable text even when the browser cannot name
  * a media type for them. Windows reports `""` (or `application/octet-stream`)
@@ -149,4 +164,210 @@ export function describeUnsupportedAttachment(file: {
     return `${label} is audio. Curio can read images, documents and code, not audio yet.`;
   }
   return `${label} isn't a supported attachment. Add an image, PDF, or a text or code file instead.`;
+}
+
+export interface ChatAttachmentSizeLimits {
+  readonly maxBytes: number;
+  readonly maxCount: number;
+  readonly maxTotalBytes: number;
+}
+
+export type ChatAttachmentValidation =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly error: string;
+      readonly status: 400 | 413;
+    };
+
+function attachmentLabel(filename: string | undefined): string {
+  return filename === undefined || filename === ""
+    ? "Attachment"
+    : `Attachment "${filename}"`;
+}
+
+function formatByteLimit(bytes: number): string {
+  const mib = 1024 * 1024;
+  return bytes >= mib && bytes % mib === 0
+    ? `${bytes / mib} MiB`
+    : `${bytes} bytes`;
+}
+
+function isBase64Character(character: string): boolean {
+  const code = character.codePointAt(0) ?? 0;
+  return (
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    (code >= 48 && code <= 57) ||
+    character === "+" ||
+    character === "/"
+  );
+}
+
+/** Decodes percent escapes without using URI decoding, which would turn a
+ * base64 payload's arbitrary bytes into UTF-8 and reject otherwise valid URLs. */
+function decodeBase64Payload(payload: string): string | null {
+  if (!payload.includes("%")) {
+    return payload.replaceAll(/[\t\n\f\r ]/gu, "");
+  }
+
+  let decoded = "";
+  for (let index = 0; index < payload.length; index += 1) {
+    const character = payload[index];
+    if (character === undefined) {
+      return null;
+    }
+    if (character !== "%") {
+      decoded += character;
+      continue;
+    }
+    const hex = payload.slice(index + 1, index + 3);
+    if (!/^[0-9A-Fa-f]{2}$/u.test(hex)) {
+      return null;
+    }
+    const byte = Number.parseInt(hex, 16);
+    if (byte > 0x7f) {
+      return null;
+    }
+    decoded += String.fromCodePoint(byte);
+    index += 2;
+  }
+  return decoded.replaceAll(/[\t\n\f\r ]/gu, "");
+}
+
+/** Exact decoded size, with padding validated so malformed base64 is a client
+ * error instead of a provider-conversion failure later in the route. */
+function base64ByteLength(payload: string): number | null {
+  const decoded = decodeBase64Payload(payload);
+  if (decoded === null) {
+    return null;
+  }
+  const firstPadding = decoded.indexOf("=");
+  const dataLength = firstPadding === -1 ? decoded.length : firstPadding;
+  const paddingLength = decoded.length - dataLength;
+  if (paddingLength > 2) {
+    return null;
+  }
+  for (let index = 0; index < dataLength; index += 1) {
+    const character = decoded[index];
+    if (character === undefined || !isBase64Character(character)) {
+      return null;
+    }
+  }
+  for (let index = dataLength; index < decoded.length; index += 1) {
+    if (decoded[index] !== "=") {
+      return null;
+    }
+  }
+
+  const remainder = dataLength % 4;
+  if (
+    remainder === 1 ||
+    (paddingLength > 0 && decoded.length % 4 !== 0) ||
+    (paddingLength === 1 && remainder !== 3) ||
+    (paddingLength === 2 && remainder !== 2)
+  ) {
+    return null;
+  }
+  return Math.floor((dataLength * 3) / 4);
+}
+
+function utf8CodePointByteLength(codePoint: number): number {
+  if (codePoint <= 127) {
+    return 1;
+  }
+  if (codePoint <= 2047) {
+    return 2;
+  }
+  return codePoint <= 65_535 ? 3 : 4;
+}
+
+/** Percent escapes represent one byte each; literal characters contribute
+ * their UTF-8 bytes, just as they do when a data URL is decoded. */
+function plainDataUrlByteLength(payload: string): number | null {
+  let bytes = 0;
+  for (let index = 0; index < payload.length; index += 1) {
+    if (payload[index] === "%") {
+      const hex = payload.slice(index + 1, index + 3);
+      if (!/^[0-9A-Fa-f]{2}$/u.test(hex)) {
+        return null;
+      }
+      bytes += 1;
+      index += 2;
+      continue;
+    }
+    const codePoint = payload.codePointAt(index);
+    if (codePoint === undefined) {
+      return null;
+    }
+    bytes += utf8CodePointByteLength(codePoint);
+    if (codePoint > 65_535) {
+      index += 1;
+    }
+  }
+  return bytes;
+}
+
+/** Returns null for a malformed URL or a URL that would require remote fetch. */
+function dataUrlByteLength(url: string): number | null {
+  if (url.slice(0, 5).toLowerCase() !== "data:") {
+    return null;
+  }
+  const commaIndex = url.indexOf(",");
+  if (commaIndex === -1) {
+    return null;
+  }
+  const metadata = url.slice(5, commaIndex);
+  const payload = url.slice(commaIndex + 1);
+  const isBase64 = metadata
+    .split(";")
+    .some((parameter) => parameter.toLowerCase() === "base64");
+  return isBase64 ? base64ByteLength(payload) : plainDataUrlByteLength(payload);
+}
+
+/**
+ * Enforces the composer policy on untrusted submitted file parts. The optional
+ * limits make the budget rules independently testable without allocating tens
+ * of MiB; production callers use the shared composer constants above.
+ */
+export function validateChatAttachments(
+  files: readonly { readonly filename?: string; readonly url: string }[],
+  limits: ChatAttachmentSizeLimits = CHAT_ATTACHMENT_LIMITS
+): ChatAttachmentValidation {
+  if (files.length > limits.maxCount) {
+    return {
+      error: `A message can include at most ${limits.maxCount} attachments`,
+      ok: false,
+      status: 400,
+    };
+  }
+
+  let totalBytes = 0;
+  for (const file of files) {
+    const decodedBytes = dataUrlByteLength(file.url);
+    const label = attachmentLabel(file.filename);
+    if (decodedBytes === null) {
+      return {
+        error: `${label} must be a valid data URL`,
+        ok: false,
+        status: 400,
+      };
+    }
+    if (decodedBytes > limits.maxBytes) {
+      return {
+        error: `${label} exceeds the ${formatByteLimit(limits.maxBytes)} attachment limit`,
+        ok: false,
+        status: 413,
+      };
+    }
+    totalBytes += decodedBytes;
+    if (totalBytes > limits.maxTotalBytes) {
+      return {
+        error: `Attachments exceed the ${formatByteLimit(limits.maxTotalBytes)} total limit`,
+        ok: false,
+        status: 413,
+      };
+    }
+  }
+  return { ok: true };
 }

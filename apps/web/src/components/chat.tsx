@@ -36,6 +36,7 @@ import {
   ReasoningContent,
   ReasoningTrigger,
 } from "@curio/ui/components/ai-elements/reasoning";
+import { Button } from "@curio/ui/components/button";
 import { useQueryClient } from "@tanstack/react-query";
 import { isToolUIPart } from "ai";
 import type { UIMessage } from "ai";
@@ -207,14 +208,20 @@ export function starterSuggestionsForChat(chatId: string): readonly string[] {
 
 type RestoredMessagesState =
   | { readonly status: "restoring" }
+  | { readonly status: "error" }
   | { readonly status: "ready"; readonly messages: UIMessage[] };
+
+interface RestoredMessagesResult {
+  readonly state: RestoredMessagesState;
+  readonly retry: () => void;
+}
 
 /** How many trailing messages render at once in a long transcript. */
 const MESSAGE_WINDOW_STEP = 50;
 
 function useRestoredMessages(
   persistedMessages: readonly PersistedChatMessageRecord[] | undefined
-): RestoredMessagesState {
+): RestoredMessagesResult {
   // The Chat component is keyed by chat id, so this mount owns exactly one
   // transcript. Capture the first server snapshot: a background query refresh
   // may hand the same route a new array identity, and re-validating it on
@@ -226,9 +233,12 @@ function useRestoredMessages(
       ? { status: "restoring" }
       : { status: "ready", messages: [] }
   );
+  const [restoreRequest, setRestoreRequest] = useState({
+    messages: persistedMessages,
+  });
 
   useEffect(() => {
-    const initialMessages = initialPersistedMessagesRef.current;
+    const initialMessages = restoreRequest.messages;
     if (initialMessages === undefined || initialMessages.length === 0) {
       return;
     }
@@ -245,8 +255,7 @@ function useRestoredMessages(
       } catch (error: unknown) {
         logger.error("Failed to restore chat messages", error);
         if (!cancelled) {
-          toast.error("Couldn't load chat history");
-          setState({ status: "ready", messages: [] });
+          setState({ status: "error" });
         }
       }
     }
@@ -256,9 +265,15 @@ function useRestoredMessages(
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [restoreRequest]);
 
-  return state;
+  return {
+    retry: () => {
+      setState({ status: "restoring" });
+      setRestoreRequest({ messages: initialPersistedMessagesRef.current });
+    },
+    state,
+  };
 }
 
 type MessagePart = UIMessage["parts"][number];
@@ -524,7 +539,7 @@ const ChatMessageRow = memo(
       .join("\n\n");
 
     return (
-      <Message data-message-id={message.id} from={message.role}>
+      <Message data-message-id={message.id} from={message.role} tabIndex={-1}>
         {renderMessageParts(message, isStreaming)}
 
         {isAssistant && isLastTextAssistant && !isStreaming && (
@@ -617,6 +632,15 @@ function ChatConversation({
   } = useChat({ chat, resume: true });
 
   const isStreaming = status === "submitted" || status === "streaming";
+  let streamAnnouncement = "";
+  if (isStreaming) {
+    streamAnnouncement = "Director is responding.";
+  } else if (error !== undefined) {
+    streamAnnouncement = "Director stopped responding because of an error.";
+  } else if (messages.some((message) => message.role === "assistant")) {
+    streamAnnouncement =
+      "Director response complete. Review the latest message.";
+  }
   const isStreamingRef = useRef(isStreaming);
   useEffect(() => {
     isStreamingRef.current = isStreaming;
@@ -1062,6 +1086,9 @@ function ChatConversation({
 
   return (
     <div className="flex size-full">
+      <output aria-atomic="true" className="sr-only">
+        {streamAnnouncement}
+      </output>
       <div
         className="flex min-w-0 flex-1 flex-col lg:pr-[var(--chat-gutter-end)] lg:pl-[var(--chat-gutter-start)]"
         style={chatGutterStyle}
@@ -1143,13 +1170,13 @@ function ChatConversation({
                 </span>
                 <button
                   aria-label="Remove queued message"
-                  className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded-md p-0.5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                  className="text-muted-foreground hover:text-foreground focus-visible:ring-ring -m-1 shrink-0 rounded-md p-2 transition-colors focus-visible:ring-2 focus-visible:outline-none"
                   onClick={() => {
                     removeQueuedMessage(messageIndex);
                   }}
                   type="button"
                 >
-                  <XIcon className="size-3" />
+                  <XIcon aria-hidden="true" className="size-3" />
                 </button>
               </div>
             ))}
@@ -1243,6 +1270,28 @@ function ChatConversation({
   );
 }
 
+function ChatHistoryError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="flex size-full items-center justify-center p-6">
+      <div
+        className="surface-card w-full max-w-sm p-6 text-center"
+        role="alert"
+      >
+        <h1 className="text-lg font-semibold">
+          Couldn’t load this conversation
+        </h1>
+        <p className="text-muted-foreground mt-2 text-[13px] leading-6">
+          Your saved messages have not been replaced. Retry to restore the
+          transcript before continuing.
+        </p>
+        <Button className="mt-5" onClick={onRetry} size="sm">
+          Retry loading history
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export default function Chat({
   chatId,
   landingPrompt,
@@ -1252,10 +1301,14 @@ export default function Chat({
   landingPrompt?: string | undefined;
   persistedMessages?: readonly PersistedChatMessageRecord[] | undefined;
 }) {
-  const restoredState = useRestoredMessages(persistedMessages);
+  const restored = useRestoredMessages(persistedMessages);
 
-  if (restoredState.status === "restoring") {
+  if (restored.state.status === "restoring") {
     return <ChatSkeleton />;
+  }
+  if (restored.state.status === "error") {
+    const handleRetry = restored.retry;
+    return <ChatHistoryError onRetry={handleRetry} />;
   }
 
   const isNewChat = persistedMessages === undefined;
@@ -1266,7 +1319,7 @@ export default function Chat({
     <ChatConversation
       chatId={chatId}
       draftKey={isNewChat ? newChatDraftKey(chatId) : chatId}
-      initialMessages={restoredState.messages}
+      initialMessages={restored.state.messages}
       isNewChat={isNewChat}
       landingPrompt={isNewChat ? landingPrompt : undefined}
     />

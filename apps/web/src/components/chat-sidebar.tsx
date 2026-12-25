@@ -13,6 +13,7 @@ import { Button } from "@curio/ui/components/button";
 import { Skeleton } from "@curio/ui/components/skeleton";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { isTRPCClientError } from "@trpc/client";
 import {
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
@@ -34,6 +35,8 @@ import { playInteractionCue } from "@/utils/sound";
 import { shouldShowToast } from "@/utils/toast-dedupe";
 import { useTRPC } from "@/utils/trpc";
 import { useMobileDrawerFocus } from "@/utils/use-mobile-drawer-focus";
+
+import { restoreChatToList } from "./chat-list-cache";
 
 function chatRowClass({
   isActive,
@@ -67,11 +70,13 @@ const deleteTriggerClass =
 function ChatDeleteAction({
   chatId,
   chatTitle,
+  isDeleting,
   isHidden,
   onDelete,
 }: {
   chatId: string;
   chatTitle: string;
+  isDeleting: boolean;
   isHidden: boolean;
   onDelete: (chatId: string) => void;
 }) {
@@ -84,6 +89,7 @@ function ChatDeleteAction({
         className={`${deleteTriggerClass} ${
           isHidden ? "invisible" : ""
         } opacity-0 transition-opacity group-hover/link:opacity-100 max-md:opacity-100`}
+        disabled={isDeleting}
         title="Delete chat"
       >
         <TrashIcon aria-hidden="true" />
@@ -106,11 +112,12 @@ function ChatDeleteAction({
             Cancel
           </AlertDialogCancel>
           <AlertDialogAction
+            disabled={isDeleting}
             onClick={() => {
               onDelete(chatId);
             }}
           >
-            Delete chat
+            {isDeleting ? "Deleting…" : "Delete chat"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -194,21 +201,37 @@ export default function ChatSidebar() {
   const chatsQuery = useQuery(trpc.chats.list.queryOptions());
   const chatsListQueryKey = trpc.chats.list.queryOptions().queryKey;
 
-  // Confirmed deletes remove the row optimistically and settle with the
-  // server; a rejection rolls the row back and keeps the chat intact.
+  // Confirmed deletes remove only their own row optimistically. Rollback must
+  // not restore a whole stale list: another delete may have settled meanwhile.
   const deleteChatMutation = useMutation(
     trpc.chats.remove.mutationOptions({
       onMutate: async ({ chatId }) => {
         await queryClient.cancelQueries({ queryKey: chatsListQueryKey });
         const previousChats = queryClient.getQueryData(chatsListQueryKey);
+        const previousChatIndex =
+          previousChats?.findIndex((chat) => chat.id === chatId) ?? -1;
+        const previousChat =
+          previousChatIndex < 0
+            ? undefined
+            : previousChats?.[previousChatIndex];
         queryClient.setQueryData(chatsListQueryKey, (chats) =>
           chats?.filter((chat) => chat.id !== chatId)
         );
-        return { previousChats };
+        return { previousChat, previousChatIndex };
       },
       onError: (deleteError, _variables, context) => {
-        if (context?.previousChats !== undefined) {
-          queryClient.setQueryData(chatsListQueryKey, context.previousChats);
+        const alreadyDeleted =
+          isTRPCClientError(deleteError) &&
+          deleteError.data?.code === "NOT_FOUND";
+        const previousChat = context?.previousChat;
+        if (!alreadyDeleted && previousChat !== undefined) {
+          queryClient.setQueryData(chatsListQueryKey, (chats) =>
+            restoreChatToList(
+              chats,
+              previousChat,
+              context?.previousChatIndex ?? -1
+            )
+          );
         }
         playInteractionCue("error", { emphasis: "subtle" });
         if (shouldShowToast(deleteError.message)) {
@@ -239,6 +262,7 @@ export default function ChatSidebar() {
       aria-label={
         isCollapsed ? "Expand chats sidebar" : "Collapse chats sidebar"
       }
+      className="max-md:hidden"
       onClick={() => {
         playInteractionCue("toggle", { emphasis: "subtle" });
         toggleLeft();
@@ -253,11 +277,27 @@ export default function ChatSidebar() {
 
   if (isCollapsed) {
     return (
-      <CollapsedChatsRail
-        collapseToggle={collapseToggle}
-        onStartNewChat={startNewChat}
-        streamingCount={streamingChats.length}
-      />
+      <>
+        <CollapsedChatsRail
+          collapseToggle={collapseToggle}
+          onStartNewChat={startNewChat}
+          streamingCount={streamingChats.length}
+        />
+        {/* Collapse is desktop-only. If a narrow viewport inherits the stored
+          desktop state, keep a direct path back to the mobile drawer. */}
+        <Button
+          aria-label="Open chats"
+          className="fixed top-16 left-3 z-40 md:hidden"
+          onClick={() => {
+            toggleLeft();
+            setIsMobileOpen(true);
+          }}
+          size="icon-sm"
+          variant="outline"
+        >
+          <PanelLeftOpenIcon />
+        </Button>
+      </>
     );
   }
 
@@ -399,9 +439,12 @@ export default function ChatSidebar() {
                   <ChatDeleteAction
                     chatId={chat.id}
                     chatTitle={chat.title}
+                    isDeleting={deleteChatMutation.isPending}
                     isHidden={activeChatDeletion}
                     onDelete={(chatId) => {
-                      deleteChatMutation.mutate({ chatId });
+                      if (!deleteChatMutation.isPending) {
+                        deleteChatMutation.mutate({ chatId });
+                      }
                     }}
                   />
                 )}
