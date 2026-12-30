@@ -9,12 +9,16 @@ export interface PublicSession {
   readonly user: PublicSessionUser;
 }
 
-export function toPublicSession<T extends { user: PublicSessionUser }>(
-  session: T | null
-): PublicSession | null {
+export function toPublicSession(session: { readonly user: PublicSessionUser } | null) {
   if (session === null) {
     return null;
   }
+
   const { id, name, email, image } = session.user;
-  return { user: { id, name, email, image } };
+
+  const publicSession: PublicSession = {
+    user: { email, id, image, name },
+  };
+
+  return publicSession;
 }

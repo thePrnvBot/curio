@@ -1,5 +1,4 @@
 import { Skeleton } from "@curio/ui/components/skeleton";
-import type { ReactElement } from "react";
 
 import { PageContainer } from "@/components/page-layout";
 
@@ -8,7 +7,7 @@ import { PageContainer } from "@/components/page-layout";
  * authenticated layout's session check) resolves, for any page that has no
  * section-specific skeleton of its own.
  */
-export function AppPageSkeleton(): ReactElement {
+export function AppPageSkeleton() {
   return (
     <>
       <output className="sr-only">Loading page…</output>
@@ -18,12 +17,12 @@ export function AppPageSkeleton(): ReactElement {
             <Skeleton className="h-7 w-40" />
             <Skeleton className="h-4 w-64" />
           </div>
-          <Skeleton className="size-8 rounded-full" />
+          <Skeleton className="size-8" rounding="full" />
         </div>
         <div className="space-y-8">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Skeleton className="h-24 rounded-xl" />
-            <Skeleton className="h-24 rounded-xl" />
+            <Skeleton className="h-24" rounding="xl" />
+            <Skeleton className="h-24" rounding="xl" />
           </div>
           <div className="surface-card p-6">
             <Skeleton className="h-4 w-28" />
@@ -57,7 +56,7 @@ const COURSES_SKELETON_BADGES = [0, 1, 2, 3, 4, 5, 6, 7];
  * section headers and section compositions as the live page (progress card,
  * course card grid, badge medal row), so the real page swaps in without
  * any jump. */
-export function CoursesPageSkeleton(): ReactElement {
+export function CoursesPageSkeleton() {
   return (
     <div className="-mt-14 min-h-0 flex-1 overflow-y-auto overscroll-none">
       <output className="sr-only">Loading courses…</output>
@@ -68,18 +67,17 @@ export function CoursesPageSkeleton(): ReactElement {
         </div>
 
         <div className="space-y-10">
-          {/* Currently learning */}
           <div>
             <Skeleton className="mb-4 h-3 w-40" />
             <div className="surface-card grid overflow-hidden sm:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
               <div className="border-border/70 relative aspect-[16/9] w-full border-b sm:aspect-auto sm:min-h-44 sm:border-r sm:border-b-0">
-                <Skeleton className="absolute inset-0 rounded-none" />
+                <Skeleton className="absolute inset-0" rounding="none" />
               </div>
               <div className="flex flex-col justify-between gap-8 p-5">
                 <div className="space-y-2.5">
                   <div className="flex items-start justify-between gap-4">
                     <Skeleton className="h-3 w-40" />
-                    <Skeleton className="size-4 rounded-sm" />
+                    <Skeleton className="size-4" rounding="sm" />
                   </div>
                   <Skeleton className="h-5 w-56" />
                   <Skeleton className="h-3 w-32" />
@@ -89,35 +87,33 @@ export function CoursesPageSkeleton(): ReactElement {
                     <Skeleton className="h-3 w-16" />
                     <Skeleton className="h-3 w-8" />
                   </div>
-                  <Skeleton className="mt-2 h-1 w-full rounded-full" />
+                  <Skeleton className="mt-2 h-1 w-full" rounding="full" />
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Your courses */}
           <div>
             <Skeleton className="mb-4 h-3 w-28" />
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {COURSES_SKELETON_CARDS.map((card) => (
                 <div className="surface-card overflow-hidden" key={card}>
                   <div className="border-border/70 relative aspect-[16/10] w-full border-b">
-                    <Skeleton className="absolute inset-0 rounded-none" />
+                    <Skeleton className="absolute inset-0" rounding="none" />
                   </div>
                   <div className="space-y-3 p-4">
                     <div className="flex items-start justify-between gap-3">
                       <Skeleton className="h-4 w-4/5" />
-                      <Skeleton className="h-5 w-16 rounded-full" />
+                      <Skeleton className="h-5 w-16" rounding="full" />
                     </div>
                     <Skeleton className="h-3 w-1/2" />
-                    <Skeleton className="h-1 w-full rounded-full" />
+                    <Skeleton className="h-1 w-full" rounding="full" />
                   </div>
                 </div>
               ))}
             </div>
           </div>
 
-          {/* Badge showcase */}
           <div>
             <Skeleton className="mb-4 h-3 w-32" />
             <div className="surface-card p-5">
@@ -127,7 +123,7 @@ export function CoursesPageSkeleton(): ReactElement {
                     className="flex w-16 flex-col items-center gap-2"
                     key={medal}
                   >
-                    <Skeleton className="size-14 rounded-full" />
+                    <Skeleton className="size-14" rounding="full" />
                     <Skeleton className="h-3 w-12" />
                   </div>
                 ))}

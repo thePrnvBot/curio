@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 
-function prefersReducedMotion(): boolean {
+function prefersReducedMotion() {
   if (typeof window === "undefined") {
     return false;
   }
+
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
@@ -24,28 +25,32 @@ export function ProgressFromZero({
   className: string;
   /** Accessible name announced with the numeric value. */
   label?: string;
-}): React.ReactElement {
-  const [hasMounted, setHasMounted] = useState(prefersReducedMotion());
+}) {
+  const [hasMounted, setHasMounted] = useState(() => prefersReducedMotion());
 
   useEffect(() => {
-    if (prefersReducedMotion()) {
-      return;
+    let frame: number | undefined;
+
+    if (!prefersReducedMotion()) {
+      frame = requestAnimationFrame(() => {
+        setHasMounted(true);
+      });
     }
-    // One frame after hydration so the zero-width paint lands first and the
-    // transition actually animates the fill upward.
-    const frame = requestAnimationFrame(() => setHasMounted(true));
-    return () => cancelAnimationFrame(frame);
+
+    return () => {
+      if (frame !== undefined) {
+        cancelAnimationFrame(frame);
+      }
+    };
   }, []);
 
   const clampedPercent = Math.max(0, Math.min(100, Math.round(percent)));
-  // The semantic value must stay honest (0% announces 0%); the 2px visual
-  // minimum is CSS-only.
   const renderedPercent = hasMounted ? clampedPercent : 0;
 
   return (
     <progress
       aria-label={label}
-      className={`bg-muted [&::-moz-progress-bar]:bg-brand [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-brand overflow-hidden rounded-full [&::-moz-progress-bar]:min-w-0.5 [&::-moz-progress-bar]:rounded-full [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:min-w-0.5 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:transition-[width] [&::-webkit-progress-value]:duration-700 [&::-webkit-progress-value]:ease-out ${className}`}
+      className={`bg-muted [&::-moz-progress-bar]:bg-brand [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-brand overflow-hidden rounded-full [&::-moz-progress-bar]:min-w-0.5 [&::-moz-progress-bar]:rounded-full [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:min-w-0.5 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:transition [&::-webkit-progress-value]:duration-700 [&::-webkit-progress-value]:ease-out ${className}`}
       max={100}
       value={renderedPercent}
     />

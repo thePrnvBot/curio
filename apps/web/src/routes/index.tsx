@@ -16,6 +16,7 @@ import { authClient } from "@/lib/auth-client";
 import { stagePendingLandingPrompt } from "@/utils/chat-drafts";
 
 const LANDING_TITLE = "Curio — Learn anything, your way";
+
 const LANDING_DESCRIPTION =
   "Name any topic and Curio builds a course for it — guided teaching, exercises on the go, and progress that remembers.";
 
@@ -77,13 +78,6 @@ const EXAMPLE_COURSES = [
   "Behavioral economics in practice",
 ] as const;
 
-const CURRENT_YEAR = new Date().getFullYear();
-
-/**
- * The hero affordance is a real input: whatever the learner types is carried
- * through to the chat (across the sign-in detour when logged out), so the
- * first message is already waiting when the Director opens.
- */
 function HeroPromptForm({
   onSubmitPrompt,
 }: {
@@ -94,7 +88,7 @@ function HeroPromptForm({
   return (
     <form
       aria-label="Start learning with a prompt"
-      className="group border-border bg-card hover:border-foreground/20 focus-within:border-ring focus-within:ring-ring/15 flex min-h-12 items-center gap-3 rounded-xl border p-1 pl-3.5 text-left shadow-xs shadow-black/[0.03] transition-[border-color,box-shadow] duration-200 focus-within:ring-2"
+      className="group border-border bg-card hover:border-foreground/20 focus-within:border-ring focus-within:ring-ring/15 flex min-h-12 items-center gap-3 rounded-xl border p-1 pl-3.5 text-left shadow-xs shadow-black/[0.03] transition duration-200 focus-within:ring-2"
       data-cue="navigate"
       onSubmit={(event) => {
         event.preventDefault();
@@ -133,48 +127,52 @@ function HomeComponent() {
   const navigate = useNavigate();
   const { data: session } = authClient.useSession();
   const isSignedIn = session !== null && session !== undefined;
-
-  function startWithPrompt(prompt: string): void {
-    const trimmed = prompt.trim();
-    if (trimmed !== "") {
-      stagePendingLandingPrompt(trimmed);
-    }
-    if (!isSignedIn) {
-      void navigate({
-        search: { redirect: "/chat" },
-        to: "/login",
-      });
-      return;
-    }
-    void navigate({ to: "/chat" });
-  }
+  const { currentYear } = Route.useLoaderData();
 
   return (
     <div className="bg-background text-foreground">
-      {/* Hero */}
       <section className="relative -mt-14 flex min-h-svh flex-col items-center justify-center overflow-hidden px-6 py-28">
         <LandingBackground />
 
         <div className="relative z-10 flex w-full max-w-3xl flex-col items-center text-center">
           <Reveal enter>
-            <h1 className="text-[clamp(2.5rem,6.5vw,4.75rem)] leading-[1.12] font-semibold text-balance">
+            <h1 className="text-4xl leading-tight font-semibold text-balance sm:text-6xl lg:text-7xl">
               Learn anything, <span className="text-brand">your way.</span>
             </h1>
           </Reveal>
           <Reveal enter delayMs={100} className="mt-6 max-w-xl">
-            <p className="text-muted-foreground text-[15px] leading-7 text-balance">
+            <p className="text-muted-foreground text-base leading-7 text-balance">
               Start with a question or skill. Curio builds a clear path with
               guided lessons, practice, and progress saved as you go.
             </p>
           </Reveal>
 
           <Reveal enter delayMs={180} className="mt-10 w-full max-w-lg">
-            <HeroPromptForm onSubmitPrompt={startWithPrompt} />
+            <HeroPromptForm
+              onSubmitPrompt={(prompt) => {
+                const trimmed = prompt.trim();
+
+                if (trimmed !== "") {
+                  stagePendingLandingPrompt(trimmed);
+                }
+
+                if (!isSignedIn) {
+                  void navigate({
+                    search: { redirect: "/chat" },
+                    to: "/login",
+                  });
+
+                  return;
+                }
+
+                void navigate({ to: "/chat" });
+              }}
+            />
           </Reveal>
 
           <Reveal enter delayMs={280} className="mt-6">
             <Link
-              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background inline-flex items-center gap-1 rounded-sm text-[12px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background inline-flex items-center gap-1 rounded-sm text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
               data-cue="navigate"
               to="/courses"
             >
@@ -185,15 +183,14 @@ function HomeComponent() {
         </div>
       </section>
 
-      {/* How it works */}
       <section className="border-y" id="how-it-works">
         <div className="mx-auto max-w-5xl px-6 py-20 sm:py-24">
           <div className="grid gap-10 md:grid-cols-[240px_minmax(0,1fr)] md:gap-16">
             <Reveal>
-              <h2 className="text-[26px] leading-[1.15] font-semibold text-balance sm:text-[28px]">
+              <h2 className="text-2xl leading-tight font-semibold text-balance sm:text-3xl">
                 From a prompt to a plan.
               </h2>
-              <p className="text-muted-foreground mt-4 max-w-[220px] text-[13px] leading-6">
+              <p className="text-muted-foreground mt-4 max-w-[220px] text-sm leading-6">
                 No syllabus to design. No blank page. Just tell Curio what you
                 want to understand.
               </p>
@@ -205,13 +202,13 @@ function HomeComponent() {
                   className="border-border/80 border-t pt-5"
                   key={step.title}
                 >
-                  <span className="text-muted-foreground/70 font-mono text-[11px] tracking-[0.14em] tabular-nums">
+                  <span className="text-muted-foreground/70 font-mono text-xs tracking-widest tabular-nums">
                     {String(index + 1).padStart(2, "0")}
                   </span>
                   <h3 className="mt-5 text-sm font-medium">
                     {step.title}
                   </h3>
-                  <p className="text-muted-foreground mt-2 text-[13px] leading-6">
+                  <p className="text-muted-foreground mt-2 text-sm leading-6">
                     {step.description}
                   </p>
                 </Reveal>
@@ -221,15 +218,14 @@ function HomeComponent() {
         </div>
       </section>
 
-      {/* Editorial statement */}
       <section className="mx-auto max-w-4xl px-6 py-24 sm:py-28">
         <Reveal>
-          <p className="text-[26px] leading-[1.45] font-medium text-balance sm:text-[32px]">
+          <p className="text-2xl leading-normal font-medium text-balance sm:text-3xl">
             You choose what to learn and how; Curio does the rest - guided
             teaching, exercises that meet you where you are, and recaps that
             greet you when you come back.
           </p>
-          <p className="text-muted-foreground mt-6 max-w-xl text-[13px] leading-6">
+          <p className="text-muted-foreground mt-6 max-w-xl text-sm leading-6">
             The Director keeps the thread: what you have covered, what is still
             shaky, and what to try next. You get a course that feels built for
             the moment, not a generic track with your name on it.
@@ -237,10 +233,9 @@ function HomeComponent() {
         </Reveal>
       </section>
 
-      {/* Features */}
       <section className="mx-auto max-w-5xl px-6 pb-24">
         <Reveal>
-          <h2 className="mb-10 text-[26px] leading-[1.15] font-semibold text-balance sm:text-[28px]">
+          <h2 className="mb-10 text-2xl leading-tight font-semibold text-balance sm:text-3xl">
             Built around how you learn.
           </h2>
         </Reveal>
@@ -257,7 +252,7 @@ function HomeComponent() {
                     {title}
                   </h3>
                 </div>
-                <p className="text-muted-foreground mt-3 text-[13px] leading-6">
+                <p className="text-muted-foreground mt-3 text-sm leading-6">
                   {description}
                 </p>
               </div>
@@ -266,15 +261,14 @@ function HomeComponent() {
         </div>
       </section>
 
-      {/* Course shelf */}
       <section className="border-y">
         <div className="mx-auto max-w-5xl px-6 py-20 sm:py-24">
           <Reveal className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <h2 className="text-[26px] leading-[1.15] font-semibold text-balance sm:text-[28px]">
+            <h2 className="text-2xl leading-tight font-semibold text-balance sm:text-3xl">
               Start with a question. Leave with a course.
             </h2>
             <Link
-              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background inline-flex shrink-0 items-center gap-1 rounded-sm text-[12px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background inline-flex shrink-0 items-center gap-1 rounded-sm text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
               data-cue="navigate"
               to="/chat"
             >
@@ -291,11 +285,26 @@ function HomeComponent() {
                   className="group hover:bg-muted/25 focus-visible:ring-ring -mx-3 flex w-[calc(100%+1.5rem)] cursor-pointer items-center gap-4 rounded-lg px-3 py-4 text-left transition-colors duration-200 focus-visible:ring-2 focus-visible:outline-none"
                   data-cue="navigate"
                   onClick={() => {
-                    startWithPrompt(course);
+                    const trimmed = course.trim();
+
+                    if (trimmed !== "") {
+                      stagePendingLandingPrompt(trimmed);
+                    }
+
+                    if (!isSignedIn) {
+                      void navigate({
+                        search: { redirect: "/chat" },
+                        to: "/login",
+                      });
+
+                      return;
+                    }
+
+                    void navigate({ to: "/chat" });
                   }}
                   type="button"
                 >
-                  <span className="text-muted-foreground/70 font-mono text-[11px] tracking-[0.14em] tabular-nums">
+                  <span className="text-muted-foreground/70 font-mono text-xs tracking-widest tabular-nums">
                     {String(index + 1).padStart(2, "0")}
                   </span>
                   <span className="flex-1 text-sm font-medium">
@@ -303,7 +312,7 @@ function HomeComponent() {
                   </span>
                   <ArrowUpRightIcon
                     aria-hidden="true"
-                    className="text-muted-foreground/50 group-hover:text-foreground size-3.5 shrink-0 transition-[color,transform] duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                    className="text-muted-foreground/50 group-hover:text-foreground size-3.5 shrink-0 transition duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
                   />
                 </button>
               </Reveal>
@@ -312,20 +321,19 @@ function HomeComponent() {
         </div>
       </section>
 
-      {/* Final CTA */}
       <section className="relative overflow-hidden px-6 py-28 sm:py-36">
         <LandingBackground variant="cta" />
         <Reveal className="relative z-10 mx-auto max-w-2xl text-center">
-          <h2 className="text-[32px] leading-[1.12] font-semibold text-balance sm:text-[40px]">
+          <h2 className="text-3xl leading-tight font-semibold text-balance sm:text-4xl">
             Your next skill is one prompt away.
           </h2>
-          <p className="text-muted-foreground mx-auto mt-5 max-w-md text-[13px] leading-6 text-balance">
+          <p className="text-muted-foreground mx-auto mt-5 max-w-md text-sm leading-6 text-balance">
             Create a course, work through guided lessons, and earn badges worth
             sharing. Curio keeps the streak alive while life does its thing.
           </p>
           <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Link
-              className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-[13px] font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+              className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-sm font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
               data-cue="navigate"
               to="/chat"
             >
@@ -334,7 +342,7 @@ function HomeComponent() {
             </Link>
             {isSignedIn ? (
               <Link
-                className="border-border bg-card hover:bg-muted/60 focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-9 items-center rounded-lg border px-4 text-[13px] font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+                className="border-border bg-card hover:bg-muted/60 focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-9 items-center rounded-lg border px-4 text-sm font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
                 data-cue="navigate"
                 to="/courses"
               >
@@ -342,7 +350,7 @@ function HomeComponent() {
               </Link>
             ) : (
               <Link
-                className="border-border bg-card hover:bg-muted/60 focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-9 items-center rounded-lg border px-4 text-[13px] font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+                className="border-border bg-card hover:bg-muted/60 focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-9 items-center rounded-lg border px-4 text-sm font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
                 data-cue="navigate"
                 search={{ redirect: "/chat" }}
                 to="/login"
@@ -351,8 +359,8 @@ function HomeComponent() {
               </Link>
             )}
           </div>
-          <p className="text-muted-foreground mt-16 text-[11px]">
-            © {CURRENT_YEAR} Curio
+          <p className="text-muted-foreground mt-16 text-xs">
+            © {currentYear} Curio
           </p>
         </Reveal>
       </section>
@@ -361,6 +369,7 @@ function HomeComponent() {
 }
 
 export const Route = createFileRoute("/")({
+  loader: () => ({ currentYear: new Date().getFullYear() }),
   head: () => ({
     meta: [
       { title: LANDING_TITLE },

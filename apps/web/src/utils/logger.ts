@@ -3,29 +3,29 @@ const isProduction =
 
 type LogLevel = "debug" | "error" | "info" | "warn";
 
-/** Errors do not survive `JSON.stringify` by default; keep their shape. */
-function serializeArgument(argument: unknown): unknown {
+// oxlint-disable-next-line anti-slop/no-unknown-type-aliases -- the logger accepts arbitrary runtime values and serializes them
+type LogValue = unknown;
+
+function serializeArgument(argument: LogValue) {
   if (argument instanceof Error) {
-    return {
+    const serializedError = {
       message: argument.message,
       name: argument.name,
       stack: argument.stack,
     };
+
+    return serializedError;
   }
+
   return argument;
 }
 
-function emit(
-  level: LogLevel,
-  message: string,
-  args: readonly unknown[]
-): void {
+function emit(level: LogLevel, message: string, args: readonly LogValue[]) {
   if (level === "debug" && isProduction) {
     return;
   }
+
   if (isProduction) {
-    // One JSON object per line keeps deployment logs queryable without
-    // pulling a logging dependency into the worker/SSR bundle.
     console[level](
       JSON.stringify({
         args: args.map(serializeArgument),
@@ -34,8 +34,10 @@ function emit(
         time: new Date().toISOString(),
       })
     );
+
     return;
   }
+
   console[level](message, ...args);
 }
 
@@ -45,16 +47,16 @@ function emit(
  * stays readable in the terminal.
  */
 export const logger = {
-  debug: (message: string, ...args: unknown[]): void => {
+  debug: (message: string, ...args: LogValue[]) => {
     emit("debug", message, args);
   },
-  error: (message: string, error: unknown, ...args: unknown[]): void => {
+  error: (message: string, error: LogValue, ...args: LogValue[]) => {
     emit("error", message, [error, ...args]);
   },
-  info: (message: string, ...args: unknown[]): void => {
+  info: (message: string, ...args: LogValue[]) => {
     emit("info", message, args);
   },
-  warn: (message: string, ...args: unknown[]): void => {
+  warn: (message: string, ...args: LogValue[]) => {
     emit("warn", message, args);
   },
 };

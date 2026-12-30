@@ -10,10 +10,11 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
-function focusableElementsIn(container: HTMLElement): HTMLElement[] {
+function focusableElementsIn(container: HTMLElement) {
   return [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
     (element) => {
       const style = window.getComputedStyle(element);
+
       return (
         style.display !== "none" &&
         style.visibility !== "hidden" &&
@@ -38,7 +39,7 @@ export function useMobileDrawerFocus({
   isOpen: boolean;
   onClose: () => void;
   drawerRef: RefObject<HTMLElement | null>;
-}): void {
+}) {
   const onCloseRef = useRef(onClose);
   const openerRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
@@ -48,75 +49,90 @@ export function useMobileDrawerFocus({
   }, [onClose]);
 
   useEffect(() => {
-    if (!isOpen) {
-      if (!wasOpenRef.current) {
-        return;
-      }
-      wasOpenRef.current = false;
-      const drawer = drawerRef.current;
-      const { activeElement } = document;
-      const focusInsideDrawer = drawer?.contains(activeElement) ?? false;
-      if (focusInsideDrawer || activeElement === document.body) {
-        openerRef.current?.focus();
-      }
-      return;
-    }
+    let listening = false;
 
-    wasOpenRef.current = true;
-    const { activeElement } = document;
-    openerRef.current =
-      activeElement instanceof HTMLElement && activeElement !== document.body
-        ? activeElement
-        : null;
-
-    const drawer = drawerRef.current;
-    if (drawer === null) {
-      return;
-    }
-    const initialFocusTarget = focusableElementsIn(drawer)[0] ?? drawer;
-    initialFocusTarget.focus();
-
-    function handleKeyDown(event: KeyboardEvent): void {
+    function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseRef.current();
+
         return;
       }
+
       if (event.key !== "Tab") {
         return;
       }
+
       const currentDrawer = drawerRef.current;
+
       if (currentDrawer === null) {
         return;
       }
+
       const focusable = focusableElementsIn(currentDrawer);
+
       if (focusable.length === 0) {
         event.preventDefault();
         currentDrawer.focus();
+
         return;
       }
+
       const [first] = focusable;
       const last = focusable.at(-1);
+
       if (first === undefined || last === undefined) {
         return;
       }
+
       const { activeElement: active } = document;
+
       if (event.shiftKey) {
         if (active === first || !currentDrawer.contains(active)) {
           event.preventDefault();
           last.focus();
         }
+
         return;
       }
+
       if (active === last || !currentDrawer.contains(active)) {
         event.preventDefault();
         first.focus();
       }
     }
 
-    window.addEventListener("keydown", handleKeyDown);
+    if (isOpen) {
+      wasOpenRef.current = true;
+      const { activeElement } = document;
+      openerRef.current =
+        activeElement instanceof HTMLElement && activeElement !== document.body
+          ? activeElement
+          : null;
+
+      const drawer = drawerRef.current;
+
+      if (drawer !== null) {
+        const initialFocusTarget = focusableElementsIn(drawer)[0] ?? drawer;
+        initialFocusTarget.focus();
+        window.addEventListener("keydown", handleKeyDown);
+        listening = true;
+      }
+    } else if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      const drawer = drawerRef.current;
+      const { activeElement } = document;
+      const focusInsideDrawer = drawer?.contains(activeElement) ?? false;
+
+      if (focusInsideDrawer || activeElement === document.body) {
+        openerRef.current?.focus();
+      }
+    }
+
     return () => {
-      window.removeEventListener("keydown", handleKeyDown);
+      if (listening) {
+        window.removeEventListener("keydown", handleKeyDown);
+      }
     };
   }, [drawerRef, isOpen]);
 }

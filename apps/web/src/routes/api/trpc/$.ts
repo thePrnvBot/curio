@@ -13,6 +13,7 @@ async function handler({ request }: { request: Request }) {
     createContext,
     endpoint: "/api/trpc",
   });
+
   return withSecurityHeaders(response);
 }
 

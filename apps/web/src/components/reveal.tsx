@@ -1,6 +1,10 @@
 import { cn } from "@curio/ui/lib/utils";
 import type { CSSProperties, ReactNode } from "react";
 
+interface RevealStyle extends CSSProperties {
+  readonly "--reveal-delay": string;
+}
+
 /**
  * Zero-JS entrance wrapper for the landing page.
  *
@@ -21,10 +25,8 @@ export function Reveal({
   delayMs?: number;
   enter?: boolean;
 }) {
-  const style =
-    delayMs > 0
-      ? ({ "--reveal-delay": `${delayMs}ms` } as CSSProperties)
-      : undefined;
+  const style: RevealStyle | undefined =
+    delayMs > 0 ? { "--reveal-delay": `${delayMs}ms` } : undefined;
 
   return (
     <div

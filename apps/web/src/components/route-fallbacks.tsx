@@ -5,19 +5,16 @@ import type {
 } from "@tanstack/react-router";
 import { CompassIcon } from "lucide-react";
 import { useEffect } from "react";
+import { z } from "zod";
 
 import { logger } from "@/utils/logger";
 
-/**
- * Route-level fallbacks: TanStack used to render an unstyled
- * `<div>Not Found</div>` and a raw stack-less error dump. Both now share one
- * styled card with a way back home.
- */
 
 const primaryActionClass =
-  "bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring inline-flex h-9 items-center justify-center rounded-md px-3.5 text-[13px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none";
+  "bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring inline-flex h-9 items-center justify-center rounded-md px-3.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none";
+
 const secondaryActionClass =
-  "border-border bg-background hover:bg-muted/60 focus-visible:ring-ring inline-flex h-9 items-center justify-center rounded-md border px-3.5 text-[13px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none";
+  "border-border bg-background hover:bg-muted/60 focus-visible:ring-ring inline-flex h-9 items-center justify-center rounded-md border px-3.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none";
 
 function FallbackCard(props: {
   readonly heading: string;
@@ -34,10 +31,8 @@ function FallbackCard(props: {
         <span className="border-border bg-card text-muted-foreground mx-auto flex size-11 items-center justify-center rounded-xl border shadow-xs">
           <CompassIcon aria-hidden="true" className="size-5" />
         </span>
-        <h1 className="mt-5 text-[20px] font-semibold">
-          {props.heading}
-        </h1>
-        <p className="text-muted-foreground mt-2 text-[13px] leading-6">
+        <h1 className="mt-5 text-xl font-semibold">{props.heading}</h1>
+        <p className="text-muted-foreground mt-2 text-sm leading-6">
           {props.explanation}
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
@@ -68,11 +63,14 @@ function FallbackCard(props: {
 
 /** Shown for any unmatched URL. */
 export function RouteNotFoundComponent(props: NotFoundRouteProps) {
+  const parsedData = z.string().safeParse(props.data);
+
   return (
     <FallbackCard
       explanation={
-        (typeof props.data === "string" && props.data) ||
-        "The page you are looking for does not exist or has moved."
+        parsedData.success && parsedData.data !== ""
+          ? parsedData.data
+          : "The page you are looking for does not exist or has moved."
       }
       heading="Page not found"
     />

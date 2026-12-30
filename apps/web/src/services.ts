@@ -1,19 +1,15 @@
 import { createCurioRuntime } from "@curio/api/composition/runtime";
-import type { CourseLessonKind } from "@curio/api/domain/course";
 import { validateGuidedExplanation } from "@curio/api/domain/guided-explanation-validation";
 import {
   DEFAULT_MODULE_KINDS,
   normalizeModuleKinds,
 } from "@curio/api/domain/learning-preferences";
 import { toStoredLessonContent } from "@curio/api/domain/lesson-content";
-import type { ModelOperationFailed } from "@curio/api/domain/model-settings";
 import { ModelCredentialRequired } from "@curio/api/domain/model-settings";
 import { createApiKeyCipher } from "@curio/api/infrastructure/api-key-cipher";
 import type {
   CreateLessonToolRequest,
-  CreateLessonToolResult,
   CourseChunkPlanToolRequest,
-  CourseScaffoldToolResult,
 } from "@curio/api/infrastructure/course-create-tool";
 import { createDrizzleChatRunStore } from "@curio/api/infrastructure/drizzle-chat-run-store";
 import { createDrizzleChatStore } from "@curio/api/infrastructure/drizzle-chat-store";
@@ -31,7 +27,6 @@ import { LearningPreferencesStore } from "@curio/api/services/learning-preferenc
 import { ModelSettingsStore } from "@curio/api/services/model-settings-store";
 import { createAuth } from "@curio/auth";
 import { createDb } from "@curio/db";
-import type { LanguageModel } from "ai";
 import { Effect } from "effect";
 
 import { ENV } from "./env.server";
@@ -44,16 +39,15 @@ export const auth = createAuth(ENV, db);
 const chatStore = createDrizzleChatStore(db);
 const chatRunStore = createDrizzleChatRunStore(db);
 const courseStore = createDrizzleCourseStore(db);
+
 const apiKeyCipher = createApiKeyCipher(
   ENV.MODEL_SETTINGS_ENCRYPTION_KEY ?? ENV.BETTER_AUTH_SECRET
 );
 
 const chatModelProvider = createOpenAiCompatibleChatModelProvider({
-  // "responses" for Grok/GPT Luna models, "chat-completions" for GLM/Kimi/...
   protocol: ENV.AI_PROTOCOL,
   apiKey: ENV.AI_API_KEY,
   baseUrl: ENV.AI_BASE_URL,
-  // OpenCode Go routes requests per conversation via this header
   modelId: ENV.AI_MODEL,
   sessionHeaderName: OPENCODE_SESSION_HEADER_NAME,
   supportsStructuredOutputs: ENV.AI_STRUCTURED_OUTPUTS,
@@ -68,13 +62,8 @@ export const curioRuntime = createCurioRuntime({
   modelSettingsStore: createDrizzleModelSettingsStore(db, apiKeyCipher),
 });
 
-/**
- * Boot-time sweep for runs orphaned by a previous server restart: their
- * writer died before settling them, so a chat reopened without a live run
- * would stay submit-blocked forever otherwise (runs untouched for the same
- * staleness window the reconnect path uses are honest crash victims).
- */
 const STALE_RUN_THRESHOLD_MS = 300_000;
+
 void (async () => {
   try {
     await curioRuntime.runPromise(
@@ -82,6 +71,7 @@ void (async () => {
         const recoveredRuns = yield* recoverStaleChatRuns(
           STALE_RUN_THRESHOLD_MS
         );
+
         if (recoveredRuns > 0) {
           yield* Effect.logInfo(
             `Recovered ${recoveredRuns} stale agent run(s) at boot`
@@ -103,10 +93,11 @@ void (async () => {
 export async function createScopedCourseScaffold(
   userId: string,
   planRequest: CourseChunkPlanToolRequest
-): Promise<CourseScaffoldToolResult> {
+) {
   const scaffold = await curioRuntime.runPromise(
     Effect.gen(function* createScopedScaffold() {
       const courseStoreService = yield* CourseStore;
+
       return yield* courseStoreService.createCourseScaffold({
         description: planRequest.description ?? "",
         sections: planRequest.sections.map((section) => ({
@@ -121,6 +112,7 @@ export async function createScopedCourseScaffold(
       });
     })
   );
+
   return scaffold;
 }
 
@@ -131,12 +123,12 @@ export async function createScopedCourseScaffold(
 export async function createScopedCourseLesson(
   userId: string,
   createLessonRequest: CreateLessonToolRequest
-): Promise<CreateLessonToolResult> {
+) {
   const storedContent = toStoredLessonContent(createLessonRequest.content);
-  // Advisory only: the runtime clamps and falls back, but the issues say which
-  // Director field was wrong, which is what a regeneration needs to know.
+
   if (storedContent.kind === "guided-explanation") {
     const issues = validateGuidedExplanation(storedContent);
+
     if (issues.length > 0) {
       logger.warn(
         "Guided explanation content issues",
@@ -145,9 +137,11 @@ export async function createScopedCourseLesson(
       );
     }
   }
+
   const written = await curioRuntime.runPromise(
     Effect.gen(function* createScopedLesson() {
       const courseStoreService = yield* CourseStore;
+
       return yield* courseStoreService.writeCourseLessonContent({
         content: storedContent,
         courseId: createLessonRequest.courseId,
@@ -156,6 +150,7 @@ export async function createScopedCourseLesson(
       });
     })
   );
+
   return {
     done: true,
     lessonId: written.lessonId,
@@ -169,16 +164,14 @@ export async function createScopedCourseLesson(
  * kinds a course may use. A settings read failure must never block chat, so it
  * degrades to "no custom instructions" and every module kind.
  */
-export async function getScopedLearningPreferences(userId: string): Promise<{
-  readonly customInstructions: string | null;
-  readonly moduleKinds: readonly CourseLessonKind[];
-}> {
+export async function getScopedLearningPreferences(userId: string) {
   try {
     return await curioRuntime.runPromise(
       Effect.gen(function* resolveLearningPreferences() {
         const store = yield* LearningPreferencesStore;
         const preferences = yield* store.get(userId);
         const customInstructions = preferences?.customInstructions.trim() ?? "";
+
         return {
           customInstructions:
             customInstructions === "" ? null : customInstructions,
@@ -188,6 +181,7 @@ export async function getScopedLearningPreferences(userId: string): Promise<{
     );
   } catch (error: unknown) {
     logger.warn("Failed to load learning preferences", error);
+
     return { customInstructions: null, moduleKinds: DEFAULT_MODULE_KINDS };
   }
 }
@@ -201,17 +195,11 @@ export async function getScopedLearningPreferences(userId: string): Promise<{
  * endpoint without a usable key must fail closed, never forwarding the
  * deployment key), and a settings read failure surfaces unchanged.
  */
-export function resolveScopedModel(
-  userId: string,
-  chatId: string
-): Effect.Effect<
-  LanguageModel,
-  ModelCredentialRequired | ModelOperationFailed,
-  ModelSettingsStore | ChatModelProvider
-> {
+export function resolveScopedModel(userId: string, chatId: string) {
   return Effect.gen(function* resolveUserScopedModel() {
     const modelSettingsStore = yield* ModelSettingsStore;
     const userSettings = yield* modelSettingsStore.getUserModelSettings(userId);
+
     if (userSettings !== null) {
       if (userSettings.provider === "openai-compatible") {
         if (userSettings.apiKey === null || userSettings.baseUrl === null) {
@@ -222,6 +210,7 @@ export function resolveScopedModel(
             })
           );
         }
+
         return yield* createUserChatModel(
           {
             apiKey: userSettings.apiKey,
@@ -233,6 +222,7 @@ export function resolveScopedModel(
           chatId
         );
       }
+
       return yield* createUserChatModel(
         {
           apiKey: userSettings.apiKey,
@@ -244,15 +234,14 @@ export function resolveScopedModel(
         { serverOpenAiApiKey: ENV.AI_API_KEY }
       );
     }
+
     const chatModelProviderService = yield* ChatModelProvider;
+
     return yield* chatModelProviderService.getChatModel(chatId);
   });
 }
 
 /** Promise-facing wrapper for callers outside Effect (Rabbit Hole helpers). */
-export async function createScopedModel(
-  userId: string,
-  chatId: string
-): Promise<LanguageModel> {
+export async function createScopedModel(userId: string, chatId: string) {
   return await curioRuntime.runPromise(resolveScopedModel(userId, chatId));
 }

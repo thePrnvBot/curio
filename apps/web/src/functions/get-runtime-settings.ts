@@ -13,7 +13,7 @@ export interface RuntimeSettingsView {
  * the server. */
 export const getRuntimeSettings = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler((): RuntimeSettingsView => ({
+  .handler(() => ({
     model: ENV.AI_MODEL,
     protocol: ENV.AI_PROTOCOL,
     providerHost: new URL(ENV.AI_BASE_URL).host,

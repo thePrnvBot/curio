@@ -7,9 +7,9 @@ export const ENV = z
       .enum(["development", "production", "test"])
       .default("development"),
     BETTER_AUTH_SECRET: z.string().min(32),
-    BETTER_AUTH_URL: z.string().url(),
+    BETTER_AUTH_URL: z.url(),
     DATABASE_URL: z.string().min(1),
-    AI_BASE_URL: z.string().url(),
+    AI_BASE_URL: z.url(),
     AI_API_KEY: z.string().min(1),
     AI_MODEL: z.string().min(1),
     AI_PROTOCOL: z

@@ -74,7 +74,9 @@ export function SectionHeader({
       )}
     >
       <h2 className="section-label">{children}</h2>
-      {note ? <p className="text-muted-foreground text-xs">{note}</p> : null}
+      {note !== undefined && note !== "" ? (
+        <p className="text-muted-foreground text-xs">{note}</p>
+      ) : null}
     </div>
   );
 }

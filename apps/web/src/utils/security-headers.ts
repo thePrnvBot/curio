@@ -42,12 +42,10 @@ export const DOCUMENT_CONTENT_SECURITY_POLICY =
  * document. The server entry applies them to every Start response; a CDN that
  * serves prerendered HTML directly should mirror the same pair at the edge.
  */
-export const CROSS_ORIGIN_ISOLATION_HEADERS: Readonly<
-  Record<string, string>
-> = {
+export const CROSS_ORIGIN_ISOLATION_HEADERS = {
   "Cross-Origin-Embedder-Policy": "credentialless",
   "Cross-Origin-Opener-Policy": "same-origin",
-};
+} satisfies Record<string, string>;
 
 /**
  * Minimal security headers applied to server route responses.
@@ -56,7 +54,7 @@ export const CROSS_ORIGIN_ISOLATION_HEADERS: Readonly<
  * configure these at the edge so they apply to static assets too; this
  * helper ensures API responses are not forgotten.
  */
-export const SECURITY_HEADERS: Record<string, string> = {
+export const SECURITY_HEADERS = {
   "Content-Security-Policy": API_CONTENT_SECURITY_POLICY,
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Resource-Policy": "same-origin",
@@ -64,29 +62,31 @@ export const SECURITY_HEADERS: Record<string, string> = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
-};
+} satisfies Record<string, string>;
 
 function cloneResponseWithHeaders(
   response: Response,
   headers: Readonly<Record<string, string>>
-): Response {
+) {
   const cloned = new Response(response.body, {
     headers: response.headers,
     status: response.status,
     statusText: response.statusText,
   });
+
   for (const [name, value] of Object.entries(headers)) {
     cloned.headers.set(name, value);
   }
+
   return cloned;
 }
 
 /** Return a copy of `response` with the shared security headers appended. */
-export function withSecurityHeaders(response: Response): Response {
+export function withSecurityHeaders(response: Response) {
   return cloneResponseWithHeaders(response, SECURITY_HEADERS);
 }
 
 /** Return a copy of `response` with the COOP/COEP isolation pair appended. */
-export function withCrossOriginIsolationHeaders(response: Response): Response {
+export function withCrossOriginIsolationHeaders(response: Response) {
   return cloneResponseWithHeaders(response, CROSS_ORIGIN_ISOLATION_HEADERS);
 }
