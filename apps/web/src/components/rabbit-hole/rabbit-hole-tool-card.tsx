@@ -8,12 +8,34 @@ import { Button } from "@curio/ui/components/button";
 import type { ToolUIPart } from "ai";
 import { Option } from "effect";
 import { RabbitIcon, TriangleAlertIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { toolFailureMessage } from "@/utils/chat-error-state";
 import { toStartRabbitHoleOutput } from "@/utils/chat-schemas";
 import type { StartRabbitHoleOutputView } from "@/utils/chat-schemas";
+import {
+  aggregateToolStates,
+  groupedToolTitle,
+} from "@/utils/chat-tool-groups";
 import { openRabbitHole, takeRabbitHoleAutoOpen } from "@/utils/rabbit-hole-ui";
+
+function rabbitHoleSessionInfo(part: ToolUIPart): {
+  readonly isReady: boolean;
+  readonly sessionId: string | null;
+  readonly view: StartRabbitHoleOutputView | null;
+} {
+  const output =
+    part.state === "output-available"
+      ? toStartRabbitHoleOutput(part.output)
+      : Option.none();
+  const view = Option.getOrNull(output);
+  const sessionId = Option.getOrNull(view?.sessionId ?? Option.none());
+  return {
+    isReady: view?.status === "ready" && sessionId !== null,
+    sessionId,
+    view,
+  };
+}
 
 function RabbitHoleCardBody({
   alive,
@@ -90,20 +112,18 @@ function RabbitHoleCardBody({
 }
 
 /**
- * The Director's summon card. A live session opens the overlay automatically
- * once per streamed call; the button remains for reopening after the learner
- * closes it. The existence check keeps restored transcripts from reopening a
- * session that was already discarded.
+ * Watches one streamed Rabbit Hole call from outside the collapsible card.
+ * `ToolContent` mounts only when expanded, so this must always be mounted for
+ * auto-open and session-existence checks to run while the card is collapsed.
  */
-export function RabbitHoleToolCard({ part }: { part: ToolUIPart }) {
-  const output =
-    part.state === "output-available"
-      ? toStartRabbitHoleOutput(part.output)
-      : Option.none();
-  const view = Option.getOrNull(output);
-  const sessionId = Option.getOrNull(view?.sessionId ?? Option.none());
-  const isReady = view?.status === "ready" && sessionId !== null;
-  const [alive, setAlive] = useState<boolean | null>(null);
+function RabbitHoleSessionWatcher({
+  onAlive,
+  part,
+}: {
+  onAlive: (toolCallId: string, alive: boolean) => void;
+  part: ToolUIPart;
+}) {
+  const { sessionId } = rabbitHoleSessionInfo(part);
 
   useEffect(() => {
     if (sessionId === null) {
@@ -121,13 +141,13 @@ export function RabbitHoleToolCard({ part }: { part: ToolUIPart }) {
         if (cancelled) {
           return;
         }
-        setAlive(response.ok);
+        onAlive(part.toolCallId, response.ok);
         if (response.ok && takeRabbitHoleAutoOpen(id)) {
           openRabbitHole(id);
         }
       } catch {
         if (!cancelled) {
-          setAlive(false);
+          onAlive(part.toolCallId, false);
         }
       }
     }
@@ -136,21 +156,86 @@ export function RabbitHoleToolCard({ part }: { part: ToolUIPart }) {
     return () => {
       cancelled = true;
     };
-  }, [sessionId]);
+  }, [onAlive, part.toolCallId, sessionId]);
+
+  return null;
+}
+
+function RabbitHoleCallBody({
+  alive,
+  part,
+}: {
+  alive: boolean | null;
+  part: ToolUIPart;
+}) {
+  const { isReady, sessionId, view } = rabbitHoleSessionInfo(part);
+  return (
+    <RabbitHoleCardBody
+      alive={alive}
+      isReady={isReady}
+      onOpen={openRabbitHole}
+      part={part}
+      sessionId={sessionId}
+      view={view}
+    />
+  );
+}
+
+/** The Director's summon card, collapsing repeated summons into one row. */
+export function RabbitHoleToolCard({
+  parts,
+}: {
+  parts: readonly ToolUIPart[];
+}) {
+  const [firstPart] = parts;
+  const [aliveByCall, setAliveByCall] = useState<
+    Readonly<Record<string, boolean | null>>
+  >({});
+  const recordAlive = useCallback(
+    (toolCallId: string, alive: boolean): void => {
+      setAliveByCall((current) =>
+        current[toolCallId] === alive
+          ? current
+          : { ...current, [toolCallId]: alive }
+      );
+    },
+    []
+  );
+  if (firstPart === undefined) {
+    return null;
+  }
 
   return (
-    <Tool defaultOpen={false} key={part.toolCallId}>
-      <ToolHeader state={part.state} title="Rabbit Hole" type={part.type} />
-      <ToolContent>
-        <RabbitHoleCardBody
-          alive={alive}
-          isReady={isReady}
-          onOpen={openRabbitHole}
+    <>
+      {parts.map((part) => (
+        <RabbitHoleSessionWatcher
+          key={part.toolCallId}
+          onAlive={recordAlive}
           part={part}
-          sessionId={sessionId}
-          view={view}
         />
-      </ToolContent>
-    </Tool>
+      ))}
+      <Tool defaultOpen={false} key={firstPart.toolCallId}>
+        <ToolHeader
+          state={aggregateToolStates(parts)}
+          title={groupedToolTitle("Rabbit Hole", parts.length)}
+          type={firstPart.type}
+        />
+        <ToolContent>
+          {parts.map((part, partIndex) => (
+            <div
+              className={
+                partIndex > 0 ? "border-border/70 border-t pt-3" : undefined
+              }
+              key={part.toolCallId}
+            >
+              <RabbitHoleCallBody
+                alive={aliveByCall[part.toolCallId] ?? null}
+                part={part}
+              />
+            </div>
+          ))}
+        </ToolContent>
+      </Tool>
+    </>
   );
 }

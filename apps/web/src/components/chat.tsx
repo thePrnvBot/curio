@@ -159,6 +159,14 @@ export interface PersistedChatMessageRecord {
 const TOOL_WEB_SEARCH = "tool-web_search";
 const TOOL_WEB_READ = "tool-web_read";
 const TOOL_RABBIT_HOLE = "tool-start_rabbit_hole";
+const TOOL_CREATE_ARTIFACT = "tool-create_artifact";
+
+const GROUPABLE_TOOL_TYPES: ReadonlySet<string> = new Set([
+  TOOL_WEB_SEARCH,
+  TOOL_WEB_READ,
+  TOOL_RABBIT_HOLE,
+  TOOL_CREATE_ARTIFACT,
+]);
 
 /** GitHub repository links in user messages render as repo chips. */
 const USER_MESSAGE_COMPONENTS = {
@@ -170,18 +178,18 @@ const USER_MESSAGE_COMPONENTS = {
  * keep meeting fresh ideas instead of one frozen quartet.
  */
 const STARTER_SUGGESTIONS_POOL = [
+  "Explain photosynthesis with a simple visual",
+  "Teach me SQL joins with a tiny example",
+  "Quiz me on the causes of the French Revolution",
   "Build an interactive wave-interference lab",
-  "Make a playable Web Audio synth",
-  "Build a sorting visualizer with speed control",
-  "Make a compact unit-converter calculator",
-  "Explain Fourier transforms with an interactive demo",
-  "Create a quiz to test my CSS flexbox knowledge",
-  "Build a gravity simulator I can tweak live",
-  "Make a timeline of the Apollo program with visuals",
-  "Teach me regular expressions with practice puzzles",
-  "Simulate predator and prey population dynamics",
-  "Build a probability dice-roller lab",
-  "Make a color-mixing playground for CSS",
+  "Show compound interest with a visual I can adjust",
+  "Teach me regular expressions with short puzzles",
+  "Compare Stoic ideas with a real-life decision",
+  "Explain black holes step by step",
+  "Teach me music theory by ear",
+  "Explain neural networks without heavy jargon",
+  "Make an interactive model of supply and demand",
+  "Help me understand how vaccines train the immune system",
 ] as const;
 
 const STARTER_SUGGESTION_COUNT = 4;
@@ -448,12 +456,12 @@ function renderStructuralPart(part: MessagePart, partIndex: number): ReactNode {
   if (part.type === TOOL_WEB_SEARCH || part.type === TOOL_WEB_READ) {
     // Web tool calls render as collapsible cards, live: running while the
     // Director searches, completed once committed.
-    return <WebToolView key={structuralKey} part={part} />;
+    return <WebToolView key={structuralKey} parts={[part]} />;
   }
   if (part.type === TOOL_RABBIT_HOLE) {
-    return <RabbitHoleToolCard key={structuralKey} part={part} />;
+    return <RabbitHoleToolCard key={structuralKey} parts={[part]} />;
   }
-  if (part.type !== "tool-create_artifact") {
+  if (part.type !== TOOL_CREATE_ARTIFACT) {
     return null;
   }
   // The artifact content is always rendered in the chat when the publish
@@ -467,11 +475,59 @@ function renderStructuralPart(part: MessagePart, partIndex: number): ReactNode {
     <div className="w-full space-y-2" key={structuralKey}>
       <ArtifactToolView
         hideArtifact={Option.isSome(publishedArtifactData)}
-        part={part}
+        parts={[part]}
       />
       {Option.isSome(publishedArtifactData) && (
         <ArtifactInlineView data={publishedArtifactData.value} />
       )}
+    </div>
+  );
+}
+
+function isGroupableToolPart(part: MessagePart): part is ToolUIPart {
+  return isToolUIPart(part) && GROUPABLE_TOOL_TYPES.has(part.type);
+}
+
+/**
+ * Repeated calls of the same tool fold into the first call's card: the title
+ * carries the count and expanding the card reveals every call's content.
+ */
+function renderGroupedToolParts(
+  parts: readonly ToolUIPart[],
+  structuralKey: string
+): ReactNode {
+  const [firstPart] = parts;
+  if (firstPart === undefined) {
+    return null;
+  }
+  if (firstPart.type === TOOL_WEB_SEARCH || firstPart.type === TOOL_WEB_READ) {
+    return <WebToolView key={structuralKey} parts={parts} />;
+  }
+  if (firstPart.type === TOOL_RABBIT_HOLE) {
+    return <RabbitHoleToolCard key={structuralKey} parts={parts} />;
+  }
+  if (firstPart.type !== TOOL_CREATE_ARTIFACT) {
+    return null;
+  }
+  const publishedArtifacts = parts.flatMap((part) => {
+    if (part.state !== "output-available") {
+      return [];
+    }
+    const artifactData = toArtifactData(part.input);
+    return Option.isSome(artifactData) ? [artifactData.value] : [];
+  });
+  return (
+    <div className="w-full space-y-2" key={structuralKey}>
+      <ArtifactToolView
+        hideArtifact={publishedArtifacts.length > 0}
+        parts={parts}
+      />
+      {publishedArtifacts.map((artifactData, artifactIndex) => (
+        <ArtifactInlineView
+          data={artifactData}
+          key={`${firstPart.toolCallId}-artifact-${artifactIndex}`}
+        />
+      ))}
     </div>
   );
 }
@@ -564,10 +620,37 @@ function renderMessageParts(
     inlineStart = null;
   };
 
+  const groupedToolParts = new Map<string, ToolUIPart[]>();
+  for (const part of message.parts) {
+    if (!isGroupableToolPart(part)) {
+      continue;
+    }
+    const existing = groupedToolParts.get(part.type);
+    if (existing === undefined) {
+      groupedToolParts.set(part.type, [part]);
+    } else {
+      existing.push(part);
+    }
+  }
+
   for (const [partIndex, part] of message.parts.entries()) {
     if (isStructuralPart(part)) {
-      flushInlineNodes();
-      const structuralNode = renderStructuralPart(part, partIndex);
+      let structuralNode: ReactNode = null;
+      if (isGroupableToolPart(part)) {
+        const group = groupedToolParts.get(part.type) ?? [part];
+        if (group[0] !== part) {
+          // Already folded into the first call's card.
+          continue;
+        }
+        flushInlineNodes();
+        structuralNode =
+          group.length > 1
+            ? renderGroupedToolParts(group, `artifact-structural-${partIndex}`)
+            : renderStructuralPart(part, partIndex);
+      } else {
+        flushInlineNodes();
+        structuralNode = renderStructuralPart(part, partIndex);
+      }
       if (structuralNode !== null && structuralNode !== undefined) {
         rendered.push(structuralNode);
       }
@@ -1346,7 +1429,7 @@ function ChatConversation({
                     <PromptInputBody>
                       <PromptInputTextareaWithGitHubRepos
                         onStageRepos={stageRepos}
-                        placeholder="Ask Curio anything..."
+                        placeholder="Ask a question or name a skill to learn"
                       />
                     </PromptInputBody>
                     <PromptInputFooter>

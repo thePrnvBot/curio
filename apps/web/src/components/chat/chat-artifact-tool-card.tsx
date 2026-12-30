@@ -11,6 +11,10 @@ import type { ReactNode } from "react";
 
 import { toolFailureMessage } from "@/utils/chat-error-state";
 import { toArtifactData } from "@/utils/chat-schemas";
+import {
+  aggregateToolStates,
+  groupedToolTitle,
+} from "@/utils/chat-tool-groups";
 import type { ArtifactUIData } from "@/utils/ui-messages";
 
 import { ArtifactPreviewer } from "./chat-artifact-preview";
@@ -112,50 +116,78 @@ function artifactInputSummary(
  */
 export function ArtifactToolView({
   hideArtifact,
-  part,
+  parts,
 }: {
   hideArtifact: boolean;
-  part: ToolUIPart;
+  parts: readonly ToolUIPart[];
 }) {
+  const [firstPart] = parts;
+  if (firstPart === undefined) {
+    return null;
+  }
+  const state = aggregateToolStates(parts);
   // Only the committed input carries a decodable artifact payload; while
   // the call streams, the header falls back to the generic "building" line.
-  const inlineArtifactData: Option.Option<ArtifactUIData> =
-    part.state === "output-available"
-      ? toArtifactData(part.input)
-      : Option.none();
-  const hasFailure =
-    part.state === "output-error" || part.state === "output-denied";
+  let firstArtifactData: Option.Option<ArtifactUIData> = Option.none();
+  for (const part of parts) {
+    if (part.state === "output-available") {
+      const artifactData = toArtifactData(part.input);
+      if (Option.isSome(artifactData)) {
+        firstArtifactData = artifactData;
+        break;
+      }
+    }
+  }
 
   return (
     <Tool defaultOpen={false}>
       <ToolHeader
-        state={part.state}
-        title={artifactToolTitle(
-          part.state,
-          artifactHeaderTitle(inlineArtifactData)
+        state={state}
+        title={groupedToolTitle(
+          artifactToolTitle(state, artifactHeaderTitle(firstArtifactData)),
+          parts.length
         )}
-        type={part.type}
+        type={firstPart.type}
       />
       <ToolContent>
-        {part.input !== undefined && (
-          <ToolInput
-            input={part.input}
-            summary={artifactInputSummary(inlineArtifactData, part.state)}
-          />
-        )}
-        {hasFailure && (
-          <ToolErrorDisplay>
-            {toolFailureMessage(part, {
-              denied: "This artifact was not approved for publishing.",
-              error: "The artifact could not be built.",
-            })}
-          </ToolErrorDisplay>
-        )}
-        {part.state === "output-available" &&
-          Option.isSome(inlineArtifactData) &&
-          !hideArtifact && (
-            <ArtifactPreviewer data={inlineArtifactData.value} />
-          )}
+        {parts.map((part, partIndex) => {
+          const inlineArtifactData: Option.Option<ArtifactUIData> =
+            part.state === "output-available"
+              ? toArtifactData(part.input)
+              : Option.none();
+          const hasFailure =
+            part.state === "output-error" || part.state === "output-denied";
+          return (
+            <div
+              className={
+                partIndex > 0
+                  ? "border-border/70 space-y-3 border-t pt-3"
+                  : "space-y-3"
+              }
+              key={part.toolCallId}
+            >
+              {part.input !== undefined && (
+                <ToolInput
+                  input={part.input}
+                  summary={artifactInputSummary(inlineArtifactData, part.state)}
+                />
+              )}
+              {hasFailure && (
+                <ToolErrorDisplay>
+                  {toolFailureMessage(part, {
+                    denied: "This artifact was not approved for publishing.",
+                    error: "The artifact could not be built.",
+                  })}
+                </ToolErrorDisplay>
+              )}
+              {part.state === "output-available" &&
+                Option.isSome(inlineArtifactData) &&
+                !hideArtifact && (
+                  <ArtifactPreviewer data={inlineArtifactData.value} />
+                )}
+            </div>
+          );
+        })}
       </ToolContent>
     </Tool>
   );

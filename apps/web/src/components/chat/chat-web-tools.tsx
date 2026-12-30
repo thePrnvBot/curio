@@ -22,6 +22,10 @@ import type {
   WebReadToolOutputView,
   WebSearchToolOutputView,
 } from "@/utils/chat-schemas";
+import {
+  aggregateToolStates,
+  groupedToolTitle,
+} from "@/utils/chat-tool-groups";
 
 /**
  * Collapsible cards for the Director's web tool calls. They render whatever
@@ -202,36 +206,71 @@ function webToolInputSummary(
   return undefined;
 }
 
-export function WebToolView({ part }: { part: ToolUIPart }) {
-  const { input, state, toolCallId, type } = part;
-  // isToolUIPart guarantees type === `tool-${string}`.
-  const toolName = type.slice("tool-".length);
-  const label = WEB_TOOL_LABELS[toolName] ?? toolName;
+function WebToolCallContent({
+  part,
+  toolName,
+}: {
+  part: ToolUIPart;
+  toolName: string;
+}) {
+  const { input, state } = part;
   const hasFailure = state === "output-error" || state === "output-denied";
 
   return (
-    <Tool key={toolCallId}>
-      <ToolHeader state={state} title={label} type={type} />
+    <>
+      {input !== undefined && (
+        <ToolInput
+          input={input}
+          summary={webToolInputSummary(toolName, input)}
+        />
+      )}
+      {hasFailure ? (
+        <ToolErrorDisplay>
+          {toolFailureMessage(part, {
+            denied: "This web tool call was not approved.",
+            error:
+              toolName === "web_search"
+                ? "The web search failed."
+                : "The page could not be read.",
+          })}
+        </ToolErrorDisplay>
+      ) : (
+        webToolContent(part, toolName)
+      )}
+    </>
+  );
+}
+
+export function WebToolView({ parts }: { parts: readonly ToolUIPart[] }) {
+  const [firstPart] = parts;
+  if (firstPart === undefined) {
+    return null;
+  }
+  // isToolUIPart guarantees type === `tool-${string}`.
+  const toolName = firstPart.type.slice("tool-".length);
+  const label = WEB_TOOL_LABELS[toolName] ?? toolName;
+  const state = aggregateToolStates(parts);
+
+  return (
+    <Tool key={firstPart.toolCallId}>
+      <ToolHeader
+        state={state}
+        title={groupedToolTitle(label, parts.length)}
+        type={firstPart.type}
+      />
       <ToolContent>
-        {input !== undefined && (
-          <ToolInput
-            input={input}
-            summary={webToolInputSummary(toolName, input)}
-          />
-        )}
-        {hasFailure ? (
-          <ToolErrorDisplay>
-            {toolFailureMessage(part, {
-              denied: "This web tool call was not approved.",
-              error:
-                toolName === "web_search"
-                  ? "The web search failed."
-                  : "The page could not be read.",
-            })}
-          </ToolErrorDisplay>
-        ) : (
-          webToolContent(part, toolName)
-        )}
+        {parts.map((part, partIndex) => (
+          <div
+            className={
+              partIndex > 0
+                ? "border-border/70 space-y-3 border-t pt-3"
+                : "space-y-3"
+            }
+            key={part.toolCallId}
+          >
+            <WebToolCallContent part={part} toolName={toolName} />
+          </div>
+        ))}
       </ToolContent>
     </Tool>
   );
