@@ -11,7 +11,7 @@ import { ArtifactPreviewer } from "./chat-artifact-preview";
  */
 export function ArtifactInlineView({ data }: { data: ArtifactUIData }) {
   return (
-    <div className="surface-card mx-auto w-full max-w-2xl overflow-hidden">
+    <div className="surface-card mx-auto w-full max-w-3xl overflow-hidden">
       {Option.isSome(data.title) && (
         <div className="bg-muted/40 text-muted-foreground flex items-center justify-between gap-2 border-b px-3.5 py-2 text-xs font-medium">
           <span className="min-w-0 truncate">{data.title.value}</span>

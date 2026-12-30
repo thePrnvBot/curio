@@ -52,9 +52,13 @@ export const CURIO_ARTIFACT_CLASSES = [
   "grid",
   "grid--2",
   "grid--3",
+  "workbench",
+  "workbench__side",
   "card",
   "card--quiet",
   "card__head",
+  "list",
+  "list__item",
   "readouts",
   "readout",
   "readout__label",
@@ -95,6 +99,8 @@ export const CURIO_ARTIFACT_CLASSES = [
   "btn--sm",
   "field",
   "hint",
+  "editor",
+  "table-wrap",
   "toolbar",
   "note",
   "note--success",
@@ -183,6 +189,12 @@ figcaption{margin-top:.45rem;font-size:.78rem;color:var(--ink-soft)}
 .grid--2{grid-template-columns:repeat(auto-fit,minmax(16rem,1fr))}
 .grid--3{grid-template-columns:repeat(auto-fit,minmax(10.5rem,1fr))}
 .grid>*,.grid--2>*,.grid--3>*{margin:0}
+.workbench{display:grid;grid-template-columns:minmax(0,1fr) minmax(14rem,20rem);gap:1rem;margin:1rem 0;align-items:start}
+.workbench>*{margin:0}
+.workbench__side{display:grid;gap:.8rem;align-content:start}
+@media (max-width:720px){.workbench{grid-template-columns:1fr}}
+.list{display:grid;gap:.35rem;margin:1rem 0;padding:0;list-style:none}
+.list__item{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:0;padding:.55rem .75rem;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm)}
 .card{margin:0 0 1rem;padding:1.15rem 1.25rem;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
 .card--quiet{background:transparent}
 .card__head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;margin-bottom:.6rem}
@@ -226,6 +238,7 @@ button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.5;curs
 .field{display:grid;gap:.3rem;margin:0 0 .9rem}
 .field>label{margin:0}
 .hint{margin:0;font-size:.75rem;line-height:1.5;color:var(--ink-soft)}
+.editor{font-family:var(--font-mono);font-size:.82rem;line-height:1.55;min-height:12rem;resize:vertical}
 .slider{display:grid;gap:.15rem;margin:0 0 .9rem}
 .slider__head{display:flex;align-items:baseline;justify-content:space-between;gap:.75rem}
 .slider__head label{margin:0}
@@ -317,17 +330,19 @@ export const CURIO_BASELINE_STYLE = `<style ${BASELINE_MARKER}>\n${BASELINE_CSS}
  * one concrete and checkable.
  */
 export const CURIO_ARTIFACT_DESIGN_RULES = [
-  "ARTIFACT DESIGN CONTRACT — every artifact is an instrument the user operates: one stage, one toolbar, expressive controls.",
+  "ARTIFACT DESIGN CONTRACT — every artifact is an instrument the user operates with live state: one screen, one toolbar, expressive controls.",
   "",
-  "1. Start from the subject's real instrument.",
-  "- Borrow the topic's own equipment, not a generic dashboard: a pendulum lab shows labeled measurement readouts, a trace strip of samples and one length slider; a chord tool shows keys, a waveform and an interval readout; a synth shows dials, keys or pads and a scope stage.",
+  "1. Start from the subject's real instrument — and pick the right tool family.",
+  "- Supported families, all equally first-class: engineering/scientific lab; calculator, estimator or unit converter; simulator or model; visualizer, sketchpad or editor; data/CSV/JSON explorer; planner, decision matrix or scheduler; game, puzzle or strategy board; audio/music/DSP toy; interactive reference or trainer with live state.",
+  "- Borrow the topic's own equipment, not a generic dashboard: a pendulum lab shows labeled measurement readouts, a trace strip of samples and one length slider; a chord tool shows keys, a waveform and an interval readout; a synth shows dials, keys or pads and a scope stage; a CSV explorer shows an .editor, a sortable data table and summary .stat values.",
   "- The subject drives the layout and control metaphors; fonts and colours stay on the baseline tokens.",
-  "- Match the control to the value: .dial for continuous rotation, .keys for discrete notes/steps/choices, .pads for grids, .switch for binary, .segmented for modes, .slider for one obvious dimension. A wall of .btn buttons is never a way to pick values.",
+  "- Match the control to the value: .dial for continuous rotation, .keys for discrete notes/steps/choices, .pads for grids, .switch for binary, .segmented for modes, .slider for one obvious dimension, .editor for multiline/code/data input, .list for selectable rows. A wall of .btn buttons is never a way to pick values.",
   "- If the request does not respond to input, it is not an artifact: answer in chat instead of calling create_artifact.",
   "",
-  "2. One stage, one toolbar.",
-  "- First paint shows the working instrument: a short h1, at most one .lede instruction line, one .toolbar of controls, one .stage for the live result, .readouts where the eye needs numbers.",
-  '- No hero banners, no "Welcome to ..." copy, no footers, no card grids. Chrome recedes; the stage is the hero.',
+  "2. Strict layout contract — one screen, one stage, one toolbar.",
+  '- Required skeleton: <main class="page"> (use .page--wide for multi-column tools) containing exactly one short <h1>, at most one .lede instruction line, one .toolbar of controls, at most one .stage for the live result, and live output via .stage, .readouts, .trace or .console. Every artifact must pass these structural checks.',
+  "- Use .workbench with .workbench__side for stage-plus-inspector layouts, .grid/.grid--2/.grid--3 for parallel readout or control groups, and .readouts/.stat for numbers. Do not stack multiple competing stages.",
+  '- No hero banners, no "Welcome to ..." copy, no footers, no nav bars, no card grids. Chrome recedes; the stage is the hero.',
   "- .card is rare — at most two genuinely separate clusters (.card--quiet and .card__head support that exception), never one card per control.",
   "- More than one screen of scrolling means the artifact is too big: remove controls, not text.",
   "",
@@ -336,15 +351,16 @@ export const CURIO_ARTIFACT_DESIGN_RULES = [
   "- Motion is for press feedback, value changes, the .trace strip updating and the stage redrawing.",
   "- Animate with requestAnimationFrame and stop work when paused. The baseline enforces prefers-reduced-motion; never fight it.",
   "",
-  "4. Slop blacklist.",
-  "- No gradients of any kind, no box-shadows, no glows, no blur or backdrop-filter; 1px --line borders do the separating.",
-  "- Use the baseline tokens only — never hard-code #fff, #000, rgba() or named colours. Teal (--accent) carries meaning (focus, links, the live state); primary actions stay monochrome (--ink on --bg). Radius: 12px panels, 8px controls, 999px pills.",
+  "4. Strict slop blacklist — enforced by the tool.",
+  "- No gradients of any kind, no box-shadows, no text-shadows, no glows, no blur or backdrop-filter/filter drop-shadow; 1px --line borders do the separating.",
+  "- Use the baseline tokens only — never hard-code #fff, #000, rgb(), hsl(), oklch() or named colours, and never redeclare baseline --tokens. Teal (--accent) carries meaning (focus, links, the live state); primary actions stay monochrome (--ink on --bg). Radius: 12px panels, 8px controls, 999px pills.",
   "- No invented statistics, quotes, testimonials, logos, prices, dates, people or citations; label assumptions as assumptions.",
   '- No placeholder copy ("Lorem ipsum", "Your headline here", "Company Name") and no empty widgets.',
   "- No emoji anywhere; if a mark is essential, draw one inline SVG path in currentColor.",
-  '- No ALL-CAPS eyebrow labels, no "WORD — fragment" labels, no "·"-joined meta strings, no decorative "→" on controls or links, no numbered markers unless the content is a real sequence.',
+  '- No ALL-CAPS eyebrow labels or .eyebrow, no "WORD — fragment" labels, no "·"-joined meta strings, no decorative "→" on controls or links, no numbered markers unless the content is a real sequence.',
   "- No alert(), confirm() or prompt(): the sandbox blocks them and the tool looks frozen. Report outcomes inline — a .note, or a .trace or .console entry.",
-  "- One plain inline <script> at the end of body. No frameworks, CDNs, network requests, external fonts or images.",
+  "- No external stylesheets, scripts, fonts, images, iframes or url() assets. No network requests (fetch, XHR, WebSocket, EventSource, sendBeacon). No frameworks, CDNs, module scripts or inline event handler attributes.",
+  "- Exactly one plain inline <script> inside <body>, at the end of the document. Bind every event there.",
   "",
   "5. Affordance and keyboard floor.",
   "- Every control telegraphs how it works: the baseline .slider looks grabbable, the .switch looks flippable, .keys look pressable. Keep it that way.",
@@ -360,7 +376,7 @@ export const CURIO_ARTIFACT_DESIGN_RULES = [
   "- Empty data invites action: one line saying what to press. Never leave a blank rectangle.",
   "",
   "7. Deterministic first render.",
-  "- The artifact must never open broken or empty: controls start at sensible values, the .stage shows a real initial state, .readouts and the .trace show the first measurement.",
+  "- The artifact must never open broken or empty: controls start at sensible values, the .stage shows a real initial state, .readouts and the .trace show the first measurement, and a data explorer seeds a small sample dataset or invites paste.",
   "- No Math.random on first paint: fix or seed randomness, and vary it only after the user acts.",
   "",
   "8. Test the instrument mentally before writing it.",
@@ -368,16 +384,16 @@ export const CURIO_ARTIFACT_DESIGN_RULES = [
   "- Example: a pendulum starts at 1.0 m and 15°, the stage draws the first swing frame, the readout shows T = 2.01 s.",
   "",
   "The baseline vocabulary — HTML artifacts automatically receive Curio's baseline stylesheet: tokens, type scale, form styling and these topic-agnostic primitives. Compose them first; a bespoke part (black piano keys, a rotary scale, an oscilloscope grid) may add a short scoped <style> built on the tokens — never redeclared tokens or a parallel utility layer.",
-  "- Shell: .page for a narrow tool, .page--wide for multi-column work; .stack, .row and .row--between for rhythm and control bars; .spread for a title with an action; .grid, .grid--2 and .grid--3 for parallel readouts or control groups.",
+  "- Shell: .page for a narrow tool, .page--wide for multi-column work; .workbench with .workbench__side for stage + inspector; .stack, .row and .row--between for rhythm and control bars; .spread for a title with an action; .grid, .grid--2 and .grid--3 for parallel readouts or control groups; .list and .list__item for selectable rows.",
   "- Readouts: .readouts with one .readout per measurement — a .readout__label and a live .readout__value with its .readout__unit (mono, tabular numerals). .stat, .stat__value and .stat__label are the card-style sibling for one hero number; .meter and .meter__fill show a bounded value.",
-  "- Record: .trace with .trace__entry rows of .trace__label and .trace__value — the scrolling strip of measured samples that makes a tool feel like an instrument. Freeform log text goes in .console.",
-  '- Controls: .field and .hint for labelled inputs; .slider with .slider__head, a live .slider__readout and .slider__ticks / .slider__tick marks; .dial, .dial__marker and .dial__value for rotation; .keys and .key for notes or steps; .pads and .pad for grids; .switch and .switch__track for binary; .segmented and .segment for modes; .presets and .preset to restore known-good configurations (mark the active one aria-pressed="true"); .toolbar to hold one row of controls.',
+  "- Record: .trace with .trace__entry rows of .trace__label and .trace__value — the scrolling strip of measured samples that makes a tool feel like an instrument. Freeform log text goes in .console. Live tabular data uses .table-wrap around a semantic table.",
+  '- Controls: .field and .hint for labelled inputs; .editor for multiline code/JSON/CSV input; .slider with .slider__head, a live .slider__readout and .slider__ticks / .slider__tick marks; .dial, .dial__marker and .dial__value for rotation; .keys and .key for notes or steps; .pads and .pad for grids; .switch and .switch__track for binary; .segmented and .segment for modes; .presets and .preset to restore known-good configurations (mark the active one aria-pressed="true"); .toolbar to hold one row of controls.',
   "- Actions: .btn is for actions only (start, stop, reset), never a bank of value buttons; .btn--ghost and .btn--sm are its variants.",
   "- Stage: .stage for canvas, SVG, video or audio output; .console for monospace logs.",
   "- Guidance: .note with .note--success, .note--warning, .note--danger or .note--info is the inline replacement for dialogs — use it for in-stage hints and boundary errors.",
   "- Status: .pill, .pill--accent and .tag, always with words so colour is never the only signal.",
   "- Utilities: .mono, .muted, .accent, .center, .sr-only.",
-  "- Lesson blocks (.steps, .kv, .table-wrap) are for lesson documents, not artifacts.",
+  "- Lesson blocks (.steps, .kv) are for lesson documents, not artifacts; .table-wrap is allowed only for live data output inside the tool.",
   "",
   "For a diagram inside an interactive tool, use inline SVG in a .stage with short labels. Markdown and SVG-only files are not artifacts: answer in chat.",
 ].join("\n");

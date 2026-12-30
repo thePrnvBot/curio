@@ -68,11 +68,6 @@ export function isInteractiveArtifactHtml(html: string): boolean {
   return hasControl && hasScript;
 }
 
-/** Artifacts should feel like instruments, not dashboards of cards. */
-export const MAX_ARTIFACT_CARDS = 2;
-/** Buttons are actions (start, stop, reset), not a grid of values. */
-export const MAX_ARTIFACT_BUTTONS = 4;
-
 /**
  * Counts elements whose class token is `name` or a BEM-style variant of it
  * (`name--modifier`, `name__part`). Used to keep artifacts from collapsing
@@ -98,6 +93,194 @@ export function countArtifactClassUsage(html: string, name: string): number {
   }
   return count;
 }
+
+/**
+ * Layout contract checks. Every artifact is one instrument screen: .page shell,
+ * one short h1, one .toolbar, at most one .stage and a live output surface.
+ * These checks run both before the chat tool succeeds and inside the artifact
+ * generator so a malformed layout is rejected instead of rendered.
+ */
+export function findArtifactLayoutViolations(html: string): readonly string[] {
+  const issues: string[] = [];
+  if (countArtifactClassUsage(html, "page") === 0) {
+    issues.push(
+      'missing .page shell — wrap the tool in <main class="page"> (or .page--wide)'
+    );
+  }
+  const toolbarCount = countArtifactClassUsage(html, "toolbar");
+  if (toolbarCount === 0) {
+    issues.push(
+      'missing .toolbar — place the control row in a single <div class="toolbar">'
+    );
+  } else if (toolbarCount > 1) {
+    issues.push(
+      `found ${toolbarCount} .toolbar rows — keep exactly one .toolbar`
+    );
+  }
+  const stageCount = countArtifactClassUsage(html, "stage");
+  if (stageCount > 1) {
+    issues.push(`found ${stageCount} .stage surfaces — keep one live .stage`);
+  }
+  const hasLiveSurface =
+    stageCount > 0 ||
+    countArtifactClassUsage(html, "readouts") > 0 ||
+    countArtifactClassUsage(html, "trace") > 0 ||
+    countArtifactClassUsage(html, "console") > 0;
+  if (!hasLiveSurface) {
+    issues.push(
+      "missing live output — include a .stage, .readouts, .trace or .console"
+    );
+  }
+  const h1Count = [...html.matchAll(/<h1\b/giu)].length;
+  if (h1Count !== 1) {
+    issues.push(
+      `found ${h1Count} <h1> headings — include exactly one short <h1> title`
+    );
+  }
+  return issues;
+}
+
+interface BannedArtifactPattern {
+  readonly message: string;
+  readonly pattern: RegExp;
+}
+
+const BANNED_ARTIFACT_PATTERNS: readonly BannedArtifactPattern[] = [
+  {
+    message: "gradients are banned — use flat baseline tokens",
+    pattern: /(?:^|[^-a-z])(?:linear|radial|conic)-gradient\s*\(/iu,
+  },
+  {
+    message:
+      "box-shadows are banned — separate surfaces with 1px --line borders",
+    pattern: /\bbox-shadow\s*:/iu,
+  },
+  {
+    message: "text-shadows are banned",
+    pattern: /\btext-shadow\s*:/iu,
+  },
+  {
+    message: "backdrop-filter is banned",
+    pattern: /\bbackdrop-filter\s*:/iu,
+  },
+  {
+    message: "blur and drop-shadow filters are banned",
+    pattern: /\bfilter\s*:[^;{}]*(?:blur|drop-shadow)/iu,
+  },
+  {
+    message:
+      "hard-coded colors are banned — use the baseline var(--…) tokens only",
+    pattern: /(?<!&)#[0-9a-f]{3,8}\b/iu,
+  },
+  {
+    message:
+      "raw rgb()/hsl()/oklch() colors are banned — use the baseline var(--…) tokens only",
+    pattern: /\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\s*\(/iu,
+  },
+  {
+    message:
+      "do not redeclare baseline tokens — keep --bg, --surface, --ink, --accent and friends untouched",
+    pattern:
+      /(?:^|[;{\s])--(?:bg|surface|muted|ink|ink-soft|line|accent|accent-ink|accent-soft|success|warning|danger|info)\s*:/iu,
+  },
+  {
+    message:
+      "external stylesheets and scripts are banned — keep the artifact self-contained",
+    pattern: /<(?:script|link)\b[^>]*\b(?:src|href)\s*=/iu,
+  },
+  {
+    message: "iframes and external embeds are banned",
+    pattern: /<iframe\b/iu,
+  },
+  {
+    message: "@import and @font-face are banned",
+    pattern: /@(?:import|font-face)\b/iu,
+  },
+  {
+    message:
+      "external url() resources are banned — only local SVG references like url(#id) are allowed",
+    pattern: /(?<![A-Za-z-])url\(\s*(?!['"]?#)/u,
+  },
+  {
+    message:
+      "network requests are banned — no fetch, XHR, WebSocket, EventSource or sendBeacon",
+    pattern:
+      /\b(?:fetch|sendBeacon)\s*\(|\bnew\s+(?:XMLHttpRequest|WebSocket|EventSource|Worker|SharedWorker)\b/iu,
+  },
+  {
+    message:
+      "inline event handler attributes are banned — bind events in the one script",
+    pattern: /<[a-z][^>]*\son[a-z]+\s*=/iu,
+  },
+  {
+    message: "module scripts are banned — use one plain inline <script>",
+    pattern: /<script\b[^>]*\btype\s*=\s*["']module/iu,
+  },
+  {
+    message:
+      "footers and nav chrome are banned — the artifact is one tool screen",
+    pattern: /<(?:footer|nav)\b/iu,
+  },
+  {
+    message: "emoji are banned — draw marks with inline SVG in currentColor",
+    pattern: /\p{Extended_Pictographic}/u,
+  },
+  {
+    message: "eyebrow labels are banned — use a plain h1 and short labels",
+    pattern: /\bclass\s*=\s*["'][^"']*\beyebrow\b/iu,
+  },
+];
+
+/**
+ * Design contract checks: no slop styles, no external assets or network,
+ * no emoji, one inline script at the end of body, baseline tokens only.
+ */
+export function findArtifactDesignViolations(html: string): readonly string[] {
+  const issues: string[] = [];
+  for (const { message, pattern } of BANNED_ARTIFACT_PATTERNS) {
+    if (pattern.test(html)) {
+      issues.push(message);
+    }
+  }
+  const scriptMatches = [...html.matchAll(/<script\b/giu)];
+  if (scriptMatches.length > 1) {
+    issues.push(
+      `found ${scriptMatches.length} <script> tags — keep one plain inline <script> at the end of <body>`
+    );
+  }
+  const scriptStart = html.search(/<script\b/iu);
+  const bodyStart = html.search(/<body\b/iu);
+  const bodyEnd = html.search(/<\/body\s*>/iu);
+  if (
+    scriptStart !== -1 &&
+    ((bodyStart !== -1 && scriptStart < bodyStart) ||
+      (bodyEnd !== -1 && scriptStart > bodyEnd))
+  ) {
+    issues.push(
+      "the inline <script> must sit inside <body> at the end of the document"
+    );
+  }
+  return issues;
+}
+
+/** Combined layout + design violations for one-line tool rejection copy. */
+export function findArtifactGuidelineViolations(
+  html: string
+): readonly string[] {
+  return [
+    ...findArtifactLayoutViolations(html),
+    ...findArtifactDesignViolations(html),
+  ];
+}
+
+export function artifactGuidelineRejection(issues: readonly string[]): string {
+  return `Artifacts must follow Curio's strict layout and design contract. Fix every issue and retry:\n- ${issues.join("\n- ")}\nUse the .page shell, one short h1, one .toolbar, one live surface and only the baseline design tokens and primitives.`;
+}
+
+/** Artifacts should feel like instruments, not dashboards of cards. */
+export const MAX_ARTIFACT_CARDS = 2;
+/** Buttons are actions (start, stop, reset), not a grid of values. */
+export const MAX_ARTIFACT_BUTTONS = 4;
 
 /// -------------------- blocking dialog checks --------------------
 

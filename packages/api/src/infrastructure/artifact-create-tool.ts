@@ -3,8 +3,10 @@ import type { ToolSet } from "ai";
 import { z } from "zod";
 
 import {
+  artifactGuidelineRejection,
   BLOCKING_DIALOG_REJECTION,
   countArtifactClassUsage,
+  findArtifactGuidelineViolations,
   findBlockingDialogCalls,
   findUnnamedControls,
   guessMediaTypeFromFilename,
@@ -32,11 +34,11 @@ export function createArtifactTool(): ToolSet {
   return {
     [CREATE_ARTIFACT_TOOL_NAME]: tool({
       description:
-        "Create a compact, interactive artifact: a self-contained HTML tool such as an engineering lab, calculator, simulator, visualizer, game or audio/music demo. " +
-        "It must respond to input and contain only a short title, one instruction line, controls, readouts and live output. " +
-        "Build an instrument, not a dashboard: no card grids or rows of identical buttons. " +
-        "Prefer expressive controls that fit the idea — dials, key grids, pads or direct-manipulation canvases — over a wall of sliders. " +
-        "Give every control an accessible name (inner text, a label, or aria-label), and never call alert(), confirm() or prompt(): the sandbox blocks dialogs, so report outcomes inline. " +
+        "Create a compact, self-contained interactive HTML artifact: a lab, calculator, simulator, visualizer, editor, data explorer, game, planner or audio/music tool — anything the user operates with live state. " +
+        "Pick the form that fits the subject instead of forcing every idea into sliders or cards. " +
+        "Follow the strict layout contract: one .page shell, one short h1, at most one .lede line, one .toolbar, at most one .stage and a live output surface (.stage, .readouts, .trace or .console); at most two .card clusters and four .btn actions. " +
+        "Use the Curio baseline primitives and design tokens only: no gradients, shadows, glows, blur, hard-coded colors, external assets, network requests, emoji, frameworks or extra scripts; use one plain inline <script> at the end of <body>. " +
+        "Give every control an accessible name, and never call alert(), confirm() or prompt(): report outcomes inline. " +
         "After this tool succeeds, keep your reply to one short sentence or none; do not summarise or explain the artifact. " +
         "Do not create documents, articles, landing pages, static images or SVG-only files. " +
         "The chat renders the artifact as an interactive card below your message, so do not include a link to it.",
@@ -79,6 +81,10 @@ export function createArtifactTool(): ToolSet {
             `Artifacts must stay interactive, not explanatory: visible copy is ${copyLength} characters. Keep a short title and at most one instruction line, and move meaning into labels and live output.`
           );
         }
+        const guidelineViolations = findArtifactGuidelineViolations(content);
+        if (guidelineViolations.length > 0) {
+          throw new Error(artifactGuidelineRejection(guidelineViolations));
+        }
 
         return {
           artifact: {
@@ -97,14 +103,14 @@ export function createArtifactTool(): ToolSet {
             "The artifact document is too large. Build a compact, self-contained page — at most 60,000 characters — with no inlined images, fonts or datasets."
           )
           .describe(
-            "The complete interactive HTML document. Keep visible text to a short title and at most one instruction line."
+            "The complete interactive HTML document using the strict .page/.toolbar/live-surface layout, baseline primitives and design tokens. Keep visible text to a short title and at most one instruction line."
           ),
         filename: z
           .string()
           .min(1)
           .max(MAX_ARTIFACT_FILENAME_CHARACTERS)
           .describe(
-            "Entry filename, e.g. lab.html, tuner.html, simulator.html"
+            "Entry filename, e.g. lab.html, tuner.html, simulator.html, planner.html"
           ),
         mediaType: z
           .string()
