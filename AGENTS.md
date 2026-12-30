@@ -1,6 +1,6 @@
 # Curio
 
-AI chat learning app ("Director" / Courses) built as a pnpm monorepo with TanStack Start, Vercel AI SDK, tRPC, Drizzle (Postgres) and Effect TypeScript.
+AI chat learning app ("Director" / Courses) built as a pnpm monorepo with TanStack Start, Vercel AI SDK, tRPC, Drizzle (SQLite) and Effect TypeScript.
 
 ## Effect TypeScript
 
@@ -28,3 +28,10 @@ When writing Effect code, consult the installed package sources under `node_modu
 - The web app runs stock **Vite 8 (Rolldown)** through its own `vite` CLI: `pnpm dev`, `pnpm build` and `pnpm check-types` do not go through the Vite+ (`vp`) wrapper. Vite+ stays installed as an optional dev convenience (`pnpm staged`, `pnpm hooks:setup`); machines whose Windows Application Control policy blocks its unsigned native bindings can still run and build the app, because Rolldown's native binding is the only bundler requirement.
 - The `overrides` section carries security floors (tinypool, sharp, undici, seroval, @vitest/mocker, minimatch). Read its comments before touching dependency versions.
 - `kokoro-js` requires `@huggingface/transformers` v3 — do not bump transformers to 4.x until kokoro-js supports it.
+
+## Rules
+
+- Do not touch .env file
+- Do not go through node modules folder
+- Directly edit files for simple changes
+- Search online for any documentation information

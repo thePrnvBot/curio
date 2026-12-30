@@ -6,7 +6,7 @@ import {
 } from "node:crypto";
 
 /**
- * Encrypts per-user model API keys before they touch Postgres. Values are
+ * Encrypts per-user model API keys before they touch SQLite. Values are
  * versioned so plaintext rows written before this change still decrypt
  * (i.e. are read as-is) and can be re-encrypted on the next save.
  *

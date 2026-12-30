@@ -5,6 +5,8 @@ import dotenv from "dotenv";
 import { defineConfig } from "drizzle-kit";
 import { z } from "zod";
 
+import { resolveDatabaseUrl } from "./src/config";
+
 const webEnvPath = fileURLToPath(
   new URL("../../apps/web/.env", import.meta.url)
 );
@@ -15,16 +17,15 @@ dotenv.config({ path: existsSync(webEnvPath) ? webEnvPath : localEnvPath });
 
 const env = z
   .object({
-    DATABASE_URL: z.string().min(1),
+    DATABASE_URL: z.string().min(1).default("file:./local.db"),
   })
   .parse(process.env);
 
 export default defineConfig({
   schema: "./src/schema/index.ts",
   out: "./src/migrations",
-  dialect: "postgresql",
-  schemaFilter: ["public"],
+  dialect: "sqlite",
   dbCredentials: {
-    url: env.DATABASE_URL,
+    url: resolveDatabaseUrl(env.DATABASE_URL),
   },
 });

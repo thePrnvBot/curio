@@ -121,8 +121,7 @@ export function createDrizzleChatStore(database: Database) {
                 .select({ id: chat.id })
                 .from(chat)
                 .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
-                .limit(1)
-                .for("update");
+                .limit(1);
 
               if (ownedChatRows.at(0) === undefined) {
                 return false;
@@ -258,8 +257,7 @@ export function createDrizzleChatStore(database: Database) {
                 .select({ id: chat.id })
                 .from(chat)
                 .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
-                .limit(1)
-                .for("update");
+                .limit(1);
 
               if (ownedChatRows.at(0) === undefined) {
                 return false;

@@ -14,14 +14,13 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "ai": "catalog:",
     "drizzle-orm": "catalog:",
-    "pg": "^8.23.1",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@curio/config": "workspace:*",
-    "@types/pg": "^8.23.1",
     "dotenv": "^18.0.10",
     "drizzle-kit": "1.0.0-rc.4",
     "typescript": "catalog:"

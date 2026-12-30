@@ -73,13 +73,17 @@ const RUN_ID_PREFIX = "run";
 
 const causeNodeSchema = z.object({
   cause: z.unknown().optional(),
-  code: z.unknown().optional(),
+  extendedCode: z.string().nullable().optional(),
+  rawCode: z.number().nullable().optional(),
 });
 
+const UNIQUE_CONSTRAINT_RAW_CODES = new Set([1555, 2067]);
+
 /**
- * Postgres reports unique-constraint violations with SQLSTATE 23505; drivers
- * and query builders may wrap the original error in a `cause` chain, so the
- * check walks outward from whatever was thrown.
+ * SQLite reports unique-constraint violations through libSQL's `extendedCode`
+ * (and the numeric `rawCode`); drivers and query builders may wrap the
+ * original error in a `cause` chain, so the check walks outward from whatever
+ * was thrown.
  */
 export function isUniqueViolation(cause: unknown) {
   let current: unknown = cause;
@@ -91,7 +95,15 @@ export function isUniqueViolation(cause: unknown) {
       return false;
     }
 
-    if (candidate.data.code === "23505") {
+    const { extendedCode, rawCode } = candidate.data;
+
+    if (
+      extendedCode === "SQLITE_CONSTRAINT_UNIQUE" ||
+      extendedCode === "SQLITE_CONSTRAINT_PRIMARYKEY" ||
+      (rawCode !== null &&
+        rawCode !== undefined &&
+        UNIQUE_CONSTRAINT_RAW_CODES.has(rawCode))
+    ) {
       return true;
     }
 
@@ -218,8 +230,7 @@ export function createDrizzleChatRunStore(database: Database) {
                 .select({ id: chat.id })
                 .from(chat)
                 .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
-                .limit(1)
-                .for("update");
+                .limit(1);
 
               if (ownedChatRows.at(0) === undefined) {
                 return false;

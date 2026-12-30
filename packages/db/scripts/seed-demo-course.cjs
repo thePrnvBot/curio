@@ -1,10 +1,9 @@
-const { Client } = require("pg");
+const { createClient } = require("@libsql/client");
 
 async function main() {
-  const client = new Client({ connectionString: process.env.DATABASE_URL });
-  await client.connect();
+  const client = createClient({ url: process.env.DATABASE_URL });
 
-  const userRows = await client.query(
+  const userRows = await client.execute(
     'SELECT id FROM "user" ORDER BY created_at LIMIT 1'
   );
 
@@ -12,25 +11,30 @@ async function main() {
 
   if (!owner) {
     console.log("NO USER FOUND");
-    await client.end();
+    client.close();
 
     return;
   }
 
-  await client.query("DELETE FROM course_lesson WHERE course_id = $1", [
-    "course_demo",
-  ]);
-  await client.query("DELETE FROM course_section WHERE course_id = $1", [
-    "course_demo",
-  ]);
-  await client.query("DELETE FROM course WHERE id = $1", ["course_demo"]);
+  await client.execute({
+    args: ["course_demo"],
+    sql: "DELETE FROM course_lesson WHERE course_id = ?",
+  });
+  await client.execute({
+    args: ["course_demo"],
+    sql: "DELETE FROM course_section WHERE course_id = ?",
+  });
+  await client.execute({
+    args: ["course_demo"],
+    sql: "DELETE FROM course WHERE id = ?",
+  });
 
-  await client.query(
-    `INSERT INTO course (id, user_id, title, description, status, lesson_count, completed_lesson_count)
-     VALUES ('course_demo', $1, 'Prompt Engineering Basics', 'Demo course wired to the new LMS course pages', 'active', 2, 0)`,
-    [owner.id]
-  );
-  await client.query(
+  await client.execute({
+    args: [owner.id],
+    sql: `INSERT INTO course (id, user_id, title, description, status, lesson_count, completed_lesson_count)
+     VALUES ('course_demo', ?, 'Prompt Engineering Basics', 'Demo course wired to the new LMS course pages', 'active', 2, 0)`,
+  });
+  await client.execute(
     `INSERT INTO course_section (id, course_id, position, title)
      VALUES ('section_demo_1', 'course_demo', 1, 'Foundations')`
   );
@@ -80,19 +84,19 @@ async function main() {
     ],
   };
 
-  await client.query(
-    `INSERT INTO course_lesson (id, course_id, section_id, position, kind, title, content)
-     VALUES ('lesson_demo_1', 'course_demo', 'section_demo_1', 1, 'cards', 'What is a prompt?', $1),
-            ('lesson_demo_2', 'course_demo', 'section_demo_1', 2, 'recap', 'Recap: prompting fundamentals', $2)`,
-    [JSON.stringify(lessonOne), JSON.stringify(lessonTwo)]
-  );
+  await client.execute({
+    args: [JSON.stringify(lessonOne), JSON.stringify(lessonTwo)],
+    sql: `INSERT INTO course_lesson (id, course_id, section_id, position, kind, title, content)
+     VALUES ('lesson_demo_1', 'course_demo', 'section_demo_1', 1, 'cards', 'What is a prompt?', ?),
+            ('lesson_demo_2', 'course_demo', 'section_demo_1', 2, 'recap', 'Recap: prompting fundamentals', ?)`,
+  });
 
-  const after = await client.query(
+  const after = await client.execute(
     "SELECT (SELECT COUNT(*) FROM course) courses, (SELECT COUNT(*) FROM course_lesson) lessons"
   );
 
   console.log("seeded for user", owner.id, JSON.stringify(after.rows[0]));
-  await client.end();
+  client.close();
 }
 
 void (async () => {

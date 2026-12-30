@@ -55,7 +55,7 @@ Plus the session-level notes, highlights and the Director's replies.
 | Discard | immediate purge of the trail and proxy token |
 | Server restart | sessions are lost (the registry is in memory) |
 
-The raw trail is intentionally never written to Postgres. The recap/course and the compact digest live in the normal chat transcript.
+The raw trail is intentionally never written to SQLite. The recap/course and the compact digest live in the normal chat transcript.
 
 ## Architecture
 

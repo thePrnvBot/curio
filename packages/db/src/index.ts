@@ -1,10 +1,14 @@
-import { drizzle } from "drizzle-orm/node-postgres";
+import { createClient } from "@libsql/client";
+import { drizzle } from "drizzle-orm/libsql";
 
 import type { DatabaseConfig } from "./config";
+import { resolveDatabaseUrl } from "./config";
 import { relations } from "./relations";
 
 export function createDb(env: DatabaseConfig) {
-  return drizzle(env.DATABASE_URL, { relations });
+  const client = createClient({ url: resolveDatabaseUrl(env.DATABASE_URL) });
+
+  return drizzle({ client, relations });
 }
 
 export type Database = ReturnType<typeof createDb>;

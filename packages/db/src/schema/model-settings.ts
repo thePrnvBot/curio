@@ -1,10 +1,11 @@
-import { pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 import { user } from "./auth";
+import { currentTimestampMs, timestampMs } from "./columns";
 
 /** Per-user chat model choice. Empty rows (absence of a row) mean "use the
  * server's default provider from the environment". */
-export const userModelSettings = pgTable("user_model_settings", {
+export const userModelSettings = sqliteTable("user_model_settings", {
   userId: text("user_id")
     .primaryKey()
     .references(() => user.id, { onDelete: "cascade" }),
@@ -17,9 +18,9 @@ export const userModelSettings = pgTable("user_model_settings", {
   /** Personal API key; when null the web app falls back to the server
    * environment key. */
   apiKey: text("api_key"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at")
-    .defaultNow()
+  createdAt: timestampMs("created_at").default(currentTimestampMs()).notNull(),
+  updatedAt: timestampMs("updated_at")
+    .default(currentTimestampMs())
     .$onUpdate(() => new Date())
     .notNull(),
 });

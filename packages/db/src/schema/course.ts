@@ -3,14 +3,13 @@ import {
   check,
   index,
   integer,
-  jsonb,
-  pgTable,
+  sqliteTable,
   text,
-  timestamp,
   uniqueIndex,
-} from "drizzle-orm/pg-core";
+} from "drizzle-orm/sqlite-core";
 
 import { user } from "./auth";
+import { currentTimestampMs, timestampMs } from "./columns";
 
 /** Structured content shown in the center pane of a course lesson page.
  * One variant per lesson kind; the UI renders each variant differently. */
@@ -120,7 +119,7 @@ export type LessonContent =
   | RecapLessonContent
   | GuidedExplanationLessonContent;
 
-export const course = pgTable(
+export const course = sqliteTable(
   "course",
   {
     id: text("id").primaryKey(),
@@ -134,17 +133,14 @@ export const course = pgTable(
     completedLessonCount: integer("completed_lesson_count")
       .notNull()
       .default(0),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at")
-      .defaultNow()
+    createdAt: timestampMs("created_at").default(currentTimestampMs()).notNull(),
+    updatedAt: timestampMs("updated_at")
+      .default(currentTimestampMs())
       .$onUpdate(() => new Date())
       .notNull(),
   },
   (table) => [
-    index("course_userId_updatedAt_idx").on(
-      table.userId,
-      table.updatedAt.desc()
-    ),
+    index("course_userId_updatedAt_idx").on(table.userId, table.updatedAt),
     check(
       "course_lesson_count_nonnegative_check",
       sql`${table.lessonCount} >= 0`
@@ -161,7 +157,7 @@ export const course = pgTable(
 );
 
 /** Sidebar headings in the course page: lessons are grouped beneath them. */
-export const courseSection = pgTable(
+export const courseSection = sqliteTable(
   "course_section",
   {
     id: text("id").primaryKey(),
@@ -170,7 +166,7 @@ export const courseSection = pgTable(
       .references(() => course.id, { onDelete: "cascade" }),
     position: integer("position").notNull(),
     title: text("title").notNull(),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
+    createdAt: timestampMs("created_at").default(currentTimestampMs()).notNull(),
   },
   (table) => [
     index("course_section_courseId_position_idx").on(
@@ -180,7 +176,7 @@ export const courseSection = pgTable(
   ]
 );
 
-export const courseLesson = pgTable(
+export const courseLesson = sqliteTable(
   "course_lesson",
   {
     id: text("id").primaryKey(),
@@ -193,10 +189,10 @@ export const courseLesson = pgTable(
     position: integer("position").notNull(),
     kind: text("kind").notNull(),
     title: text("title").notNull(),
-    content: jsonb("content").$type<LessonContent>(),
-    generationFailedAt: timestamp("generation_failed_at"),
-    completedAt: timestamp("completed_at"),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
+    content: text("content", { mode: "json" }).$type<LessonContent>(),
+    generationFailedAt: timestampMs("generation_failed_at"),
+    completedAt: timestampMs("completed_at"),
+    createdAt: timestampMs("created_at").default(currentTimestampMs()).notNull(),
   },
   (table) => [
     index("course_lesson_courseId_position_idx").on(
@@ -208,7 +204,7 @@ export const courseLesson = pgTable(
   ]
 );
 
-export const courseBadge = pgTable(
+export const courseBadge = sqliteTable(
   "course_badge",
   {
     id: text("id").primaryKey(),
@@ -219,13 +215,10 @@ export const courseBadge = pgTable(
       onDelete: "set null",
     }),
     label: text("label").notNull(),
-    earnedAt: timestamp("earned_at").defaultNow().notNull(),
+    earnedAt: timestampMs("earned_at").default(currentTimestampMs()).notNull(),
   },
   (table) => [
-    index("course_badge_userId_earnedAt_idx").on(
-      table.userId,
-      table.earnedAt.desc()
-    ),
+    index("course_badge_userId_earnedAt_idx").on(table.userId, table.earnedAt),
     index("course_badge_courseId_idx").on(table.courseId),
     uniqueIndex("course_badge_user_course_idx").on(
       table.userId,

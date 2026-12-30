@@ -15,7 +15,7 @@ const SESSION_UPDATE_AGE_SECONDS = 60 * 60 * 24;
 export function createAuth(env: AuthConfig, database: Database) {
   return betterAuth({
     database: drizzleAdapter(database, {
-      provider: "pg",
+      provider: "sqlite",
       schema,
     }),
     trustedOrigins: [env.BETTER_AUTH_URL],

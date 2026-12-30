@@ -674,7 +674,7 @@ export function createDrizzleCourseStore(database: Database) {
               const updatedRows = await transactionDatabase
                 .update(course)
                 .set({
-                  completedLessonCount: sql`least(${course.completedLessonCount} + 1, ${course.lessonCount})`,
+                  completedLessonCount: sql`min(${course.completedLessonCount} + 1, ${course.lessonCount})`,
                   status: sql`case when ${course.completedLessonCount} + 1 >= ${course.lessonCount} and ${course.lessonCount} > 0 then 'completed' else 'active' end`,
                 })
                 .where(and(eq(course.id, courseId), eq(course.userId, userId)))

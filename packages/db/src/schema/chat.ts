@@ -3,17 +3,15 @@ import { sql } from "drizzle-orm";
 import {
   index,
   integer,
-  jsonb,
-  pgTable,
-  serial,
+  sqliteTable,
   text,
-  timestamp,
   uniqueIndex,
-} from "drizzle-orm/pg-core";
+} from "drizzle-orm/sqlite-core";
 
 import { user } from "./auth";
+import { currentTimestampMs, timestampMs } from "./columns";
 
-export const chat = pgTable(
+export const chat = sqliteTable(
   "chat",
   {
     id: text("id").primaryKey(),
@@ -21,18 +19,18 @@ export const chat = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at")
-      .defaultNow()
+    createdAt: timestampMs("created_at").default(currentTimestampMs()).notNull(),
+    updatedAt: timestampMs("updated_at")
+      .default(currentTimestampMs())
       .$onUpdate(() => new Date())
       .notNull(),
   },
   (table) => [
-    index("chat_userId_updatedAt_idx").on(table.userId, table.updatedAt.desc()),
+    index("chat_userId_updatedAt_idx").on(table.userId, table.updatedAt),
   ]
 );
 
-export const chatMessage = pgTable(
+export const chatMessage = sqliteTable(
   "chat_message",
   {
     id: text("id").primaryKey(),
@@ -40,9 +38,9 @@ export const chatMessage = pgTable(
       .notNull()
       .references(() => chat.id, { onDelete: "cascade" }),
     role: text("role").notNull(),
-    parts: jsonb("parts").$type<UIMessage["parts"]>().notNull(),
+    parts: text("parts", { mode: "json" }).$type<UIMessage["parts"]>().notNull(),
     seq: integer("seq").notNull().default(0),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
+    createdAt: timestampMs("created_at").default(currentTimestampMs()).notNull(),
   },
   (table) => [
     index("chat_message_chatId_seq_idx").on(table.chatId, table.seq),
@@ -58,7 +56,7 @@ export const chatMessage = pgTable(
  * user aborts, `error` on failure, `crashed` when a stalled run was marked
  * so after a server restart).
  */
-export const chatRun = pgTable(
+export const chatRun = sqliteTable(
   "chat_run",
   {
     id: text("id").primaryKey(),
@@ -66,17 +64,14 @@ export const chatRun = pgTable(
       .notNull()
       .references(() => chat.id, { onDelete: "cascade" }),
     status: text("status").notNull().default("running"),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at")
-      .defaultNow()
+    createdAt: timestampMs("created_at").default(currentTimestampMs()).notNull(),
+    updatedAt: timestampMs("updated_at")
+      .default(currentTimestampMs())
       .$onUpdate(() => new Date())
       .notNull(),
   },
   (table) => [
-    index("chat_run_chatId_createdAt_idx").on(
-      table.chatId,
-      table.createdAt.desc()
-    ),
+    index("chat_run_chatId_createdAt_idx").on(table.chatId, table.createdAt),
     uniqueIndex("chat_run_one_running_per_chat_idx")
       .on(table.chatId)
       .where(sql`${table.status} = 'running'`),
@@ -91,15 +86,15 @@ export const chatRun = pgTable(
  * chunks land here before they are shown, which is what makes the transcript
  * reproducible after a disconnect.
  */
-export const chatRunChunk = pgTable(
+export const chatRunChunk = sqliteTable(
   "chat_run_chunk",
   {
-    id: serial("id").primaryKey(),
+    id: integer("id").primaryKey({ autoIncrement: true }),
     runId: text("run_id")
       .notNull()
       .references(() => chatRun.id, { onDelete: "cascade" }),
     seq: integer("seq").notNull(),
-    chunk: jsonb("chunk").$type<UIMessageChunk>().notNull(),
+    chunk: text("chunk", { mode: "json" }).$type<UIMessageChunk>().notNull(),
   },
   (table) => [
     uniqueIndex("chat_run_chunk_runId_seq_idx").on(table.runId, table.seq),
