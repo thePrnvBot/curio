@@ -54,11 +54,13 @@ export function PromptInputTextareaWithGitHubRepos({
   const handlePaste = useCallback(
     (event: ClipboardEvent<HTMLTextAreaElement>) => {
       const pastedText = event.clipboardData.getData("text");
+
       if (pastedText.trim().length === 0) {
         return;
       }
 
       const { remainingText, repos } = extractGitHubRepoRefs(pastedText);
+
       if (repos.length === 0) {
         return;
       }
@@ -75,8 +77,6 @@ export function PromptInputTextareaWithGitHubRepos({
       const nextValue = `${value.slice(0, selectionStart)}${remainingText}${value.slice(selectionEnd)}`;
       controller.textInput.setInput(nextValue);
 
-      // The provider owns the textarea value, so the caret can only be
-      // restored after React commits the new controlled value.
       const caret = selectionStart + remainingText.length;
       requestAnimationFrame(() => {
         textarea.setSelectionRange(caret, caret);

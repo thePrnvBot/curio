@@ -8,7 +8,7 @@ export function restoreChatToList<T extends ChatListIdentity>(
   chats: T[] | undefined,
   previousChat: T | undefined,
   previousChatIndex: number
-): T[] | undefined {
+) {
   if (
     chats === undefined ||
     previousChat === undefined ||
@@ -18,10 +18,13 @@ export function restoreChatToList<T extends ChatListIdentity>(
   }
 
   const restored = [...chats];
+
   const restoredIndex = Math.min(
     Math.max(previousChatIndex, 0),
     restored.length
   );
+
   restored.splice(restoredIndex, 0, previousChat);
+
   return restored;
 }

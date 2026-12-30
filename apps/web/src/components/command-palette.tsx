@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { KeyboardEvent, ReactElement, ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
@@ -77,22 +77,23 @@ const PAGE_LINKS = [
   { icon: SettingsIcon, label: "Settings", to: "/settings" },
 ] as const;
 
-function isCurrentPage(to: string, pathname: string): boolean {
+function isCurrentPage(to: string, pathname: string) {
   if (to === "/") {
     return pathname === "/";
   }
+
   return pathname === to || pathname.startsWith(`${to}/`);
 }
 
-function Kbd({ children }: { children: ReactNode }): ReactElement {
+function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="border-border bg-muted text-muted-foreground rounded border px-1 py-0.5 font-mono text-[10px] leading-none">
+    <kbd className="border-border bg-muted text-muted-foreground rounded border px-1 py-0.5 font-mono text-xs leading-none">
       {children}
     </kbd>
   );
 }
 
-async function settleAbortedRun(chatId: string): Promise<void> {
+async function settleAbortedRun(chatId: string) {
   try {
     const response = await fetch(
       `/api/chat/${encodeURIComponent(chatId)}/abort`,
@@ -101,6 +102,7 @@ async function settleAbortedRun(chatId: string): Promise<void> {
         method: "POST",
       }
     );
+
     if (!response.ok && response.status !== 404) {
       logger.error(
         "Detached chat abort endpoint failed",
@@ -109,29 +111,27 @@ async function settleAbortedRun(chatId: string): Promise<void> {
       );
     }
   } catch {
-    // The local stream is already stopped; a failed settle leaves the
-    // durable run to finish or be recovered by the stale-run sweep.
     logger.warn("Could not settle detached chat run", chatId);
   }
 }
 
-/** Stops a detached run the same way the chat's own stop button does:
- * mark + stop the local stream, then tell the server to settle the run so
- * the partial transcript is persisted. */
-function stopStreamingChat(chatId: string): void {
+function stopStreamingChat(chatId: string) {
   markChatStopped(chatId);
-  getChatInstance(chatId).stop();
+  void getChatInstance(chatId).stop();
   void settleAbortedRun(chatId);
 }
 
-function toggleNarration(): void {
+function toggleNarration() {
   const preferences = readVoicePreferences();
   const enabled = !preferences.enabled;
   saveVoicePreferences({ ...preferences, enabled });
+
   if (!enabled) {
     toast.success("Narration off");
+
     return;
   }
+
   toast.success(
     hasVoiceDownloadConsent()
       ? "Narration on. Lessons will be spoken as they are generated."
@@ -139,7 +139,6 @@ function toggleNarration(): void {
   );
 }
 
-/** Everything the module-scope item builders need from the component. */
 interface PaletteBuildContext {
   chats: readonly { readonly id: string; readonly title: string }[];
   courses: readonly {
@@ -150,16 +149,11 @@ interface PaletteBuildContext {
     readonly title: string;
   }[];
   isSignedIn: boolean;
-  /** Prefetches one conversation before the pointer lands on its row. */
   prefetchChat: (chatId: string) => void;
-  /** Prefetches one course before the pointer lands on its row. */
   prefetchCourse: (courseId: string) => void;
-  /** Prefetches the data a page needs before the pointer lands on it. */
   prefetchPage: (to: string) => void;
   pathname: string;
-  /** Opens the delete confirm dialog for the chat being viewed. */
   requestDeleteChat: (chatId: string) => void;
-  /** Signs the learner out everywhere this session knows about. */
   runSignOut: () => void;
   setTheme: (theme: "dark" | "light") => void;
   streamingChats: readonly { readonly chatId: string }[];
@@ -169,12 +163,14 @@ interface PaletteBuildContext {
   resolvedTheme: string | undefined;
 }
 
-function buildPageItems(context: PaletteBuildContext): PaletteItem[] {
+function buildPageItems(context: PaletteBuildContext) {
   const items: PaletteItem[] = [];
+
   for (const page of PAGE_LINKS) {
     if (isCurrentPage(page.to, context.pathname)) {
       continue;
     }
+
     const PageIcon = page.icon;
     items.push({
       group: "Pages",
@@ -189,10 +185,11 @@ function buildPageItems(context: PaletteBuildContext): PaletteItem[] {
       },
     });
   }
+
   return items;
 }
 
-function buildActionItems(context: PaletteBuildContext): PaletteItem[] {
+function buildActionItems(context: PaletteBuildContext) {
   const nextTheme = context.resolvedTheme === "dark" ? "light" : "dark";
   const ThemeIcon = nextTheme === "dark" ? MoonStarIcon : SunIcon;
 
@@ -216,14 +213,15 @@ function buildActionItems(context: PaletteBuildContext): PaletteItem[] {
       run: () => {
         if (context.pathname === "/chat") {
           requestNewChat();
+
           return;
         }
+
         context.navigate({ to: "/chat" });
       },
     },
   ];
 
-  // Contextual: only meaningful while generation is actually running.
   if (context.streamingChats.length > 0) {
     const runningCount = context.streamingChats.length;
     items.push({
@@ -254,8 +252,8 @@ function buildActionItems(context: PaletteBuildContext): PaletteItem[] {
     },
   });
 
-  // Contextual: deleting is offered only for the chat being viewed.
   const viewedChatId = currentChatId(context.pathname);
+
   if (context.isSignedIn && viewedChatId !== null) {
     items.push({
       group: "Actions",
@@ -285,7 +283,7 @@ function buildActionItems(context: PaletteBuildContext): PaletteItem[] {
   return items;
 }
 
-function buildChatItems(context: PaletteBuildContext): PaletteItem[] {
+function buildChatItems(context: PaletteBuildContext) {
   return context.chats.slice(0, 24).map((chat) => ({
     group: "Chats" as const,
     icon: <MessageSquareIcon />,
@@ -300,23 +298,24 @@ function buildChatItems(context: PaletteBuildContext): PaletteItem[] {
   }));
 }
 
-/** Completion percent for a course row's hint, clamped to 0-100. */
 function coursePercent(course: {
   completedLessonCount: number;
   lessonCount: number;
-}): number {
+}) {
   if (course.lessonCount === 0) {
     return 0;
   }
+
   return Math.min(
     Math.round((course.completedLessonCount / course.lessonCount) * 100),
     100
   );
 }
 
-function buildCourseItems(context: PaletteBuildContext): PaletteItem[] {
+function buildCourseItems(context: PaletteBuildContext) {
   return context.courses.slice(0, 16).map((course) => {
     const percent = coursePercent(course);
+
     return {
       group: "Courses" as const,
       hint: `${percent}%`,
@@ -334,7 +333,7 @@ function buildCourseItems(context: PaletteBuildContext): PaletteItem[] {
   });
 }
 
-function buildPaletteItems(context: PaletteBuildContext): PaletteItem[] {
+function buildPaletteItems(context: PaletteBuildContext) {
   return [
     ...buildPageItems(context),
     ...buildActionItems(context),
@@ -343,43 +342,46 @@ function buildPaletteItems(context: PaletteBuildContext): PaletteItem[] {
   ];
 }
 
-/** Visible (filtered, capped) items with their flat list index attached. */
 function visiblePaletteItems(
   items: readonly PaletteItem[],
   pathname: string,
   query: string
-): (PaletteItem & { index: number })[] {
+) {
   const normalizedQuery = query.trim().toLowerCase();
   const visible: (PaletteItem & { index: number })[] = [];
+
   for (const group of paletteGroupOrder(pathname)) {
     const groupItems = filterPaletteEntries(
       items.filter((item) => item.group === group),
       query
     ).slice(0, normalizedQuery === "" ? 5 : 8);
+
     for (const item of groupItems) {
       visible.push({ ...item, index: visible.length });
     }
   }
+
   return visible;
 }
 
-/** Keyboard navigation for the combobox, kept module-scope so the component
- * body stays readable. */
 function createKeyDownHandler(deps: {
   onRunActive: () => void;
   safeActiveIndex: number;
   setActiveIndex: (next: number) => void;
   visibleCount: number;
-}): (event: KeyboardEvent<HTMLInputElement>) => void {
-  return (event) => {
+}) {
+  return (event: KeyboardEvent<HTMLInputElement>) => {
     const { onRunActive, safeActiveIndex, setActiveIndex, visibleCount } = deps;
+
     if (event.key === "ArrowDown") {
       event.preventDefault();
       setActiveIndex(
         visibleCount === 0 ? 0 : (safeActiveIndex + 1) % visibleCount
       );
+
       return;
     }
+
     if (event.key === "ArrowUp") {
       event.preventDefault();
       setActiveIndex(
@@ -387,18 +389,24 @@ function createKeyDownHandler(deps: {
           ? 0
           : (safeActiveIndex - 1 + visibleCount) % visibleCount
       );
+
       return;
     }
+
     if (event.key === "Home") {
       event.preventDefault();
       setActiveIndex(0);
+
       return;
     }
+
     if (event.key === "End") {
       event.preventDefault();
       setActiveIndex(Math.max(visibleCount - 1, 0));
+
       return;
     }
+
     if (event.key === "Enter") {
       event.preventDefault();
       onRunActive();
@@ -406,7 +414,6 @@ function createKeyDownHandler(deps: {
   };
 }
 
-/** One listbox row; extracted so the palette body stays scannable. */
 function PaletteOption({
   isActive,
   item,
@@ -417,11 +424,11 @@ function PaletteOption({
   item: PaletteItem & { index: number };
   onHover: (index: number) => void;
   onSelect: () => void;
-}): ReactElement {
+}) {
   return (
     <button
       aria-selected={isActive}
-      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors duration-75 ${
+      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors duration-75 ${
         isActive
           ? "bg-muted text-foreground"
           : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
@@ -440,7 +447,7 @@ function PaletteOption({
       </span>
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
       {item.hint === undefined ? null : (
-        <span className="text-muted-foreground/70 shrink-0 font-mono text-[10px] tabular-nums">
+        <span className="text-muted-foreground/70 shrink-0 font-mono text-xs tabular-nums">
           {item.hint}
         </span>
       )}
@@ -448,43 +455,53 @@ function PaletteOption({
   );
 }
 
+// oxlint-disable-next-line react-doctor/no-giant-component -- the command palette owns queries, keyboard navigation and delete confirmation in one surface.
 export function CommandPalette({
   open,
   onOpenChange,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-}): ReactElement {
+}) {
   const trpc = useTRPC();
   const trpcClient = useTRPCClient();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { resolvedTheme, setTheme } = useTheme();
+
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
+
   const { data: session } = authClient.useSession();
   const isSignedIn = session !== null && session !== undefined;
+
   const streamingChats = useSyncExternalStore(
     subscribeToChatActivity,
     getStreamingChatsSnapshot,
     getStreamingChatsSnapshot
   );
 
-  // Data is prefetched the moment the palette opens, so typing filters
-  // against a cache that is already warm; nothing is fetched while closed.
   useEffect(() => {
     if (!open || !isSignedIn) {
       return;
     }
-    void queryClient.ensureQueryData(trpc.chats.list.queryOptions());
-    void queryClient.ensureQueryData(trpc.courses.list.queryOptions());
+
+    void queryClient.query({
+      ...trpc.chats.list.queryOptions(),
+      staleTime: "static",
+    });
+    void queryClient.query({
+      ...trpc.courses.list.queryOptions(),
+      staleTime: "static",
+    });
   }, [isSignedIn, open, queryClient, trpc]);
 
   const chatsQuery = useQuery({
     ...trpc.chats.list.queryOptions(),
     enabled: open && isSignedIn,
   });
+
   const coursesQuery = useQuery({
     ...trpc.courses.list.queryOptions(),
     enabled: open && isSignedIn,
@@ -492,59 +509,80 @@ export function CommandPalette({
 
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+
   const [pendingDeleteChatId, setPendingDeleteChatId] = useState<string | null>(
     null
   );
+
   const [isDeletingChat, setIsDeletingChat] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (!open) {
-      return;
+    let frame: number | undefined;
+
+    if (open) {
+      frame = requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
     }
-    const frame = requestAnimationFrame(() => {
-      inputRef.current?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
+
+    return () => {
+      if (frame !== undefined) {
+        cancelAnimationFrame(frame);
+      }
+    };
   }, [open]);
 
-  // Reset in the closing event, not in an effect: opening always starts from
-  // an empty query and the first row, without a second render pass.
-  function handleOpenChange(nextOpen: boolean): void {
+  function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen) {
       setQuery("");
       setActiveIndex(0);
     }
+
     onOpenChange(nextOpen);
   }
 
-  function runItem(item: PaletteItem): void {
+  function runItem(item: PaletteItem) {
     playInteractionCue("navigate", { emphasis: "subtle" });
     handleOpenChange(false);
     item.run();
   }
 
-  function prefetchPage(to: string): void {
+  function prefetchPage(to: string) {
     if (!isSignedIn) {
       return;
     }
+
     if (to === "/chat") {
-      void queryClient.prefetchQuery(trpc.chats.list.queryOptions());
+      void queryClient.query(trpc.chats.list.queryOptions());
+
       return;
     }
+
     if (to === "/courses") {
-      void queryClient.prefetchQuery(trpc.courses.list.queryOptions());
-      void queryClient.prefetchQuery(trpc.courses.listBadges.queryOptions());
+      void queryClient.query(trpc.courses.list.queryOptions());
+      void queryClient.query(trpc.courses.listBadges.queryOptions());
     }
   }
 
-  async function signOut(): Promise<void> {
+  async function signOut() {
     try {
       const { error } = await authClient.signOut();
+
       if (error !== null) {
-        toast.error(error.message || error.statusText || "Couldn't sign out.");
+        let errorMessage = error.statusText ?? "";
+
+        if (error.message !== undefined && error.message !== "") {
+          errorMessage = error.message;
+        }
+
+        toast.error(
+          errorMessage === "" ? "Couldn't sign out." : errorMessage
+        );
+
         return;
       }
+
       resetChatRuntime();
       queryClient.clear();
       await navigate({ to: "/" });
@@ -553,8 +591,9 @@ export function CommandPalette({
     }
   }
 
-  async function deleteChat(chatId: string): Promise<void> {
+  async function deleteChat(chatId: string) {
     setIsDeletingChat(true);
+
     try {
       await trpcClient.chats.remove.mutate({ chatId });
     } catch (deleteError: unknown) {
@@ -565,17 +604,22 @@ export function CommandPalette({
           ? deleteError.message
           : "The chat could not be deleted. Try again."
       );
+
       return;
     }
+
     setIsDeletingChat(false);
     setPendingDeleteChatId(null);
     void queryClient.invalidateQueries({
       queryKey: trpc.chats.list.queryKey(),
     });
     const wasViewing = isViewingChat(chatId);
+
     const onUnsavedChatRoute =
       typeof window !== "undefined" && window.location.pathname === "/chat";
+
     forgetDeletedChat(chatId);
+
     if (wasViewing) {
       if (onUnsavedChatRoute) {
         requestNewChat();
@@ -584,6 +628,7 @@ export function CommandPalette({
         void navigate({ to: "/chat" });
       }
     }
+
     toast.success("Chat deleted");
   }
 
@@ -602,19 +647,19 @@ export function CommandPalette({
     },
     pathname,
     prefetchChat: (chatId) => {
-      void queryClient.prefetchQuery(trpc.chats.get.queryOptions({ chatId }));
+      void queryClient.query(trpc.chats.get.queryOptions({ chatId }));
     },
     prefetchCourse: (courseId) => {
-      void queryClient.prefetchQuery(
-        trpc.courses.get.queryOptions({ courseId })
-      );
+      void queryClient.query(trpc.courses.get.queryOptions({ courseId }));
     },
     prefetchPage,
     requestDeleteChat: (chatId) => {
       setPendingDeleteChatId(chatId);
     },
     resolvedTheme,
-    runSignOut: signOut,
+    runSignOut: () => {
+      void signOut();
+    },
     setTheme: (theme) => {
       setTheme(theme);
     },
@@ -623,12 +668,11 @@ export function CommandPalette({
 
   const visibleItems = visiblePaletteItems(items, pathname, query);
 
-  const visibleGroups = paletteGroupOrder(pathname)
-    .map((group) => ({
-      group,
-      items: visibleItems.filter((item) => item.group === group),
-    }))
-    .filter((entry) => entry.items.length > 0);
+  const visibleGroups = paletteGroupOrder(pathname).flatMap((group) => {
+    const groupItems = visibleItems.filter((item) => item.group === group);
+
+    return groupItems.length > 0 ? [{ group, items: groupItems }] : [];
+  });
 
   const safeActiveIndex =
     visibleItems.length === 0
@@ -639,17 +683,18 @@ export function CommandPalette({
     if (visibleItems.length === 0) {
       return;
     }
+
     const activeElement = document.querySelector(
       `#command-item-${safeActiveIndex}`
     );
-    // Optional call: browsers all have scrollIntoView, but reduced DOM
-    // implementations (jsdom) do not.
+
     activeElement?.scrollIntoView?.({ block: "nearest" });
   }, [safeActiveIndex, visibleItems.length]);
 
   const handleKeyDown = createKeyDownHandler({
     onRunActive: () => {
       const activeItem = visibleItems[safeActiveIndex];
+
       if (activeItem !== undefined) {
         runItem(activeItem);
       }
@@ -685,7 +730,7 @@ export function CommandPalette({
                 aria-controls="command-palette-list"
                 aria-expanded={open}
                 aria-label="Search commands"
-                className="placeholder:text-muted-foreground h-11 w-full min-w-0 bg-transparent text-[14px] outline-none"
+                className="placeholder:text-muted-foreground h-11 w-full min-w-0 bg-transparent text-sm outline-none"
                 onChange={(event) => {
                   setQuery(event.target.value);
                   setActiveIndex(0);
@@ -741,7 +786,7 @@ export function CommandPalette({
               )}
             </div>
 
-            <div className="border-border/80 bg-card/40 text-muted-foreground flex items-center justify-between gap-3 border-t px-3 py-2 text-[11px]">
+            <div className="border-border/80 bg-card/40 text-muted-foreground flex items-center justify-between gap-3 border-t px-3 py-2 text-xs">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1">
                   <Kbd>↑</Kbd>
@@ -757,14 +802,12 @@ export function CommandPalette({
                   Close
                 </span>
               </div>
-              <span className="font-mono text-[10px]">⌘K</span>
+              <span className="font-mono text-xs">⌘K</span>
             </div>
           </Dialog.Popup>
         </Dialog.Portal>
       </Dialog.Root>
 
-      {/* Destructive commands confirm here, after the palette has closed
-        and unmounted its own portal. */}
       <AlertDialog
         onOpenChange={(nextOpen) => {
           if (!nextOpen) {
@@ -793,10 +836,10 @@ export function CommandPalette({
               Keep the chat
             </AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive/10 text-destructive hover:bg-destructive/20"
               disabled={isDeletingChat}
               onClick={() => {
                 const chatId = pendingDeleteChatId;
+
                 if (chatId !== null) {
                   void deleteChat(chatId);
                 }

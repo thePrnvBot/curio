@@ -7,7 +7,6 @@ import {
 } from "@curio/ui/components/ai-elements/tool";
 import type { ToolUIPart } from "ai";
 import { Option } from "effect";
-import type { ReactNode } from "react";
 
 import { toolFailureMessage } from "@/utils/chat-error-state";
 import { toArtifactData } from "@/utils/chat-schemas";
@@ -19,49 +18,50 @@ import type { ArtifactUIData } from "@/utils/ui-messages";
 
 import { ArtifactPreviewer } from "./chat-artifact-preview";
 
-/** Compact artifact sizes; one decimal below ten, none above. */
-export function formatArtifactSize(contentLength: number): string {
+function formatArtifactSize(contentLength: number) {
   if (contentLength < 1024) {
     return `${contentLength} B`;
   }
+
   const kilobytes = contentLength / 1024;
+
   if (kilobytes < 1024) {
     return `${kilobytes < 10 ? Math.round(kilobytes * 10) / 10 : Math.round(kilobytes)} KB`;
   }
+
   const megabytes = kilobytes / 1024;
+
   return `${megabytes < 10 ? Math.round(megabytes * 10) / 10 : Math.round(megabytes)} MB`;
 }
 
-/** The one-line header summary for the artifact tool row. */
-export function artifactToolTitle(
+function artifactToolTitle(
   state: ToolUIPart["state"],
   artifactTitle: Option.Option<string>
-): string {
+) {
   const title = Option.getOrElse(artifactTitle, () => "Artifact");
+
   if (state === "output-available") {
     return `${title} ready`;
   }
+
   if (state === "output-error" || state === "output-denied") {
     return `${title} failed`;
   }
+
   return `Building ${title.toLocaleLowerCase() === "artifact" ? "your artifact" : title}…`;
 }
 
-/** The artifact's own title, when the payload carried one. */
-function artifactHeaderTitle(
-  artifactData: Option.Option<ArtifactUIData>
-): Option.Option<string> {
+function artifactHeaderTitle(artifactData: Option.Option<ArtifactUIData>) {
   return Option.match(artifactData, {
     onNone: () => Option.none(),
     onSome: (data) => data.title,
   });
 }
 
-/** Compact description + size, or a quiet note while the artifact streams. */
 function artifactInputSummary(
   artifactData: Option.Option<ArtifactUIData>,
   state: ToolUIPart["state"]
-): ReactNode {
+) {
   if (Option.isNone(artifactData)) {
     if (state === "output-error") {
       return (
@@ -70,6 +70,7 @@ function artifactInputSummary(
         </p>
       );
     }
+
     if (state === "output-denied") {
       return (
         <p className="text-muted-foreground text-xs leading-5">
@@ -77,6 +78,7 @@ function artifactInputSummary(
         </p>
       );
     }
+
     return (
       <p className="text-muted-foreground text-xs leading-5">
         {state === "output-available"
@@ -87,6 +89,7 @@ function artifactInputSummary(
   }
 
   const { content, mediaType, summary, title } = artifactData.value;
+
   return (
     <div className="space-y-1">
       {Option.isSome(title) && (
@@ -99,7 +102,7 @@ function artifactInputSummary(
           {summary.value}
         </p>
       )}
-      <p className="text-muted-foreground/70 font-mono text-[11px] tabular-nums">
+      <p className="text-muted-foreground/70 font-mono text-xs tabular-nums">
         {formatArtifactSize(content.length)} · {mediaType}
       </p>
     </div>
@@ -122,16 +125,18 @@ export function ArtifactToolView({
   parts: readonly ToolUIPart[];
 }) {
   const [firstPart] = parts;
+
   if (firstPart === undefined) {
     return null;
   }
+
   const state = aggregateToolStates(parts);
-  // Only the committed input carries a decodable artifact payload; while
-  // the call streams, the header falls back to the generic "building" line.
   let firstArtifactData: Option.Option<ArtifactUIData> = Option.none();
+
   for (const part of parts) {
     if (part.state === "output-available") {
       const artifactData = toArtifactData(part.input);
+
       if (Option.isSome(artifactData)) {
         firstArtifactData = artifactData;
         break;
@@ -155,8 +160,10 @@ export function ArtifactToolView({
             part.state === "output-available"
               ? toArtifactData(part.input)
               : Option.none();
+
           const hasFailure =
             part.state === "output-error" || part.state === "output-denied";
+
           return (
             <div
               className={

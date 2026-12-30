@@ -7,16 +7,19 @@ import { resumeChatStreamResponse } from "../../utils/durable-chat";
 import { checkRateLimit } from "../../utils/rate-limit";
 import { withSecurityHeaders } from "../../utils/security-headers";
 
-/**
- * This route's 429 answer: the JSON stays `{error: string}` (what the client
- * reads), and the wait is humanized instead of a bare machine hint. Same
- * shape as the chat POST route's answer.
- */
-function streamRateLimitResponse(headers: Record<string, string>): Response {
+function streamRateLimitResponse(headers: Record<string, string>) {
   const resetSeconds = Number(headers["RateLimit-Reset"]);
+
   const retryAfterSeconds = Number.isFinite(resetSeconds)
     ? Math.max(1, resetSeconds - Math.floor(Date.now() / 1000))
     : null;
+
+  const responseHeaders = new Headers(headers);
+
+  if (retryAfterSeconds !== null) {
+    responseHeaders.set("Retry-After", String(retryAfterSeconds));
+  }
+
   return withSecurityHeaders(
     Response.json(
       {
@@ -29,12 +32,7 @@ function streamRateLimitResponse(headers: Record<string, string>): Response {
       },
       {
         status: 429,
-        headers: {
-          ...headers,
-          ...(retryAfterSeconds === null
-            ? {}
-            : { "Retry-After": String(retryAfterSeconds) }),
-        },
+        headers: responseHeaders,
       }
     )
   );
@@ -57,15 +55,18 @@ export const Route = createFileRoute("/api/chat/$chatId/stream")({
         params: { chatId: string };
       }) => {
         const sessionOption = await requestSession(request);
+
         if (Option.isNone(sessionOption)) {
           return withSecurityHeaders(unauthorizedResponse());
         }
+
         const session = sessionOption.value;
 
         const rateLimit = checkRateLimit(`stream:${session.user.id}`, {
           limit: 20,
           windowMs: 60_000,
         });
+
         if (!rateLimit.allowed) {
           return streamRateLimitResponse(rateLimit.headers);
         }

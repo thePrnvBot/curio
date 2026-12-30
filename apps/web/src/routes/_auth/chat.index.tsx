@@ -20,28 +20,23 @@ export const Route = createFileRoute("/_auth/chat/")({
 });
 
 function NewChatRoute() {
-  // The unsaved conversation keeps one identity across navigation so its
-  // draft — and any in-flight stream in the runtime cache — survive route
-  // remounts. Only an explicit "New chat" rotates the identity.
   const [newChatId, setNewChatId] = useState(() => getUnsavedChatId());
+
   const [landingSeed, setLandingSeed] = useState<{
     chatId: string;
     text: string;
   } | null>(null);
 
-  // Landing prompt handoff: the landing page stashes the prompt the visitor
-  // typed under the shared localStorage key; the first new-chat mount
-  // consumes it exactly once. The rAF callback keeps the state write out
-  // of the effect's synchronous body (and is cancelled before it fires on
-  // a StrictMode double pass, so the key is consumed only once).
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       const prompt = consumePendingLandingPrompt();
+
       if (prompt !== null) {
         setLandingSeed({ chatId: getUnsavedChatId(), text: prompt });
       }
     });
-    return () => cancelAnimationFrame(frame);
+
+    return () =>{  cancelAnimationFrame(frame); };
   }, []);
 
   useEffect(
@@ -52,8 +47,6 @@ function NewChatRoute() {
     []
   );
 
-  // The seed belongs to the unsaved identity it arrived on: a later
-  // "New chat" starts a genuinely fresh composer.
   const landingPrompt =
     landingSeed !== null && landingSeed.chatId === newChatId
       ? landingSeed.text

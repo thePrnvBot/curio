@@ -15,17 +15,12 @@ export interface GitHubRepoRef {
 
 const GITHUB_HOST_PATTERN = /^(?:www\.)?github\.com$/iu;
 const REPO_SEGMENT_PATTERN = /^[\w.-]+$/u;
-// Matches with or without a scheme so an address-bar paste (`github.com/a/b`)
-// still becomes a chip. The lookbehind keeps `notgithub.com/a/b` out.
+
 const GITHUB_URL_PATTERN =
   /(?<![\w.-])(?:https?:\/\/)?(?:www\.)?github\.com\/[^\s<>"'`]+/giu;
+
 const SCHEME_PATTERN = /^[a-z][a-z\d+.-]*:\/\//iu;
 
-/**
- * GitHub hosts a few first-level pages that look like `owner/repo` URLs
- * (`/features/actions`, `/settings/appearance`). Treating those as
- * repositories would chip site pages, so their owner segment is rejected.
- */
 const RESERVED_OWNERS = new Set([
   "about",
   "account",
@@ -68,8 +63,9 @@ const RESERVED_OWNERS = new Set([
  * suffixes and `www.` hosts all resolve to the same `owner/repo` chip, while
  * the original destination is kept for opening and sending.
  */
-export function parseGitHubRepoRef(candidate: string): GitHubRepoRef | null {
+export function parseGitHubRepoRef(candidate: string) {
   const trimmed = candidate.trim();
+
   if (trimmed.length === 0) {
     return null;
   }
@@ -77,6 +73,7 @@ export function parseGitHubRepoRef(candidate: string): GitHubRepoRef | null {
   const href = SCHEME_PATTERN.test(trimmed) ? trimmed : `https://${trimmed}`;
 
   let parsed: URL;
+
   try {
     parsed = new URL(href);
   } catch {
@@ -86,6 +83,7 @@ export function parseGitHubRepoRef(candidate: string): GitHubRepoRef | null {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     return null;
   }
+
   if (!GITHUB_HOST_PATTERN.test(parsed.hostname)) {
     return null;
   }
@@ -93,6 +91,7 @@ export function parseGitHubRepoRef(candidate: string): GitHubRepoRef | null {
   const [owner, repoWithSuffix] = parsed.pathname
     .split("/")
     .filter((segment) => segment.length > 0);
+
   if (
     owner === undefined ||
     repoWithSuffix === undefined ||
@@ -100,11 +99,13 @@ export function parseGitHubRepoRef(candidate: string): GitHubRepoRef | null {
   ) {
     return null;
   }
+
   if (RESERVED_OWNERS.has(owner.toLowerCase())) {
     return null;
   }
 
   const repo = repoWithSuffix.replace(/\.git$/iu, "");
+
   if (repo.length === 0 || !REPO_SEGMENT_PATTERN.test(repo)) {
     return null;
   }
@@ -113,17 +114,11 @@ export function parseGitHubRepoRef(candidate: string): GitHubRepoRef | null {
 }
 
 /** True when two references point at the same `owner/repo` pair. */
-export function isSameGitHubRepo(
-  left: GitHubRepoRef,
-  right: GitHubRepoRef
-): boolean {
+export function isSameGitHubRepo(left: GitHubRepoRef, right: GitHubRepoRef) {
   return left.slug.toLowerCase() === right.slug.toLowerCase();
 }
 
-/**
- * Collapses the gaps left behind after links are pulled out of pasted text.
- */
-function tidyWhitespace(text: string): string {
+function tidyWhitespace(text: string) {
   return text
     .replaceAll(/[ \t]{2,}/gu, " ")
     .replaceAll(/[ \t]+\n/gu, "\n")
@@ -136,16 +131,14 @@ function tidyWhitespace(text: string): string {
  * removed from `remainingText` so the composer only shows the chip, while the
  * surrounding prose is kept at the paste position.
  */
-export function extractGitHubRepoRefs(text: string): {
-  readonly repos: readonly GitHubRepoRef[];
-  readonly remainingText: string;
-} {
+export function extractGitHubRepoRefs(text: string) {
   const repos: GitHubRepoRef[] = [];
   let remainingText = text;
 
   for (const match of text.match(GITHUB_URL_PATTERN) ?? []) {
     const candidate = trimUrlPunctuation(match);
     const repo = parseGitHubRepoRef(candidate);
+
     if (repo === null) {
       continue;
     }
@@ -167,15 +160,20 @@ export function extractGitHubRepoRefs(text: string): {
 export function appendGitHubRepoRefs(
   text: string,
   repos: readonly GitHubRepoRef[]
-): string {
+) {
   if (repos.length === 0) {
     return text;
   }
 
   const body = text.trim();
-  const missing = repos
-    .filter((repo) => !body.includes(repo.href))
-    .map((repo) => repo.href);
+
+  const missing: string[] = [];
+
+  for (const repo of repos) {
+    if (!body.includes(repo.href)) {
+      missing.push(repo.href);
+    }
+  }
 
   if (missing.length === 0) {
     return text;

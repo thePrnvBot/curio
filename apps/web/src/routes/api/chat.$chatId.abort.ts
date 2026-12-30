@@ -23,9 +23,11 @@ export const Route = createFileRoute("/api/chat/$chatId/abort")({
         params: { chatId: string };
       }) => {
         const sessionOption = await requestSession(request);
+
         if (Option.isNone(sessionOption)) {
           return withSecurityHeaders(unauthorizedResponse());
         }
+
         const session = sessionOption.value;
 
         return await curioRuntime.runPromise(

@@ -1,4 +1,10 @@
-/** Internal state machine for the pending-questions wizard. */
+
+import { ASK_USER_TOOL_NAME } from "@curio/api/infrastructure/ask-user-tool";
+import { isToolUIPart } from "ai";
+import type { UIMessage } from "ai";
+import { Option } from "effect";
+
+import { toPendingQuestions } from "@/utils/chat-schemas";
 
 /** Answers collected while stepping through the questionnaire. */
 export interface WizardAnswers {
@@ -24,39 +30,63 @@ export type WizardAction =
   | { readonly type: "back" }
   | { readonly type: "reset" };
 
+export function extractPendingQuestions(messages: readonly UIMessage[]) {
+  const latestMessage = messages.at(-1);
+
+  if (latestMessage?.role !== "assistant") {
+    return Option.none();
+  }
+
+  for (const part of latestMessage.parts) {
+    if (
+      isToolUIPart(part) &&
+      part.type === `tool-${ASK_USER_TOOL_NAME}` &&
+      part.state !== "output-available" &&
+      part.state !== "output-error" &&
+      part.state !== "output-denied"
+    ) {
+      return toPendingQuestions(part.input);
+    }
+  }
+
+  return Option.none();
+}
+
 /** Rendered answer for a step the learner chose to skip. */
 export const SKIPPED_ANSWER_TEXT = "Skipped";
 
-export function emptyWizardAnswers(): WizardAnswers {
-  return { freeTexts: new Map(), picks: new Map(), skipped: new Set() };
+export function emptyWizardAnswers() {
+  const answers: WizardAnswers = {
+    freeTexts: new Map(),
+    picks: new Map(),
+    skipped: new Set(),
+  };
+
+  return answers;
 }
 
-function dropMapKey<K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap<K, V> {
+function dropMapKey<K, V>(map: ReadonlyMap<K, V>, key: K) {
   if (!map.has(key)) {
     return map;
   }
+
   const next = new Map(map);
   next.delete(key);
+
   return next;
 }
 
-function dropSetItem(
-  set: ReadonlySet<number>,
-  item: number
-): ReadonlySet<number> {
+function dropSetItem(set: ReadonlySet<number>, item: number) {
   if (!set.has(item)) {
     return set;
   }
+
   const next = new Set(set);
   next.delete(item);
+
   return next;
 }
 
-/**
- * Each step holds exactly one answer kind: recording a pick, free text or
- * skip clears the other two for that step, so going back and answering
- * differently never mixes answers.
- */
 function replaceStepAnswer(
   answers: WizardAnswers,
   step: number,
@@ -64,7 +94,7 @@ function replaceStepAnswer(
     | { readonly kind: "pick"; readonly optionIndex: number }
     | { readonly kind: "free-text"; readonly text: string }
     | { readonly kind: "skip" }
-): WizardAnswers {
+) {
   switch (updated.kind) {
     case "pick": {
       return {
@@ -73,6 +103,7 @@ function replaceStepAnswer(
         skipped: dropSetItem(answers.skipped, step),
       };
     }
+
     case "free-text": {
       return {
         freeTexts: new Map([...answers.freeTexts, [step, updated.text]]),
@@ -80,6 +111,7 @@ function replaceStepAnswer(
         skipped: dropSetItem(answers.skipped, step),
       };
     }
+
     case "skip": {
       return {
         freeTexts: dropMapKey(answers.freeTexts, step),
@@ -87,37 +119,40 @@ function replaceStepAnswer(
         skipped: new Set([...answers.skipped, step]),
       };
     }
+
     default: {
-      // The union above is closed; this branch only documents exhaustiveness.
       updated satisfies never;
+
       return answers;
     }
   }
 }
 
-function advanceWizard(
+const advanceWizard: (
   state: Extract<WizardState, { kind: "answering" }>,
   questionCount: number,
   answers: WizardAnswers
-): WizardState {
+) => WizardState = (state, questionCount, answers) => {
   if (state.currentStep >= questionCount - 1) {
     return { kind: "submitted", ...answers };
   }
+
   return {
     kind: "answering",
     currentStep: state.currentStep + 1,
     ...answers,
   };
-}
+};
 
-export function wizardReducer(
+export const wizardReducer: (
   state: WizardState,
   action: WizardAction,
   questionCount: number
-): WizardState {
+) => WizardState = (state, action, questionCount) => {
   switch (state.kind) {
     case "answering": {
       const step = state.currentStep;
+
       if (action.type === "pick") {
         return advanceWizard(
           state,
@@ -128,11 +163,14 @@ export function wizardReducer(
           })
         );
       }
+
       if (action.type === "answer-free-text") {
         const trimmed = action.text.trim();
+
         if (trimmed === "") {
           return state;
         }
+
         return advanceWizard(
           state,
           questionCount,
@@ -142,6 +180,7 @@ export function wizardReducer(
           })
         );
       }
+
       if (action.type === "skip") {
         return advanceWizard(
           state,
@@ -149,6 +188,7 @@ export function wizardReducer(
           replaceStepAnswer(state, step, { kind: "skip" })
         );
       }
+
       if (action.type === "back") {
         return {
           kind: "answering",
@@ -158,35 +198,43 @@ export function wizardReducer(
           skipped: state.skipped,
         };
       }
+
       break;
     }
+
     case "submitted": {
       if (action.type === "reset") {
         return { kind: "answering", currentStep: 0, ...emptyWizardAnswers() };
       }
+
       break;
     }
+
     default: {
       return state;
     }
   }
-  return state;
-}
 
-/** The displayed answer for one step, or an empty string when unanswered. */
+  return state;
+};
+
 function answerTextFor(
   question: { readonly options: readonly string[] },
   answers: WizardAnswers,
   questionIndex: number
-): string {
+) {
   const pickedOptionIndex = answers.picks.get(questionIndex);
+
   if (pickedOptionIndex !== undefined) {
     return question.options[pickedOptionIndex] ?? "";
   }
+
   const freeText = answers.freeTexts.get(questionIndex);
+
   if (freeText !== undefined) {
     return freeText;
   }
+
   return answers.skipped.has(questionIndex) ? SKIPPED_ANSWER_TEXT : "";
 }
 
@@ -200,12 +248,14 @@ export function formatWizardAnswers(
     }[];
   },
   answers: WizardAnswers
-): string {
+) {
   const answerLines = pendingQuestions.questions.map(
     (question, questionIndex) => {
       const answer = answerTextFor(question, answers, questionIndex);
+
       return `- ${question.question}: ${answer}`;
     }
   );
+
   return [pendingQuestions.intro, ...answerLines].join("\n");
 }

@@ -1,5 +1,4 @@
 import { validateUIMessages } from "ai";
-import type { UIMessage } from "ai";
 import type { Option } from "effect";
 import { z } from "zod";
 
@@ -12,7 +11,7 @@ import { settleInterruptedToolParts } from "./chat-error-state";
 export const artifactDataSchema = z.object({
   content: z.string(),
   mediaType: z.string(),
-  reviewUrl: z.string().url().optional(),
+  reviewUrl: z.url().optional(),
   summary: z.string().optional(),
   title: z.string().optional(),
 });
@@ -30,7 +29,7 @@ export async function restoreUIMessages(
     readonly role: string;
     readonly parts: unknown;
   }[]
-): Promise<UIMessage[]> {
+) {
   const restoredMessages = await validateUIMessages({
     dataSchemas: { artifact: artifactDataSchema },
     messages: candidateMessages.map((candidateMessage) => ({
@@ -40,8 +39,6 @@ export async function restoreUIMessages(
     })),
   });
 
-  // Older transcripts may still carry tool calls left mid-flight by a failed
-  // stream. Settle them on restore so no card renders Pending/Running forever.
   return settleInterruptedToolParts(restoredMessages);
 }
 

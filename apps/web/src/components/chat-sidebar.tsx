@@ -7,7 +7,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@curio/ui/components/alert-dialog";
 import { Button } from "@curio/ui/components/button";
 import { Skeleton } from "@curio/ui/components/skeleton";
@@ -22,8 +21,9 @@ import {
   XIcon,
 } from "lucide-react";
 import { useRef, useState, useSyncExternalStore } from "react";
-import type { ReactElement } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { useChatSidebarLayout } from "@/components/chat-sidebar-layout";
 import {
@@ -47,29 +47,24 @@ function chatRowClass({
 }: {
   isActive: boolean;
   isStreamingRow: boolean;
-}): string {
+}) {
   const base =
-    "hover:bg-muted focus-visible:ring-ring min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-[13px] transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none";
+    "hover:bg-muted focus-visible:ring-ring min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-sm transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none";
+
   if (isActive) {
     return `${base} bg-muted text-foreground font-medium`;
   }
+
   if (isStreamingRow) {
     return `${base} text-foreground`;
   }
+
   return `${base} text-muted-foreground`;
 }
 
-/** Compact row action: same 24px hit area as `Button size="icon-xs"` but with
- * a 12px glyph, so the trash reads as part of the row instead of a toolbar
- * control sitting on top of it. */
 const deleteTriggerClass =
-  "text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-6 shrink-0 items-center justify-center rounded-sm transition-[background-color,color,opacity] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3 [&_svg]:shrink-0";
+  "text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-6 shrink-0 items-center justify-center rounded-sm transition duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3 [&_svg]:shrink-0";
 
-/**
- * Delete action with the same confirmation pattern as courses: the trash
- * opens a dialog with clear copy, and only a confirmed action removes
- * anything.
- */
 function ChatDeleteAction({
   chatId,
   chatTitle,
@@ -87,17 +82,20 @@ function ChatDeleteAction({
 
   return (
     <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-      <AlertDialogTrigger
+      <button
         aria-label={`Delete chat ${chatTitle}`}
         className={`${deleteTriggerClass} ${
           isHidden ? "invisible" : ""
         } opacity-0 transition-opacity group-hover/link:opacity-100 max-md:opacity-100`}
         disabled={isDeleting}
-        title="Delete chat"
+        onClick={() => {
+          setConfirmOpen(true);
+        }}
+        type="button"
       >
         <TrashIcon aria-hidden="true" />
         <span className="sr-only">Delete chat</span>
-      </AlertDialogTrigger>
+      </button>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{`Delete "${chatTitle}"?`}</AlertDialogTitle>
@@ -133,7 +131,7 @@ function CollapsedChatsRail({
   onStartNewChat,
   streamingCount,
 }: {
-  collapseToggle: ReactElement;
+  collapseToggle: ReactNode;
   onStartNewChat: () => void;
   streamingCount: number;
 }) {
@@ -150,14 +148,118 @@ function CollapsedChatsRail({
         <span className="sr-only">New chat</span>
       </Button>
       {streamingCount > 0 && (
-        <div
-          className="bg-muted relative mx-auto mt-auto h-1 w-6 overflow-hidden rounded-full"
-          title={`${streamingCount} chat${streamingCount === 1 ? "" : "s"} working`}
-        >
+        <div className="bg-muted relative mx-auto mt-auto h-1 w-6 overflow-hidden rounded-full">
+          <span className="sr-only">{`${streamingCount} chat${streamingCount === 1 ? "" : "s"} working`}</span>
           <div className="animate-chat-activity-sweep via-brand absolute inset-y-0 left-0 h-full w-1/3 rounded-full bg-gradient-to-r from-transparent to-transparent" />
         </div>
       )}
     </aside>
+  );
+}
+
+function ChatSidebarList({
+  activeChatDeletion,
+  activeChatId,
+  chats,
+  isDeleting,
+  isError,
+  isLoading,
+  onDelete,
+  onRetry,
+  onSelectChat,
+  streamingChatIds,
+}: {
+  activeChatDeletion: boolean;
+  activeChatId: string | null;
+  chats: readonly { readonly id: string; readonly title: string }[] | undefined;
+  isDeleting: boolean;
+  isError: boolean;
+  isLoading: boolean;
+  onDelete: (chatId: string) => void;
+  onRetry: () => void;
+  onSelectChat: () => void;
+  streamingChatIds: ReadonlySet<string>;
+}) {
+  return (
+    <nav className="flex-1 space-y-0.5 overflow-y-auto overscroll-none px-2 pb-2">
+      {isLoading && (
+        <div aria-busy="true" className="space-y-0.5 p-2">
+          {[0, 1, 2, 3].map((chatRow) => (
+            <Skeleton
+              className="h-6 w-full"
+              key={`chats-loading-${chatRow}`}
+              rounding="md"
+            />
+          ))}
+        </div>
+      )}
+      {isError && (
+        <div className="text-muted-foreground space-y-2 p-2 text-xs">
+          <p>Could not load chats.</p>
+          <button
+            className="border-border hover:bg-muted focus-visible:ring-ring rounded-md border px-2 py-1 font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
+            onClick={onRetry}
+            type="button"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+      {chats?.length === 0 && (
+        <div className="text-muted-foreground p-2 text-xs">
+          No chats yet. Start a conversation!
+        </div>
+      )}
+      {chats?.map((chat) => {
+        const isStreamingRow = streamingChatIds.has(chat.id);
+
+        return (
+          <div
+            className={
+              isStreamingRow
+                ? "border-brand/20 bg-brand/5 group/link relative flex items-center overflow-hidden rounded-md border-b"
+                : "group/link flex items-center"
+            }
+            key={chat.id}
+          >
+            {isStreamingRow && (
+              <div className="bg-muted/50 absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-full">
+                <div className="animate-chat-activity-sweep via-brand absolute inset-y-0 left-0 h-full w-1/3 bg-gradient-to-r from-transparent to-transparent" />
+              </div>
+            )}
+            <Link
+              aria-current={activeChatId === chat.id ? "page" : undefined}
+              className={chatRowClass({
+                isActive: activeChatId === chat.id,
+                isStreamingRow,
+              })}
+              data-cue="navigate"
+              onClick={onSelectChat}
+              params={{ chatId: chat.id }}
+              to="/chat/$chatId"
+            >
+              {chat.title}
+            </Link>
+            {isStreamingRow ? (
+              <span
+                aria-hidden="true"
+                className="text-muted-foreground mr-1 text-xs"
+              >
+                ···
+              </span>
+            ) : (
+              <ChatDeleteAction
+                chatId={chat.id}
+                chatTitle={chat.title}
+                isDeleting={isDeleting}
+                isHidden={activeChatDeletion}
+                onDelete={onDelete}
+              />
+            )}
+          </div>
+        );
+      })}
+    </nav>
   );
 }
 
@@ -170,8 +272,6 @@ export default function ChatSidebar() {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const { isLeftCollapsed: isCollapsed, toggleLeft } = useChatSidebarLayout();
 
-  // Mobile drawer focus management: remembers the opener, traps Tab inside
-  // the drawer, closes on Escape and returns focus to the opener.
   const drawerRef = useRef<HTMLElement>(null);
   useMobileDrawerFocus({
     drawerRef,
@@ -181,22 +281,24 @@ export default function ChatSidebar() {
     },
   });
 
-  function startNewChat(): void {
+  function startNewChat() {
     setIsMobileOpen(false);
+
     if (window.location.pathname === "/chat") {
       requestNewChat();
+
       return;
     }
+
     void navigate({ to: "/chat" });
   }
 
-  // Live activity store: which conversations have a Director stream running
-  // right now, even the ones nobody is watching.
   const streamingChats = useSyncExternalStore(
     subscribeToChatActivity,
     getStreamingChatsSnapshot,
     getStreamingChatsSnapshot
   );
+
   const streamingChatIds = new Set(
     streamingChats.map((streamingChat) => streamingChat.chatId)
   );
@@ -204,29 +306,39 @@ export default function ChatSidebar() {
   const chatsQuery = useQuery(trpc.chats.list.queryOptions());
   const chatsListQueryKey = trpc.chats.list.queryOptions().queryKey;
 
-  // Confirmed deletes remove only their own row optimistically. Rollback must
-  // not restore a whole stale list: another delete may have settled meanwhile.
   const deleteChatMutation = useMutation(
     trpc.chats.remove.mutationOptions({
       onMutate: async ({ chatId }) => {
         await queryClient.cancelQueries({ queryKey: chatsListQueryKey });
         const previousChats = queryClient.getQueryData(chatsListQueryKey);
+
         const previousChatIndex =
           previousChats?.findIndex((chat) => chat.id === chatId) ?? -1;
+
         const previousChat =
           previousChatIndex < 0
             ? undefined
             : previousChats?.[previousChatIndex];
+
         queryClient.setQueryData(chatsListQueryKey, (chats) =>
           chats?.filter((chat) => chat.id !== chatId)
         );
+
         return { previousChat, previousChatIndex };
       },
       onError: (deleteError, _variables, context) => {
+        const errorPayload = isTRPCClientError(deleteError)
+          ? z
+              .object({ data: z.object({ code: z.string() }) })
+              .safeParse(deleteError)
+          : null;
+
         const alreadyDeleted =
-          isTRPCClientError(deleteError) &&
-          deleteError.data?.code === "NOT_FOUND";
+          errorPayload?.success === true &&
+          errorPayload.data.data.code === "NOT_FOUND";
+
         const previousChat = context?.previousChat;
+
         if (!alreadyDeleted && previousChat !== undefined) {
           queryClient.setQueryData(chatsListQueryKey, (chats) =>
             restoreChatToList(
@@ -236,7 +348,9 @@ export default function ChatSidebar() {
             )
           );
         }
+
         playInteractionCue("error", { emphasis: "subtle" });
+
         if (shouldShowToast(deleteError.message)) {
           toast.error(deleteError.message);
         }
@@ -247,9 +361,9 @@ export default function ChatSidebar() {
         const { pathname } = window.location;
         const wasViewing = isViewingChat(variables.chatId);
         forgetDeletedChat(variables.chatId);
+
         if (wasViewing) {
           if (pathname === "/chat") {
-            // The unsaved route is already mounted; rotate its state too.
             requestNewChat();
           } else {
             startEmptyChat();
@@ -295,8 +409,6 @@ export default function ChatSidebar() {
           onStartNewChat={startNewChat}
           streamingCount={streamingChats.length}
         />
-        {/* Collapse is desktop-only. If a narrow viewport inherits the stored
-          desktop state, keep a direct path back to the mobile drawer. */}
         <Button
           aria-label="Open chats"
           className="fixed top-16 left-3 z-40 md:hidden"
@@ -341,7 +453,7 @@ export default function ChatSidebar() {
       <aside
         aria-label={isMobileOpen ? "Chats" : undefined}
         aria-modal={isMobileOpen ? true : undefined}
-        className={`bg-sidebar border-border/70 h-full w-64 shrink-0 flex-col border-r max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:flex max-md:w-72 max-md:shadow-xl max-md:transition-[transform,visibility] max-md:duration-300 max-md:ease-[cubic-bezier(0.32,0.72,0,1)] md:flex ${
+        className={`bg-sidebar border-border/70 h-full w-64 shrink-0 flex-col border-r max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:flex max-md:w-72 max-md:shadow-xl max-md:transition max-md:duration-300 max-md:ease-out md:flex ${
           isMobileOpen
             ? "max-md:visible max-md:translate-x-0"
             : "max-md:pointer-events-none max-md:invisible max-md:-translate-x-full"
@@ -378,92 +490,26 @@ export default function ChatSidebar() {
             {collapseToggle}
           </div>
         </div>
-        <nav className="flex-1 space-y-0.5 overflow-y-auto overscroll-none px-2 pb-2">
-          {chatsQuery.isLoading && (
-            <div aria-busy="true" className="space-y-0.5 p-2">
-              {[0, 1, 2, 3].map((chatRow) => (
-                <Skeleton
-                  className="h-6 w-full rounded-md"
-                  key={`chats-loading-${chatRow}`}
-                />
-              ))}
-            </div>
-          )}
-          {chatsQuery.isError && (
-            <div className="text-muted-foreground space-y-2 p-2 text-xs">
-              <p>Could not load chats.</p>
-              <button
-                className="border-border hover:bg-muted focus-visible:ring-ring rounded-md border px-2 py-1 font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
-                onClick={() => {
-                  void chatsQuery.refetch();
-                }}
-                type="button"
-              >
-                Retry
-              </button>
-            </div>
-          )}
-          {chatsQuery.data?.length === 0 && (
-            <div className="text-muted-foreground p-2 text-xs">
-              No chats yet. Start a conversation!
-            </div>
-          )}
-          {chatsQuery.data?.map((chat) => {
-            const isStreamingRow = streamingChatIds.has(chat.id);
-            return (
-              <div
-                className={
-                  isStreamingRow
-                    ? "border-brand/20 bg-brand/5 group/link relative flex items-center overflow-hidden rounded-md border-b"
-                    : "group/link flex items-center"
-                }
-                key={chat.id}
-              >
-                {isStreamingRow && (
-                  <div className="bg-muted/50 absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-full">
-                    <div className="animate-chat-activity-sweep via-brand absolute inset-y-0 left-0 h-full w-1/3 bg-gradient-to-r from-transparent to-transparent" />
-                  </div>
-                )}
-                <Link
-                  aria-current={activeChatId === chat.id ? "page" : undefined}
-                  className={chatRowClass({
-                    isActive: activeChatId === chat.id,
-                    isStreamingRow,
-                  })}
-                  data-cue="navigate"
-                  onClick={() => {
-                    setIsMobileOpen(false);
-                  }}
-                  params={{ chatId: chat.id }}
-                  to="/chat/$chatId"
-                >
-                  {chat.title}
-                </Link>
-                {isStreamingRow ? (
-                  <span
-                    aria-hidden="true"
-                    className="text-muted-foreground mr-1 text-[10px]"
-                    title="Director is working…"
-                  >
-                    ···
-                  </span>
-                ) : (
-                  <ChatDeleteAction
-                    chatId={chat.id}
-                    chatTitle={chat.title}
-                    isDeleting={deleteChatMutation.isPending}
-                    isHidden={activeChatDeletion}
-                    onDelete={(chatId) => {
-                      if (!deleteChatMutation.isPending) {
-                        deleteChatMutation.mutate({ chatId });
-                      }
-                    }}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </nav>
+        <ChatSidebarList
+          activeChatDeletion={activeChatDeletion}
+          activeChatId={activeChatId}
+          chats={chatsQuery.data}
+          isDeleting={deleteChatMutation.isPending}
+          isError={chatsQuery.isError}
+          isLoading={chatsQuery.isLoading}
+          onDelete={(chatId) => {
+            if (!deleteChatMutation.isPending) {
+              deleteChatMutation.mutate({ chatId });
+            }
+          }}
+          onRetry={() => {
+            void chatsQuery.refetch();
+          }}
+          onSelectChat={() => {
+            setIsMobileOpen(false);
+          }}
+          streamingChatIds={streamingChatIds}
+        />
       </aside>
     </>
   );

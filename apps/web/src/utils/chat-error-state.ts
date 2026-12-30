@@ -1,8 +1,14 @@
 import { ASK_USER_TOOL_NAME } from "@curio/api/infrastructure/ask-user-tool";
 import { isToolUIPart } from "ai";
 import type { DynamicToolUIPart, ToolUIPart, UIMessage } from "ai";
+import { z } from "zod";
 
 import { isRunTailCapSignal } from "./chat-stream-signals";
+
+const errorPayloadSchema = z.object({
+  error: z.string().optional(),
+  message: z.string().optional(),
+});
 
 /** Copy shown when a stream fails without a provider-specific message. */
 export const CHAT_STREAM_FAILURE_TEXT =
@@ -31,25 +37,21 @@ const CONNECTION_FAILURE_FRAGMENTS = [
   "load failed",
 ] as const;
 
-function clampErrorCopy(text: string): string {
+function clampErrorCopy(text: string) {
   return text.length > MAX_ERROR_COPY_LENGTH
     ? `${text.slice(0, MAX_ERROR_COPY_LENGTH - 1)}…`
     : text;
 }
 
-/**
- * Normalizes raw transport error text into something a learner can read.
- * The SDK exposes a non-OK HTTP response's body verbatim on
- * `APICallError.message`; our routes answer `{ "error": "..." }` JSON, so
- * showing the raw message leaks JSON braces (or a proxy HTML page) into the
- * error banner/toast.
- */
-function readableErrorCopy(rawMessage: string): string | null {
+function readableErrorCopy(rawMessage: string) {
   const trimmed = rawMessage.trim();
+
   if (trimmed === "") {
     return null;
   }
+
   const lowered = trimmed.toLowerCase();
+
   if (
     CONNECTION_FAILURE_FRAGMENTS.some((fragment) =>
       lowered.includes(fragment)
@@ -57,31 +59,40 @@ function readableErrorCopy(rawMessage: string): string | null {
   ) {
     return CHAT_CONNECTION_FAILURE_TEXT;
   }
+
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
       const parsed: unknown = JSON.parse(trimmed);
-      if (typeof parsed === "object" && parsed !== null) {
-        const errorField = "error" in parsed ? parsed.error : undefined;
-        if (typeof errorField === "string" && errorField.trim() !== "") {
-          return clampErrorCopy(errorField.trim());
+      const payload = errorPayloadSchema.safeParse(parsed);
+
+      if (payload.success) {
+        const errorField = payload.data.error?.trim();
+
+        if (errorField !== undefined && errorField !== "") {
+          return clampErrorCopy(errorField);
         }
-        const messageField = "message" in parsed ? parsed.message : undefined;
-        if (typeof messageField === "string" && messageField.trim() !== "") {
-          return clampErrorCopy(messageField.trim());
+
+        const messageField = payload.data.message?.trim();
+
+        if (messageField !== undefined && messageField !== "") {
+          return clampErrorCopy(messageField);
         }
       }
-    } catch {
-      // Malformed body: fall through to the generic failure copy.
+    } catch (error: unknown) {
+      console.warn("Failed to parse chat stream error payload", error);
     }
+
     return null;
   }
+
   if (trimmed.startsWith("<")) {
     return null;
   }
+
   return clampErrorCopy(trimmed);
 }
 
-function isTerminalToolState(state: ToolUIPart["state"]): boolean {
+function isTerminalToolState(state: ToolUIPart["state"]) {
   return (
     state === "output-available" ||
     state === "output-error" ||
@@ -98,50 +109,44 @@ function isTerminalToolState(state: ToolUIPart["state"]): boolean {
 export function toolFailureMessage(
   part: ToolUIPart,
   fallback?: { readonly denied?: string; readonly error?: string }
-): string {
+) {
   if (part.state === "output-denied") {
     const reason = part.approval.reason?.trim();
+
     return reason !== undefined && reason.length > 0
       ? reason
       : (fallback?.denied ?? DENIED_TOOL_ERROR_TEXT);
   }
+
   if (part.state === "output-error") {
     const text = part.errorText.trim();
+
     return text.length > 0
       ? text
       : (fallback?.error ?? INTERRUPTED_TOOL_ERROR_TEXT);
   }
+
   return fallback?.error ?? INTERRUPTED_TOOL_ERROR_TEXT;
 }
 
-function toInterruptedToolError(
-  part: ToolUIPart | DynamicToolUIPart
-): ToolUIPart | DynamicToolUIPart {
+function toInterruptedToolError(part: ToolUIPart | DynamicToolUIPart) {
   const input = "input" in part ? part.input : undefined;
-  const common = {
-    ...(part.callProviderMetadata === undefined
-      ? {}
-      : { callProviderMetadata: part.callProviderMetadata }),
-    ...(part.providerExecuted === undefined
-      ? {}
-      : { providerExecuted: part.providerExecuted }),
-    ...(part.title === undefined ? {} : { title: part.title }),
-    ...(part.toolMetadata === undefined
-      ? {}
-      : { toolMetadata: part.toolMetadata }),
+
+  const {
+    approval: _approval,
+    errorText: _errorText,
+    output: _output,
+    ...partWithoutStateFields
+  } = part;
+
+  const interruptedPart: ToolUIPart | DynamicToolUIPart = {
+    ...partWithoutStateFields,
     errorText: INTERRUPTED_TOOL_ERROR_TEXT,
     input,
-    state: "output-error" as const,
-    toolCallId: part.toolCallId,
+    state: "output-error",
   };
-  if (part.type === "dynamic-tool") {
-    return {
-      ...common,
-      toolName: part.toolName,
-      type: "dynamic-tool",
-    } as DynamicToolUIPart;
-  }
-  return { ...common, type: part.type } as ToolUIPart;
+
+  return interruptedPart;
 }
 
 export interface SettleInterruptedToolPartsOptions {
@@ -165,24 +170,30 @@ export interface SettleInterruptedToolPartsOptions {
 export function settleInterruptedToolParts(
   messages: readonly UIMessage[],
   options: SettleInterruptedToolPartsOptions = {}
-): UIMessage[] {
+) {
   const {
     keepLastAssistantActive = false,
     preservePendingQuestions = true,
   } = options;
+
   let changedAny = false;
+
   const settledMessages = messages.map((message, messageIndex) => {
     if (message.role !== "assistant") {
       return message;
     }
+
     if (keepLastAssistantActive && messageIndex === messages.length - 1) {
       return message;
     }
+
     let changed = false;
+
     const parts = message.parts.map((part) => {
       if (!isToolUIPart(part) || isTerminalToolState(part.state)) {
         return part;
       }
+
       if (
         preservePendingQuestions &&
         part.type === ASK_USER_PART_TYPE &&
@@ -190,15 +201,21 @@ export function settleInterruptedToolParts(
       ) {
         return part;
       }
+
       changed = true;
+
       return toInterruptedToolError(part);
     });
+
     if (!changed) {
       return message;
     }
+
     changedAny = true;
+
     return { ...message, parts };
   });
+
   return changedAny ? settledMessages : [...messages];
 }
 
@@ -210,21 +227,25 @@ export function settleInterruptedToolParts(
 export function appendAssistantFailureNote(
   messages: readonly UIMessage[],
   note: string = CHAT_STREAM_FAILURE_TEXT
-): UIMessage[] {
+) {
   const lastIndex = messages.length - 1;
   const last = messages[lastIndex];
+
   if (last?.role !== "assistant") {
     return [...messages];
   }
+
   if (
     last.parts.some((part) => part.type === "text" && part.text === note)
   ) {
     return [...messages];
   }
+
   const updated: UIMessage = {
     ...last,
     parts: [...last.parts, { text: note, type: "text" }],
   };
+
   return [...messages.slice(0, lastIndex), updated];
 }
 
@@ -232,21 +253,24 @@ export function appendAssistantFailureNote(
  * User-facing stream error message, or null when there is nothing to show
  * (no error, or the silent tail-cap reconnect signal).
  */
-export function userFacingStreamError(error: unknown): string | null {
+export function userFacingStreamError(
+  error: Error | string | null | undefined
+) {
   if (error === undefined || error === null) {
     return null;
   }
+
   if (error instanceof Error) {
     if (isRunTailCapSignal(error.message)) {
       return null;
     }
+
     return readableErrorCopy(error.message) ?? CHAT_STREAM_FAILURE_TEXT;
   }
-  if (typeof error === "string") {
-    if (isRunTailCapSignal(error)) {
-      return null;
-    }
-    return readableErrorCopy(error) ?? CHAT_STREAM_FAILURE_TEXT;
+
+  if (isRunTailCapSignal(error)) {
+    return null;
   }
-  return CHAT_STREAM_FAILURE_TEXT;
+
+  return readableErrorCopy(error) ?? CHAT_STREAM_FAILURE_TEXT;
 }

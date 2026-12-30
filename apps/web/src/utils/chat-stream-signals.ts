@@ -1,10 +1,3 @@
-/**
- * Control-channel strings shared between the server's durable replay tail
- * (durable-chat.ts) and the client chat runtime (chat-runtime.ts, chat.tsx).
- * They ride inside a UI message stream's `errorText` — the only channel a
- * replay has for control information — and are never shown to the learner
- * verbatim.
- */
 
 /**
  * The resume tail hit its open-connection cap while the run is still live.
@@ -18,6 +11,6 @@ export const RUN_TAIL_CAP_SIGNAL = "curio:run-tail-capped";
  * than a failure the learner must act on. Matched with `includes` so SDK
  * error wrapping around the message cannot break the contract.
  */
-export function isRunTailCapSignal(errorText: string): boolean {
+export function isRunTailCapSignal(errorText: string) {
   return errorText.includes(RUN_TAIL_CAP_SIGNAL);
 }

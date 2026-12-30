@@ -3,7 +3,6 @@ import { useEffect, useRef } from "react";
 
 import { readComposerDraft, writeComposerDraft } from "@/utils/chat-drafts";
 
-/** Delay before a keystroke reaches localStorage; typing stays synchronous. */
 const DRAFT_SAVE_DELAY_MS = 250;
 
 /**
@@ -11,45 +10,47 @@ const DRAFT_SAVE_DELAY_MS = 250;
  * nothing and sits inside the PromptInputProvider so it can read and restore
  * the same state the textarea renders from.
  */
-export function ChatDraftSync({ draftKey }: { draftKey: string }): null {
-  // Depend on the stable setter and primitive value, not on the textInput
-  // wrapper object: the provider recreates that object on every keystroke,
-  // which would re-run both effects for no reason.
+export function ChatDraftSync({ draftKey }: { draftKey: string }) {
   const { setInput, value } = usePromptInputController().textInput;
   const restoredKeyRef = useRef<string | null>(null);
 
-  // Restore once per conversation, after mount so server and client markup
-  // agree on an empty composer for the hydration pass.
   useEffect(() => {
-    if (restoredKeyRef.current === draftKey) {
-      return;
+    let frame: number | undefined;
+
+    if (restoredKeyRef.current !== draftKey) {
+      const saved = readComposerDraft(draftKey);
+
+      if (saved === "") {
+        restoredKeyRef.current = draftKey;
+      } else {
+        frame = requestAnimationFrame(() => {
+          restoredKeyRef.current = draftKey;
+          setInput(saved);
+        });
+      }
     }
-    const saved = readComposerDraft(draftKey);
-    if (saved === "") {
-      restoredKeyRef.current = draftKey;
-      return;
-    }
-    const frame = requestAnimationFrame(() => {
-      // Only mark the draft restored once the saved text is actually applied:
-      // the persist effect below must not flush the still-empty composer over
-      // the saved draft if the frame is delayed (for example in a background
-      // tab).
-      restoredKeyRef.current = draftKey;
-      setInput(saved);
-    });
-    return () => cancelAnimationFrame(frame);
+
+    return () => {
+      if (frame !== undefined) {
+        cancelAnimationFrame(frame);
+      }
+    };
   }, [draftKey, setInput]);
 
-  // Persist the draft while typing. Empty text removes the entry, so sending
-  // a message (which clears the composer) also clears its stored draft.
   useEffect(() => {
-    if (restoredKeyRef.current !== draftKey) {
-      return;
+    let timer: number | undefined;
+
+    if (restoredKeyRef.current === draftKey) {
+      timer = window.setTimeout(() => {
+        writeComposerDraft(draftKey, value);
+      }, DRAFT_SAVE_DELAY_MS);
     }
-    const timer = window.setTimeout(() => {
-      writeComposerDraft(draftKey, value);
-    }, DRAFT_SAVE_DELAY_MS);
-    return () => window.clearTimeout(timer);
+
+    return () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
   }, [draftKey, value]);
 
   return null;
@@ -60,13 +61,14 @@ export function ChatDraftSync({ draftKey }: { draftKey: string }): null {
  * mount (hydration-safe: server and client markup agree on an empty
  * composer), and ChatDraftSync then persists it like any other draft.
  */
-export function ChatComposerSeed({ text }: { text: string }): null {
+export function ChatComposerSeed({ text }: { text: string }) {
   const { setInput } = usePromptInputController().textInput;
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       setInput(text);
     });
-    return () => cancelAnimationFrame(frame);
+
+    return () =>{  cancelAnimationFrame(frame); };
   }, [text, setInput]);
 
   return null;

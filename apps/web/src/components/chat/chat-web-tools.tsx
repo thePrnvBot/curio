@@ -9,8 +9,6 @@ import {
 import type { ToolUIPart } from "ai";
 import { Option } from "effect";
 import { ExternalLinkIcon, GlobeIcon, SearchIcon } from "lucide-react";
-import type { ReactNode } from "react";
-
 import { toolFailureMessage } from "@/utils/chat-error-state";
 import {
   toWebReadToolOutput,
@@ -27,27 +25,20 @@ import {
   groupedToolTitle,
 } from "@/utils/chat-tool-groups";
 
-/**
- * Collapsible cards for the Director's web tool calls. They render whatever
- * the stream has committed so far, so a search or page read shows as running
- * while the agent is away and completes on its own when the durable run
- * streams back in. The tool name picks the decoder for the committed output;
- * a malformed payload degrades to an empty card body instead of crashing.
- */
 
 const WEB_MAX_RESULTS_SHOWN = 8;
 const WEB_READ_MARKDOWN_PREVIEW_CHARS = 6000;
 
-const WEB_TOOL_LABELS: Record<string, string> = {
-  web_read: "Read page",
-  web_search: "Web search",
-};
+const WEB_TOOL_LABELS = new Map<string, string>([
+  ["web_read", "Read page"],
+  ["web_search", "Web search"],
+]);
 
 function WebSearchResults({
   output,
 }: {
   output: WebSearchToolOutputView;
-}): ReactNode {
+}) {
   if (output.blocked) {
     return (
       <p className="text-muted-foreground text-xs">
@@ -58,6 +49,7 @@ function WebSearchResults({
       </p>
     );
   }
+
   if (output.results.length === 0) {
     return (
       <p className="text-muted-foreground text-xs">
@@ -65,6 +57,7 @@ function WebSearchResults({
       </p>
     );
   }
+
   return (
     <ul className="divide-border border-border bg-muted/20 divide-y overflow-hidden rounded-lg border">
       {output.results
@@ -100,17 +93,20 @@ function WebReadContent({
   output,
 }: {
   output: WebReadToolOutputView;
-}): ReactNode {
+}) {
   if (Option.isSome(output.error)) {
     return <p className="text-destructive text-xs">{output.error.value}</p>;
   }
+
   if (output.markdown === "") {
     return null;
   }
+
   const markdownPreview =
     output.markdown.length > WEB_READ_MARKDOWN_PREVIEW_CHARS
       ? `${output.markdown.slice(0, WEB_READ_MARKDOWN_PREVIEW_CHARS)}…`
       : output.markdown;
+
   return (
     <div className="space-y-2">
       <CodeBlock code={markdownPreview} language="markdown" />
@@ -121,31 +117,32 @@ function WebReadContent({
   );
 }
 
-/** The committed output decodes per tool; anything else has no body. */
 function webToolBody(
   toolName: string,
-  committedOutput: unknown
-): Option.Option<ReactNode> {
+  committedOutput: Parameters<typeof toWebSearchToolOutput>[0]
+) {
   if (toolName === "web_search") {
     return Option.map(toWebSearchToolOutput(committedOutput), (output) => (
       <WebSearchResults output={output} />
     ));
   }
+
   if (toolName === "web_read") {
     return Option.map(toWebReadToolOutput(committedOutput), (output) => (
       <WebReadContent output={output} />
     ));
   }
+
   return Option.none();
 }
 
-function webToolContent(part: ToolUIPart, toolName: string): ReactNode {
+function webToolContent(part: ToolUIPart, toolName: string) {
   if (!toolName.startsWith("web_")) {
     return null;
   }
-  // Without a committed output the card is pure "running" chrome; once one
-  // arrives, the card stays and malformed payloads show a readable fallback.
+
   const body = webToolBody(toolName, part.output);
+
   if (
     Option.isNone(body) &&
     part.output === undefined &&
@@ -175,27 +172,31 @@ function webToolContent(part: ToolUIPart, toolName: string): ReactNode {
   );
 }
 
-/** Human one-liner for the call's input: the query or the page URL. */
 function webToolInputSummary(
   toolName: string,
-  input: unknown
-): ReactNode | undefined {
+  input: Parameters<typeof toWebSearchToolQuery>[0]
+) {
   if (toolName === "web_search") {
     const query = toWebSearchToolQuery(input);
+
     if (Option.isNone(query)) {
-      return undefined;
+      return null;
     }
+
     return (
       <p className="text-muted-foreground truncate text-xs">
         Searching for <span className="text-foreground">{query.value}</span>
       </p>
     );
   }
+
   if (toolName === "web_read") {
     const url = toWebReadToolUrl(input);
+
     if (Option.isNone(url)) {
-      return undefined;
+      return null;
     }
+
     return (
       <p className="truncate text-xs">
         <span className="text-muted-foreground">Reading </span>
@@ -203,7 +204,8 @@ function webToolInputSummary(
       </p>
     );
   }
-  return undefined;
+
+  return null;
 }
 
 function WebToolCallContent({
@@ -243,12 +245,13 @@ function WebToolCallContent({
 
 export function WebToolView({ parts }: { parts: readonly ToolUIPart[] }) {
   const [firstPart] = parts;
+
   if (firstPart === undefined) {
     return null;
   }
-  // isToolUIPart guarantees type === `tool-${string}`.
+
   const toolName = firstPart.type.slice("tool-".length);
-  const label = WEB_TOOL_LABELS[toolName] ?? toolName;
+  const label = WEB_TOOL_LABELS.get(toolName) ?? toolName;
   const state = aggregateToolStates(parts);
 
   return (

@@ -25,6 +25,7 @@ import {
   toWebReadToolUrl,
   toWebSearchToolOutput,
 } from "@/utils/chat-schemas";
+import { scrollToSessionMessage } from "@/utils/chat-scroll";
 import { trimUrlPunctuation } from "@/utils/links";
 import { playInteractionCue } from "@/utils/sound";
 import { useMobileDrawerFocus } from "@/utils/use-mobile-drawer-focus";
@@ -68,35 +69,38 @@ const ENTRY_KIND_LABELS: Record<SessionEntryKind, string> = {
   link: "Links",
 };
 
-function classifyMediaEntry(mediaType: string): SessionEntryKind {
+function classifyMediaEntry(mediaType: string) {
   if (mediaType.startsWith("image/")) {
     return "image";
   }
+
   if (mediaType.startsWith("video/")) {
     return "video";
   }
+
   if (mediaType.startsWith("audio/")) {
     return "audio";
   }
+
   return "file";
 }
 
 function pushCreateArtifactEntry(
   entries: ChatSessionEntry[],
-  partInput: unknown,
+  partInput: Parameters<typeof toArtifactToolEntry>[0],
   messageId: string,
   toolCallId: string
-): void {
+) {
   const artifactInput = toArtifactToolEntry(partInput);
+
   if (Option.isNone(artifactInput)) {
     return;
   }
+
   entries.push({
     kind: "artifact",
     key: `tool-${toolCallId}`,
     messageId,
-    // The Director names artifacts; fall back through the filename, then
-    // the generic label when the model wrote neither.
     title: Option.getOrElse(
       artifactInput.value.title.pipe(
         Option.orElse(() => artifactInput.value.filename)
@@ -108,14 +112,16 @@ function pushCreateArtifactEntry(
 
 function pushInlineDataArtifactEntry(
   entries: ChatSessionEntry[],
-  partData: unknown,
+  partData: Parameters<typeof toInlineDataArtifact>[0],
   messageId: string,
   partIndex: number
-): void {
+) {
   const inlineArtifact = toInlineDataArtifact(partData);
+
   if (Option.isNone(inlineArtifact)) {
     return;
   }
+
   entries.push({
     kind: "artifact",
     key: `data-${messageId}-${partIndex}`,
@@ -126,14 +132,16 @@ function pushInlineDataArtifactEntry(
 
 const HTTP_URL_PATTERN = /\bhttps?:\/\/[^\s<>"'`]+/giu;
 
-/** Every http(s) URL in a message part, including markdown links. */
-function extractUrls(text: string): readonly string[] {
+function extractUrls(text: string) {
   const matches = text.match(HTTP_URL_PATTERN) ?? [];
-  return matches.map(trimUrlPunctuation).filter((url) => {
+
+  return matches.flatMap((match) => {
+    const url = trimUrlPunctuation(match);
+
     try {
-      return new URL(url).hostname.includes(".");
+      return new URL(url).hostname.includes(".") ? [url] : [];
     } catch {
-      return false;
+      return [];
     }
   });
 }
@@ -152,11 +160,13 @@ function pushLinkEntry(
     title: string;
     url: string;
   }
-): void {
+) {
   const normalizedUrl = url.trim();
+
   if (!/^https?:\/\//iu.test(normalizedUrl) || seenUrls.has(normalizedUrl)) {
     return;
   }
+
   seenUrls.add(normalizedUrl);
   entries.push({
     key: `link-${key}`,
@@ -173,7 +183,7 @@ function pushTextLinks(
   text: string,
   messageId: string,
   partIndex: number
-): void {
+) {
   for (const url of extractUrls(text)) {
     pushLinkEntry(entries, seenUrls, {
       key: `${messageId}-${partIndex}-${url}`,
@@ -189,7 +199,7 @@ function pushWebToolLinks(
   seenUrls: Set<string>,
   part: MessagePart,
   messageId: string
-): void {
+) {
   if (part.type === "tool-web_search") {
     Option.map(toWebSearchToolOutput(part.output), (output) => {
       for (const [resultIndex, result] of output.results.entries()) {
@@ -201,6 +211,7 @@ function pushWebToolLinks(
         });
       }
     });
+
     return;
   }
 
@@ -209,13 +220,17 @@ function pushWebToolLinks(
       toWebReadToolOutput(part.output),
       (output) => output.url
     );
+
     const requestedUrl = toWebReadToolUrl(part.input);
+
     const resolvedUrl = Option.getOrElse(outputUrl, () =>
       Option.getOrNull(requestedUrl)
     );
+
     if (resolvedUrl === null) {
       return;
     }
+
     pushLinkEntry(entries, seenUrls, {
       key: part.toolCallId,
       messageId,
@@ -231,14 +246,15 @@ function pushSourceUrlEntry(
   part: Extract<UIMessage["parts"][number], { type: "source-url" }>,
   messageId: string,
   partIndex: number
-): void {
-  // The panel lists source citations only when they carry a usable URL.
+) {
   const sourceUrl = Option.fromNullishOr(part.url).pipe(
     Option.filter((candidateUrl) => candidateUrl.length > 0)
   );
+
   if (Option.isNone(sourceUrl)) {
     return;
   }
+
   pushLinkEntry(entries, seenUrls, {
     key: `${messageId}-${partIndex}`,
     messageId,
@@ -256,7 +272,7 @@ function pushFilePartEntry(
   partMedia: { mediaType?: string; filename?: string; url?: string },
   messageId: string,
   partIndex: number
-): void {
+) {
   const fileMediaType = Option.fromNullishOr(partMedia.mediaType);
   entries.push({
     kind: Option.match(fileMediaType, {
@@ -272,16 +288,8 @@ function pushFilePartEntry(
   });
 }
 
-/**
- * Extracts one message's session entries. Pure: no cross-message dedupe, so
- * the result depends only on the message and can be cached by identity.
- */
-export function extractMessageSessionEntries(
-  message: UIMessage
-): readonly ChatSessionEntry[] {
+function extractMessageSessionEntries(message: UIMessage) {
   const entries: ChatSessionEntry[] = [];
-  // Links dedupe within the message so the cached entry list is canonical;
-  // cross-message dedupe happens once more in the merge below.
   const seenUrls = new Set<string>();
 
   for (const [partIndex, part] of message.parts.entries()) {
@@ -297,6 +305,7 @@ export function extractMessageSessionEntries(
           part.toolCallId
         );
       }
+
       pushWebToolLinks(entries, seenUrls, part, message.id);
       continue;
     }
@@ -324,29 +333,20 @@ export function extractMessageSessionEntries(
   return entries;
 }
 
-/**
- * Per-message extraction cache keyed by message identity. While a response
- * streams, only the trailing message object is replaced per chunk, so every
- * earlier message hits this cache and its regex scans never re-run — the
- * merge in `collectSessionEntries` is then the only per-chunk cost, and it
- * does no regex work at all.
- */
 const messageEntryCache = new WeakMap<UIMessage, readonly ChatSessionEntry[]>();
 
-export function getMessageSessionEntries(
-  message: UIMessage
-): readonly ChatSessionEntry[] {
+function getMessageSessionEntries(message: UIMessage) {
   let cached = messageEntryCache.get(message);
+
   if (cached === undefined) {
     cached = extractMessageSessionEntries(message);
     messageEntryCache.set(message, cached);
   }
+
   return cached;
 }
 
-export function collectSessionEntries(
-  messages: readonly UIMessage[]
-): readonly ChatSessionEntry[] {
+function collectSessionEntries(messages: readonly UIMessage[]) {
   const entries: ChatSessionEntry[] = [];
   const seenUrls = new Set<string>();
 
@@ -356,8 +356,10 @@ export function collectSessionEntries(
         if (seenUrls.has(entry.url)) {
           continue;
         }
+
         seenUrls.add(entry.url);
       }
+
       entries.push(entry);
     }
   }
@@ -369,80 +371,27 @@ function SessionEntryIcon({ entry }: { entry: ChatSessionEntry }) {
   if (entry.kind === "artifact") {
     return <PackageIcon className="text-muted-foreground size-3.5" />;
   }
+
   if (entry.kind === "image") {
     return <ImageIcon className="text-muted-foreground size-3.5" />;
   }
+
   if (entry.kind === "video") {
     return <FilmIcon className="text-muted-foreground size-3.5" />;
   }
+
   if (entry.kind === "audio") {
     return <MusicIcon className="text-muted-foreground size-3.5" />;
   }
+
   if (entry.kind === "link") {
     return <LinkIcon className="text-muted-foreground size-3.5" />;
   }
+
   return <FileIcon className="text-muted-foreground size-3.5" />;
 }
 
-/** Breathing room above a message after the transcript jumps to it. */
-const MESSAGE_SCROLL_EDGE_PADDING_PX = 16;
 
-/**
- * Finds the nearest element that actually scrolls vertically. The chat
- * transcript lives inside `StickToBottom.Content` (overflow: auto); walking
- * the ancestors keeps this independent of the panel's DOM relationship.
- */
-export function findScrollableAncestor(
-  element: HTMLElement
-): HTMLElement | null {
-  let ancestor = element.parentElement;
-  while (ancestor !== null) {
-    const { overflowY } = getComputedStyle(ancestor);
-    const handlesVerticalScroll =
-      overflowY === "auto" || overflowY === "scroll";
-    if (
-      handlesVerticalScroll &&
-      ancestor.scrollHeight > ancestor.clientHeight
-    ) {
-      return ancestor;
-    }
-    ancestor = ancestor.parentElement;
-  }
-  return null;
-}
-
-/**
- * Scrolls the transcript to the message that produced a session entry.
- *
- * `scrollIntoView` is deliberately avoided: it scrolls every ancestor,
- * including `overflow: hidden` ones (the Conversation shell), which leaves the
- * entire chat offset upwards with no scrollbar to move it back. Moving only
- * the real transcript scroller keeps the layout fixed.
- */
-export function scrollToSessionMessage(messageId: string): void {
-  const target = document.querySelector<HTMLElement>(
-    `[data-message-id="${CSS.escape(messageId)}"]`
-  );
-  if (target === null) {
-    return;
-  }
-  const scroller = findScrollableAncestor(target);
-  if (scroller !== null) {
-    const targetTop =
-      scroller.scrollTop +
-      target.getBoundingClientRect().top -
-      scroller.getBoundingClientRect().top -
-      MESSAGE_SCROLL_EDGE_PADDING_PX;
-    const reduceMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
-    scroller.scrollTo({
-      behavior: reduceMotion ? "instant" : "smooth",
-      top: Math.max(0, targetTop),
-    });
-  }
-  target.focus({ preventScroll: true });
-}
 
 function SessionEntryRow({
   entry,
@@ -465,8 +414,9 @@ function SessionEntryRow({
       )}
     </>
   );
+
   const rowClassName =
-    "hover:bg-muted focus-visible:ring-ring flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none";
+    "hover:bg-muted focus-visible:ring-ring flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none";
 
   if (entry.url !== undefined) {
     return (
@@ -475,7 +425,6 @@ function SessionEntryRow({
         href={entry.url}
         rel="noreferrer noopener"
         target="_blank"
-        title={entry.url}
       >
         {rowContent}
       </a>
@@ -488,11 +437,12 @@ function SessionEntryRow({
       onClick={() => {
         if (onJumpToMessage !== undefined) {
           onJumpToMessage(entry.messageId);
+
           return;
         }
+
         scrollToSessionMessage(entry.messageId);
       }}
-      title={entry.title}
       type="button"
     >
       {rowContent}
@@ -517,6 +467,7 @@ function SessionKindFilterBar({
         const isActive = selectedKind === entryKind;
         const isDisabled = kindCount === 0;
         const [sampleEntry] = kindEntries;
+
         const sampleEntryForIcon =
           sampleEntry ??
           ({
@@ -528,11 +479,13 @@ function SessionKindFilterBar({
 
         let stateClass =
           "text-muted-foreground hover:bg-muted/50 hover:text-foreground";
+
         if (isDisabled) {
           stateClass = "cursor-not-allowed opacity-40";
         } else if (isActive) {
           stateClass = "bg-muted text-foreground";
         }
+
         return (
           <button
             aria-label={`${ENTRY_KIND_LABELS[entryKind]} (${kindCount})`}
@@ -543,7 +496,6 @@ function SessionKindFilterBar({
             onClick={() => {
               onSelectKind(isActive ? null : entryKind);
             }}
-            title={`${ENTRY_KIND_LABELS[entryKind]} (${kindCount})`}
             type="button"
           >
             <SessionEntryIcon entry={sampleEntryForIcon} />
@@ -570,6 +522,7 @@ export default function ChatSessionPanel({
   const [selectedKind, setSelectedKind] = useState<SessionEntryKind | null>(
     null
   );
+
   const { isRightCollapsed: isCollapsed, toggleRight } = useChatSidebarLayout();
   const drawerRef = useRef<HTMLElement>(null);
   useMobileDrawerFocus({
@@ -584,31 +537,38 @@ export default function ChatSessionPanel({
     () => collectSessionEntries(messages),
     [messages]
   );
+
   const entriesByKind = useMemo(() => {
     const grouped = new Map<SessionEntryKind, ChatSessionEntry[]>();
+
     for (const entry of sessionEntries) {
       const kindEntries = grouped.get(entry.kind);
+
       if (kindEntries === undefined) {
         grouped.set(entry.kind, [entry]);
       } else {
         kindEntries.push(entry);
       }
     }
+
     return grouped;
   }, [sessionEntries]);
+
   const visibleEntries =
     selectedKind === null
       ? sessionEntries
       : (entriesByKind.get(selectedKind) ?? []);
+
   const visibleKindOrder: readonly SessionEntryKind[] =
     selectedKind === null ? ENTRY_KIND_ORDER : [selectedKind];
 
-  function handleSessionJump(messageId: string): void {
+  function handleSessionJump(messageId: string) {
     if (onJumpToMessage === undefined) {
       scrollToSessionMessage(messageId);
     } else {
       onJumpToMessage(messageId);
     }
+
     if (mobileOpen) {
       onCloseMobile?.();
     }
@@ -632,8 +592,6 @@ export default function ChatSessionPanel({
     </Button>
   );
 
-  // Kept mounted at every size so the mobile drawer can animate out; desktop
-  // hides it only while collapsed.
   const panelVisibilityClass = isCollapsed ? "flex lg:hidden" : "flex";
 
   return (
@@ -656,7 +614,7 @@ export default function ChatSessionPanel({
       <aside
         aria-label="Session files"
         aria-modal={mobileOpen ? true : undefined}
-        className={`bg-sidebar border-border/70 h-full w-64 shrink-0 flex-col border-l max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-50 max-lg:shadow-xl max-lg:transition-[transform,visibility] max-lg:duration-300 max-lg:ease-[cubic-bezier(0.32,0.72,0,1)] ${panelVisibilityClass} ${
+        className={`bg-sidebar border-border/70 h-full w-64 shrink-0 flex-col border-l max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-50 max-lg:shadow-xl max-lg:transition max-lg:duration-300 max-lg:ease-out ${panelVisibilityClass} ${
           mobileOpen
             ? "max-lg:visible max-lg:translate-x-0"
             : "max-lg:pointer-events-none max-lg:invisible max-lg:translate-x-full"
@@ -687,16 +645,18 @@ export default function ChatSessionPanel({
         <div className="flex-1 space-y-4 overflow-y-auto overscroll-none scroll-smooth px-2 pb-2">
           {visibleKindOrder.map((entryKind) => {
             const kindEntries = entriesByKind.get(entryKind) ?? [];
+
             if (kindEntries.length === 0) {
               return null;
             }
+
             return (
               <section key={entryKind}>
                 <div className="flex items-center justify-between px-2 pb-1.5">
                   <p className="section-label">
                     {ENTRY_KIND_LABELS[entryKind]}
                   </p>
-                  <span className="text-muted-foreground/70 font-mono text-[11px] tabular-nums">
+                  <span className="text-muted-foreground/70 font-mono text-xs tabular-nums">
                     {kindEntries.length}
                   </span>
                 </div>

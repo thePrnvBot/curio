@@ -1,8 +1,3 @@
-/**
- * System instructions for the Director plus the learner's custom preferences.
- * Kept separate from the route so the composition is testable and the chat
- * route only deals with transport.
- */
 
 import {
   COURSE_LESSON_KINDS,
@@ -76,16 +71,13 @@ export const CHAT_BASE_INSTRUCTIONS =
   "the learner's client sends you a digest wrapped in <rabbit_hole_digest> together with their takeaways; treat that " +
   "as captured source material for the recap or course they ask for, and never invent pages that are not in it.";
 
-/**
- * Late, explicit override for a narrowed module set. The base instructions list
- * every kind, so the restriction has to come after them to win; the tool enum
- * is the hard guard when the model ignores prose.
- */
-function moduleKindGuidance(moduleKinds: readonly CourseLessonKind[]): string {
+function moduleKindGuidance(moduleKinds: readonly CourseLessonKind[]) {
   if (!hasRestrictedModuleKinds(moduleKinds)) {
     return "";
   }
+
   const allowed = normalizeModuleKinds(moduleKinds);
+
   const allowedList = allowed
     .map(
       (kind) =>
@@ -94,12 +86,15 @@ function moduleKindGuidance(moduleKinds: readonly CourseLessonKind[]): string {
         })`
     )
     .join(", ");
+
   const excluded = COURSE_LESSON_KINDS.filter(
     (kind) => !allowed.includes(kind)
   );
+
   const noVideo = excluded.includes("video")
     ? " Do not call find_video or verify_video, and never plan or write a video lesson."
     : "";
+
   return (
     "\n\nCOURSE MODULES THE LEARNER ALLOWED. The learner chose which module kinds " +
     `their courses may contain, so create_course accepts only: ${allowedList}. ` +
@@ -115,17 +110,21 @@ function moduleKindGuidance(moduleKinds: readonly CourseLessonKind[]): string {
 export function buildChatInstructions(options: {
   readonly customInstructions?: string | null | undefined;
   readonly moduleKinds?: readonly CourseLessonKind[] | undefined;
-}): string {
+}) {
   const moduleKinds = normalizeModuleKinds(
     options.moduleKinds ?? DEFAULT_MODULE_KINDS
   );
+
   const base = `${CHAT_BASE_INSTRUCTIONS}${moduleKindGuidance(moduleKinds)}`;
+
   const preferences = options.customInstructions
     ?.trim()
     .slice(0, MAX_CUSTOM_INSTRUCTIONS_LENGTH);
+
   if (preferences === undefined || preferences === "") {
     return base;
   }
+
   return (
     `${base}\n\n` +
     "The learner saved the preferences below in Settings. Use them to adapt examples, pacing, " +

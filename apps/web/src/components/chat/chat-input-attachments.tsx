@@ -2,19 +2,13 @@ import {
   Attachments,
   ChatAttachment,
 } from "@curio/ui/components/ai-elements/attachments";
-import type { ChatAttachmentData } from "@curio/ui/components/ai-elements/attachments";
 import {
   PromptInputHeader,
   usePromptInputAttachments,
 } from "@curio/ui/components/ai-elements/prompt-input";
 import type { AttachmentsContext } from "@curio/ui/components/ai-elements/prompt-input";
 
-/** Adapts a staged prompt-input file to the chip-render attachment shape. The
- * staged id must survive: the remove action hands it straight back to
- * `attachments.remove`, so a chip without an id can never be dismissed. */
-function toChatAttachmentData(
-  stagedFile: AttachmentsContext["files"][number]
-): ChatAttachmentData {
+function toChatAttachmentData(stagedFile: AttachmentsContext["files"][number]) {
   return {
     filename: stagedFile.filename,
     id: stagedFile.id,
@@ -37,7 +31,7 @@ export function PromptInputAttachmentsDisplay() {
 
   return (
     <PromptInputHeader>
-      <Attachments className="px-2 pt-1">
+      <Attachments>
         {stagedAttachments.files.map((stagedFile) => (
           <ChatAttachment
             attachment={toChatAttachmentData(stagedFile)}

@@ -1,16 +1,9 @@
 import { guessMediaTypeFromFilename } from "@curio/api/domain/artifact";
 import { Option, Schema, SchemaTransformation } from "effect";
 
-import type { ArtifactUIData } from "./ui-messages";
+// oxlint-disable-next-line anti-slop/no-unknown-type-aliases -- decoders accept untrusted tool inputs at the boundary
+type UntrustedInput = unknown;
 
-/**
- * Untrusted chat payloads (message parts, tool inputs, stream results) are
- * declared ONCE with Effect Schema here; the same definition provides the
- * static type and the runtime decoder, so call sites never hand-roll checks.
- * Decodes flow into Option-wrapped views: "absent" is a typed `Option.none`,
- * so call sites match on the Option instead of null-checking or carrying
- * `undefined` through the rendering path.
- */
 
 const ArtifactPayload = Schema.Struct({
   content: Schema.String,
@@ -60,16 +53,12 @@ const PendingQuestionsPayload = Schema.Struct({
 
 const CourseCreatedPayload = Schema.Struct({
   course: Schema.Struct({
-    // Older persisted tool outputs carry no course id; the note keeps its
-    // Courses-tab fallback for those transcripts.
     id: Schema.optional(Schema.String),
     lessonCount: Schema.Number,
     title: Schema.String,
   }),
 });
 
-/** The streamed create_lesson tool only reports progress once a lesson is
- * done, so `done` must decode literally `true` for a chunk note to render. */
 const LessonChunkOutputPayload = Schema.Struct({
   done: Schema.Literal(true),
   position: Schema.optional(Schema.Number),
@@ -92,7 +81,6 @@ const InlineArtifactPayload = Schema.Struct({
   title: Schema.optional(Schema.String),
 });
 
-/** Schema-guaranteed decoders: schema mismatch decodes to `Option.none`. */
 const toOptionalDecode = Schema.decodeUnknownOption;
 
 const decodeArtifactDataPayload = toOptionalDecode(ArtifactPayload);
@@ -101,7 +89,7 @@ const decodeArtifactDataPayload = toOptionalDecode(ArtifactPayload);
  * outputs; all three share one decoded shape. A tool input may omit
  * `mediaType` (the publisher infers it from the filename), so the renderer
  * resolves the same fallback instead of dropping the card. */
-export function toArtifactData(input: unknown): Option.Option<ArtifactUIData> {
+export function toArtifactData(input: UntrustedInput) {
   return Option.map(decodeArtifactDataPayload(input), (decoded) => ({
     content: decoded.content,
     mediaType:
@@ -118,18 +106,16 @@ export function toArtifactData(input: unknown): Option.Option<ArtifactUIData> {
 
 const decodePendingQuestionsPayload = toOptionalDecode(PendingQuestionsPayload);
 
-export function toPendingQuestions(
-  input: unknown
-): Option.Option<PendingQuestions> {
+export function toPendingQuestions(input: UntrustedInput) {
   return Option.flatMap(decodePendingQuestionsPayload(input), (decoded) => {
-    // The questionnaire panel steps one question at a time; a question
-    // with fewer than two options cannot offer a meaningful choice.
     const usableQuestions = decoded.questions.filter(
       (question) => question.options.length >= 2
     );
+
     if (usableQuestions.length === 0) {
       return Option.none<PendingQuestions>();
     }
+
     return Option.some({
       intro: decoded.intro,
       questions: usableQuestions,
@@ -139,9 +125,7 @@ export function toPendingQuestions(
 
 const decodeCourseCreatedPayload = toOptionalDecode(CourseCreatedPayload);
 
-export function toCourseCreatedData(
-  input: unknown
-): Option.Option<CourseCreatedView> {
+export function toCourseCreatedData(input: UntrustedInput) {
   return Option.map(decodeCourseCreatedPayload(input), (decoded) => ({
     courseId: Option.fromNullishOr(decoded.course.id),
     lessonCount: decoded.course.lessonCount,
@@ -156,9 +140,7 @@ export interface LessonChunkView {
   readonly title: string;
 }
 
-export function toLessonChunkData(
-  input: unknown
-): Option.Option<LessonChunkView> {
+export function toLessonChunkData(input: UntrustedInput) {
   return Option.map(decodeLessonChunkPayload(input), (decoded) => ({
     position: Option.getOrElse(Option.fromNullishOr(decoded.position), () => 0),
     title: Option.getOrElse(Option.fromNullishOr(decoded.title), () => ""),
@@ -167,7 +149,7 @@ export function toLessonChunkData(
 
 const decodeHeightProbePayload = toOptionalDecode(ArtifactHeightProbePayload);
 
-export function decodeArtifactHeight(input: unknown): Option.Option<number> {
+export function decodeArtifactHeight(input: UntrustedInput) {
   return Option.map(
     decodeHeightProbePayload(input),
     (decoded) => decoded.height
@@ -176,9 +158,7 @@ export function decodeArtifactHeight(input: unknown): Option.Option<number> {
 
 const decodeArtifactToolInput = toOptionalDecode(ArtifactToolInputPayload);
 
-export function toArtifactToolEntry(
-  input: unknown
-): Option.Option<ArtifactToolInputView> {
+export function toArtifactToolEntry(input: UntrustedInput) {
   return Option.map(decodeArtifactToolInput(input), (decoded) => ({
     filename: Option.fromNullishOr(decoded.filename),
     mediaType: Option.fromNullishOr(decoded.mediaType),
@@ -188,23 +168,13 @@ export function toArtifactToolEntry(
 
 const decodeInlineArtifact = toOptionalDecode(InlineArtifactPayload);
 
-export function toInlineDataArtifact(
-  input: unknown
-): Option.Option<InlineArtifactView> {
+export function toInlineDataArtifact(input: UntrustedInput) {
   return Option.map(decodeInlineArtifact(input), (decoded) => ({
     mediaType: Option.fromNullishOr(decoded.mediaType),
     title: Option.fromNullishOr(decoded.title),
   }));
 }
 
-/* ------------------------------------------------------------------------
- * Web tool outputs
- *
- * The Director's web_search / web_read results stream back as opaque tool
- * parts. Their shapes are declared once here, so the cards decode the
- * committed output instead of sniffing properties to guess which tool it
- * came from — the tool name already decides which decoder applies.
- * ---------------------------------------------------------------------- */
 
 const WebSearchResultPayload = Schema.Struct({
   snippet: Schema.String,
@@ -255,9 +225,7 @@ export interface WebReadToolOutputView {
 
 const decodeWebSearchToolOutput = toOptionalDecode(WebSearchToolOutputPayload);
 
-export function toWebSearchToolOutput(
-  input: unknown
-): Option.Option<WebSearchToolOutputView> {
+export function toWebSearchToolOutput(input: UntrustedInput) {
   return Option.map(decodeWebSearchToolOutput(input), (decoded) => ({
     blocked: Option.getOrElse(
       Option.fromNullishOr(decoded.blocked),
@@ -271,9 +239,7 @@ export function toWebSearchToolOutput(
 
 const decodeWebReadToolOutput = toOptionalDecode(WebReadToolOutputPayload);
 
-export function toWebReadToolOutput(
-  input: unknown
-): Option.Option<WebReadToolOutputView> {
+export function toWebReadToolOutput(input: UntrustedInput) {
   return Option.map(decodeWebReadToolOutput(input), (decoded) => ({
     error: Option.fromNullishOr(decoded.error),
     markdown: Option.getOrElse(
@@ -292,7 +258,7 @@ export function toWebReadToolOutput(
 const decodeWebReadToolInput = toOptionalDecode(WebReadToolInputPayload);
 
 /** The URL a web_read call asked for; used by the session link index. */
-export function toWebReadToolUrl(input: unknown): Option.Option<string> {
+export function toWebReadToolUrl(input: UntrustedInput) {
   return Option.flatMap(decodeWebReadToolInput(input), (decoded) =>
     decoded.url === "" ? Option.none<string>() : Option.some(decoded.url)
   );
@@ -305,22 +271,12 @@ const WebSearchToolInputPayload = Schema.Struct({
 const decodeWebSearchToolInput = toOptionalDecode(WebSearchToolInputPayload);
 
 /** The query a web_search call asked for; used by the tool card summary. */
-export function toWebSearchToolQuery(input: unknown): Option.Option<string> {
+export function toWebSearchToolQuery(input: UntrustedInput) {
   return Option.flatMap(decodeWebSearchToolInput(input), (decoded) =>
     decoded.query === "" ? Option.none<string>() : Option.some(decoded.query)
   );
 }
 
-/* ------------------------------------------------------------------------
- * Artifact render plans
- *
- * A media type alone does not say how an artifact renders: it says whether
- * the artifact is a sandboxed HTML embed, an inline SVG image, rendered
- * markdown, highlighted code, or an unrecognized payload shown as plain
- * text. The mapping mediaType → render plan is untrusted stream/tool data,
- * so it is declared ONCE here as Effect Schema literal decodes — callers
- * receive a discriminated union and dispatch exhaustively on `kind`.
- * ---------------------------------------------------------------------- */
 
 export type ArtifactCodeLanguage = "css" | "javascript" | "json";
 
@@ -402,19 +358,17 @@ const decodeArtifactRenderPlanPayload = toOptionalDecode(
  * Recognized media types decode through the schema; anything else degrades
  * to the `plain` plan, which the previewer renders un-highlighted.
  */
-export function toArtifactRenderPlan(mediaType: string): ArtifactRenderPlan {
-  return Option.getOrElse(decodeArtifactRenderPlanPayload(mediaType), () => ({
-    kind: "plain",
-  }));
+export function toArtifactRenderPlan(mediaType: string) {
+  const plan: ArtifactRenderPlan = Option.getOrElse(
+    decodeArtifactRenderPlanPayload(mediaType),
+    () => ({
+      kind: "plain",
+    })
+  );
+
+  return plan;
 }
 
-/* ------------------------------------------------------------------------
- * Rabbit Hole tool output
- *
- * `start_rabbit_hole` either returns a live session id or explains why the
- * browser could not start. The card decodes the committed output; anything
- * malformed degrades to no card body rather than a crash.
- * ---------------------------------------------------------------------- */
 
 const StartRabbitHoleOutputPayload = Schema.Struct({
   message: Schema.String,
@@ -433,9 +387,7 @@ const decodeStartRabbitHoleOutput = toOptionalDecode(
   StartRabbitHoleOutputPayload
 );
 
-export function toStartRabbitHoleOutput(
-  input: unknown
-): Option.Option<StartRabbitHoleOutputView> {
+export function toStartRabbitHoleOutput(input: UntrustedInput) {
   return Option.map(decodeStartRabbitHoleOutput(input), (decoded) => ({
     message: decoded.message,
     sessionId: Option.fromNullishOr(decoded.sessionId),

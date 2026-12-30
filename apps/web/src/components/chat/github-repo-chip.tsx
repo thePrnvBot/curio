@@ -1,14 +1,9 @@
 import { XIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { parseGitHubRepoRef } from "@/utils/github-repos";
 import type { GitHubRepoRef } from "@/utils/github-repos";
 
-/**
- * GitHub brand mark. Lucide removed brand icons in v1, so the octocat
- * silhouette lives here (CC0 path from Simple Icons) instead of pulling an
- * icon package for a single glyph.
- */
 function GitHubMarkIcon({ className }: { readonly className?: string }) {
   return (
     <svg
@@ -24,7 +19,7 @@ function GitHubMarkIcon({ className }: { readonly className?: string }) {
 }
 
 const CHIP_CLASS_NAME =
-  "border-border/80 bg-background/70 text-foreground hover:bg-background inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 align-middle text-[13px] leading-5 font-medium no-underline transition-colors";
+  "border-border/80 bg-background/70 text-foreground hover:bg-background inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 align-middle text-sm leading-5 font-medium no-underline transition-colors";
 
 /**
  * Compact representation of a GitHub repository: the GitHub mark plus the
@@ -47,11 +42,7 @@ export function GitHubRepoChip({
 
   if (onRemove !== undefined) {
     return (
-      <span
-        className={CHIP_CLASS_NAME}
-        data-github-repo={repo.slug}
-        title={repo.href}
-      >
+      <span className={CHIP_CLASS_NAME} data-github-repo={repo.slug}>
         {content}
         <button
           aria-label={`Remove ${repo.slug}`}
@@ -74,7 +65,6 @@ export function GitHubRepoChip({
       href={repo.href}
       rel="noreferrer noopener"
       target="_blank"
-      title={repo.href}
     >
       {content}
     </a>
@@ -85,14 +75,16 @@ export function GitHubRepoChip({
  * Markdown anchor renderer for user messages: GitHub repository links become
  * chips, everything else stays a normal link.
  */
+type GitHubRepoLinkProps = ComponentProps<"a"> & {
+  readonly node?: unknown;
+};
+
 export function GitHubRepoLink({
   children,
   href,
-}: {
-  readonly children?: ReactNode;
-  readonly href?: string;
-}) {
-  const repo = typeof href === "string" ? parseGitHubRepoRef(href) : null;
+  node: _node,
+}: GitHubRepoLinkProps) {
+  const repo = href === undefined ? null : parseGitHubRepoRef(href);
 
   if (repo === null) {
     return (

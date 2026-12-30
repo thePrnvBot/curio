@@ -2,11 +2,6 @@ import { ChatAttachment } from "@curio/ui/components/ai-elements/attachments";
 import type { ChatAttachmentData } from "@curio/ui/components/ai-elements/attachments";
 import { Option } from "effect";
 
-/**
- * Renders a file part the Director sent inline in the transcript. Unknown-or
- * unplayable media (no URL, unrecognized type) degrade to the generic
- * attachment chip instead of an inline player.
- */
 
 type InlineMediaPlan =
   | { readonly kind: "audio"; readonly url: string }
@@ -14,7 +9,6 @@ type InlineMediaPlan =
   | { readonly kind: "image"; readonly label: string; readonly url: string }
   | { readonly kind: "video"; readonly url: string };
 
-/** Classifies one playable media type into its inline render plan. */
 function toPlayableMediaPlan({
   filename,
   mediaType,
@@ -23,26 +17,36 @@ function toPlayableMediaPlan({
   readonly filename: Option.Option<string>;
   readonly mediaType: string;
   readonly playableUrl: string;
-}): Option.Option<InlineMediaPlan> {
+}) {
   if (mediaType.startsWith("image/")) {
-    return Option.some({
+    const imagePlan: InlineMediaPlan = {
       kind: "image",
       label: Option.getOrElse(filename, () => "Image attachment"),
       url: playableUrl,
-    });
+    };
+
+    return Option.some<InlineMediaPlan>(imagePlan);
   }
+
   if (mediaType.startsWith("video/")) {
-    return Option.some({ kind: "video", url: playableUrl });
+    const videoPlan: InlineMediaPlan = { kind: "video", url: playableUrl };
+
+    return Option.some<InlineMediaPlan>(videoPlan);
   }
+
   if (mediaType.startsWith("audio/")) {
-    return Option.some({ kind: "audio", url: playableUrl });
+    const audioPlan: InlineMediaPlan = { kind: "audio", url: playableUrl };
+
+    return Option.some<InlineMediaPlan>(audioPlan);
   }
-  return Option.none();
+
+  return Option.none<InlineMediaPlan>();
 }
 
-/** Single classification point for playable inline media. */
-function toInlineMediaPlan(fileEntry: ChatAttachmentData): InlineMediaPlan {
-  const classifiedPlan = Option.fromNullishOr(fileEntry.url).pipe(
+function toInlineMediaPlan(fileEntry: ChatAttachmentData) {
+  const classifiedPlan: Option.Option<InlineMediaPlan> = Option.fromNullishOr(
+    fileEntry.url
+  ).pipe(
     Option.flatMap((playableUrl) =>
       Option.fromNullishOr(fileEntry.mediaType).pipe(
         Option.flatMap((mediaType) =>
@@ -55,9 +59,15 @@ function toInlineMediaPlan(fileEntry: ChatAttachmentData): InlineMediaPlan {
       )
     )
   );
-  return Option.getOrElse(classifiedPlan, (): InlineMediaPlan => ({
-    kind: "document",
-  }));
+
+  const documentPlan: InlineMediaPlan = { kind: "document" };
+
+  const resolvedPlan: InlineMediaPlan = Option.getOrElse(
+    classifiedPlan,
+    () => documentPlan
+  );
+
+  return resolvedPlan;
 }
 
 export function InlineFilePartView({
@@ -79,6 +89,7 @@ export function InlineFilePartView({
         />
       );
     }
+
     case "video": {
       return (
         <video
@@ -90,6 +101,7 @@ export function InlineFilePartView({
         </video>
       );
     }
+
     case "audio": {
       return (
         <audio className="w-full max-w-md" controls>
@@ -98,8 +110,11 @@ export function InlineFilePartView({
         </audio>
       );
     }
-    // The document plan is the classification fallback for media without a
-    // playable URL or with an unrecognized type, so it is the default arm.
+
+    case "document": {
+      return <ChatAttachment attachment={fileEntry} />;
+    }
+
     default: {
       return <ChatAttachment attachment={fileEntry} />;
     }

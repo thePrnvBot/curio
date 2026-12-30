@@ -1,5 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { isTRPCClientError } from "@trpc/client";
+import { z } from "zod";
 
 import Chat, { ChatSkeleton } from "@/components/chat";
 import { forgetDeletedChat, startEmptyChat } from "@/utils/chat-runtime";
@@ -10,19 +11,28 @@ export const Route = createFileRoute("/_auth/chat/$chatId")({
     const queryOptions = context.trpc.chats.get.queryOptions({
       chatId: params.chatId,
     });
+
     try {
-      const chatDetail =
-        await context.queryClient.ensureQueryData(queryOptions);
+      const chatDetail = await context.queryClient.query(queryOptions);
+
       return { chatDetail };
     } catch (error) {
-      // The loader runs through the tRPC client on both the server and the
-      // browser, so a missing chat surfaces as a client error, not the server
-      // `TRPCError` class.
-      if (isTRPCClientError(error) && error.data?.code === "NOT_FOUND") {
+      const errorPayload = isTRPCClientError(error)
+        ? z
+            .object({ data: z.object({ code: z.string() }) })
+            .safeParse(error)
+        : null;
+
+      if (
+        errorPayload?.success === true &&
+        errorPayload.data.data.code === "NOT_FOUND"
+      ) {
         forgetDeletedChat(params.chatId);
         startEmptyChat();
+        // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects are thrown as control flow
         throw redirect({ to: "/chat" });
       }
+
       throw error;
     }
   },

@@ -1,10 +1,6 @@
-import { ASK_USER_TOOL_NAME } from "@curio/api/infrastructure/ask-user-tool";
-import { isToolUIPart } from "ai";
-import type { UIMessage } from "ai";
 import { Option } from "effect";
 import { useEffect, useReducer, useRef, useState } from "react";
 
-import { toPendingQuestions } from "@/utils/chat-schemas";
 import type { PendingQuestions } from "@/utils/chat-schemas";
 
 import {
@@ -13,45 +9,18 @@ import {
   wizardReducer,
 } from "./chat-questions-state";
 
-export function extractPendingQuestions(
-  messages: readonly UIMessage[]
-): Option.Option<PendingQuestions> {
-  // The panel only applies to the most recent exchange: a questionnaire on
-  // an earlier assistant message is considered answered/stale, regardless
-  // of how the parts look.
-  const latestMessage = messages.at(-1);
-  if (latestMessage?.role !== "assistant") {
-    return Option.none();
-  }
-  for (const part of latestMessage.parts) {
-    if (
-      isToolUIPart(part) &&
-      part.type === `tool-${ASK_USER_TOOL_NAME}` &&
-      part.state !== "output-available" &&
-      part.state !== "output-error" &&
-      part.state !== "output-denied"
-    ) {
-      return toPendingQuestions(part.input);
-    }
-  }
-  return Option.none();
-}
-
-function progressDotClass(isAnswered: boolean, isCurrent: boolean): string {
+function progressDotClass(isAnswered: boolean, isCurrent: boolean) {
   if (isCurrent) {
     return "bg-foreground size-2 rounded-full";
   }
+
   if (isAnswered) {
     return "bg-brand size-2 rounded-full";
   }
+
   return "bg-muted-foreground/40 size-2 rounded-full";
 }
 
-/**
- * The free-text escape hatch under the option list. Remounts per step
- * (`key`), seeding from any free answer already recorded for that step so
- * going back restores what the learner typed.
- */
 function FreeTextAnswer({
   busy,
   initial,
@@ -69,11 +38,15 @@ function FreeTextAnswer({
     <div className="mt-3 flex w-full items-center gap-2">
       <input
         aria-label="Write your own answer"
-        className="border-border bg-background text-foreground focus-visible:ring-ring w-full min-w-0 flex-1 rounded-lg border px-3 py-2 text-[13px] leading-5 focus-visible:ring-2 focus-visible:outline-none"
+        className="border-border bg-background text-foreground focus-visible:ring-ring w-full min-w-0 flex-1 rounded-lg border px-3 py-2 text-sm leading-5 focus-visible:ring-2 focus-visible:outline-none"
         onChange={(event) => {
           setText(event.currentTarget.value);
         }}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) {
+            return;
+          }
+
           if (event.key === "Enter" && canSubmit) {
             event.preventDefault();
             onAnswer(text);
@@ -84,7 +57,7 @@ function FreeTextAnswer({
         value={text}
       />
       <button
-        className="border-border text-muted-foreground hover:text-foreground hover:border-foreground/20 focus-visible:ring-ring shrink-0 rounded-lg border px-3 py-2 text-[13px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+        className="border-border text-muted-foreground hover:text-foreground hover:border-foreground/20 focus-visible:ring-ring shrink-0 rounded-lg border px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
         disabled={!canSubmit}
         onClick={() => {
           onAnswer(text);
@@ -107,6 +80,7 @@ export function PendingQuestionsPanel({
   pendingQuestions: PendingQuestions;
 }) {
   const { questions } = pendingQuestions;
+
   const [state, dispatch] = useReducer(
     (
       wizardState: ReturnType<typeof wizardReducer>,
@@ -114,18 +88,21 @@ export function PendingQuestionsPanel({
     ) => wizardReducer(wizardState, action, questions.length),
     { kind: "answering", currentStep: 0, ...emptyWizardAnswers() }
   );
-  // Submission is sent exactly once per wizard run: onAnswered identities can
-  // change every render upstream, so the sent-flag (not the callback) gates it.
+
   const hasSentRef = useRef(false);
   useEffect(() => {
     if (state.kind === "answering") {
       hasSentRef.current = false;
+
       return;
     }
+
     if (hasSentRef.current) {
       return;
     }
+
     hasSentRef.current = true;
+    // oxlint-disable-next-line react-doctor/no-pass-data-to-parent -- the questionnaire commits its answers to the chat send flow once submitted
     onAnswered(
       formatWizardAnswers(pendingQuestions, {
         freeTexts: state.freeTexts,
@@ -137,6 +114,7 @@ export function PendingQuestionsPanel({
 
   const currentStep =
     state.kind === "answering" ? state.currentStep : questions.length - 1;
+
   const currentQuestion = questions[currentStep];
   const { picks } = state;
   const pickedChoiceIndex = Option.fromNullishOr(picks.get(currentStep));
@@ -148,25 +126,20 @@ export function PendingQuestionsPanel({
   }, [currentQuestion]);
 
   if (currentQuestion === undefined) {
-    // A malformed or superseded question set collapses instead of rendering
-    // an empty stage; the transcript keeps the Director's text.
     return null;
   }
 
-  function pickOption(optionIndex: number): void {
+  function pickOption(optionIndex: number) {
     dispatch({ type: "pick", optionIndex });
   }
 
   return (
-    // data-align="block-start" tells the wrapping InputGroup this render owns
-    // the whole input area - without it the group stays h-7 tall and clips
-    // the questionnaire (the textarea unlock is unavailable in this state).
     <div
       className="flex min-h-[280px] w-full flex-col px-5 py-5"
       data-align="block-start"
     >
       <div className="mb-3 flex items-start justify-between gap-3">
-        <p className="text-muted-foreground text-[13px] leading-6">
+        <p className="text-muted-foreground text-sm leading-6">
           {pendingQuestions.intro}
         </p>
         <output
@@ -179,9 +152,6 @@ export function PendingQuestionsPanel({
         </output>
       </div>
 
-      {/* Fixed-size stage: the header and progress row stay put while
-        stepping, and longer question/option sets scroll inside the reserved
-        box instead of shifting the surrounding input. */}
       <div className="min-h-[190px] w-full flex-1 [scrollbar-width:thin] overflow-y-auto overscroll-none pr-1">
         <h3
           className="text-foreground w-full text-base font-medium outline-none"
@@ -196,6 +166,7 @@ export function PendingQuestionsPanel({
               onNone: () => false,
               onSome: (pickedOptionIndex) => pickedOptionIndex === optionIndex,
             });
+
             return (
               <button
                 aria-pressed={isPicked}
@@ -203,7 +174,7 @@ export function PendingQuestionsPanel({
                   isPicked
                     ? "bg-primary text-primary-foreground border-primary/60"
                     : "hover:bg-muted hover:text-foreground text-muted-foreground border-border transition-colors"
-                } focus-visible:ring-ring w-full rounded-lg border px-4 py-3 text-left text-[14px] font-medium focus-visible:ring-2 focus-visible:outline-none`}
+                } focus-visible:ring-ring w-full rounded-lg border px-4 py-3 text-left text-sm font-medium focus-visible:ring-2 focus-visible:outline-none`}
                 disabled={busy}
                 key={`${optionIndex}-${option}`}
                 onClick={() => {
@@ -249,8 +220,8 @@ export function PendingQuestionsPanel({
             Skip this question
           </button>
         </div>
-        <div
-          className="flex items-center gap-1.5"
+        <fieldset
+          className="m-0 flex items-center gap-1.5 border-0 p-0"
           aria-label={`Question ${currentStep + 1} of ${questions.length}`}
         >
           {questions.map((question, questionIndex) => {
@@ -258,7 +229,9 @@ export function PendingQuestionsPanel({
               picks.has(questionIndex) ||
               state.freeTexts.has(questionIndex) ||
               state.skipped.has(questionIndex);
+
             const isCurrent = questionIndex === currentStep;
+
             return (
               <span
                 className={progressDotClass(isAnswered, isCurrent)}
@@ -266,7 +239,7 @@ export function PendingQuestionsPanel({
               />
             );
           })}
-        </div>
+        </fieldset>
       </div>
     </div>
   );

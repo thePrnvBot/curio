@@ -3,16 +3,18 @@ export type LimitedJsonBodyResult =
   | { readonly ok: true; readonly body: unknown }
   | { readonly ok: false; readonly reason: "invalid" | "too-large" };
 
-function invalidJsonBody(): LimitedJsonBodyResult {
-  return { ok: false, reason: "invalid" };
+function invalidJsonBody() {
+  const result: LimitedJsonBodyResult = { ok: false, reason: "invalid" };
+
+  return result;
 }
 
-function parseJsonBytes(bytes: Uint8Array): LimitedJsonBodyResult {
+function parseJsonBytes(bytes: Uint8Array) {
   try {
-    // Fetch's Body.json() UTF-8 decodes the received bytes and then parses the
-    // resulting text. Decoding after all chunks arrive also preserves split
-    // multi-byte characters and BOM handling.
-    return { body: JSON.parse(new TextDecoder().decode(bytes)), ok: true };
+    const body: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    const result: LimitedJsonBodyResult = { body, ok: true };
+
+    return result;
   } catch {
     return invalidJsonBody();
   }
@@ -23,11 +25,12 @@ function parseJsonBytes(bytes: Uint8Array): LimitedJsonBodyResult {
  * early rejection hint: chunked requests and understated lengths are still
  * limited by counting every byte actually read.
  */
-export async function readLimitedJsonBody(
+export const readLimitedJsonBody: (
   request: Request,
   maxBytes: number
-): Promise<LimitedJsonBodyResult> {
+) => Promise<LimitedJsonBodyResult> = async (request, maxBytes) => {
   const contentLength = Number(request.headers.get("content-length") ?? "0");
+
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     return { ok: false, reason: "too-large" };
   }
@@ -41,13 +44,13 @@ export async function readLimitedJsonBody(
   }
 
   let reader: ReadableStreamDefaultReader<Uint8Array>;
+
   try {
     reader = request.body.getReader();
   } catch {
-    // Match Body.json(): an already consumed or locked body is a bad request,
-    // not an unhandled route failure.
     return invalidJsonBody();
   }
+
   const chunks: Uint8Array[] = [];
   let totalBytes = 0;
 
@@ -55,21 +58,27 @@ export async function readLimitedJsonBody(
     while (true) {
       // oxlint-disable-next-line no-await-in-loop -- request chunks must be consumed sequentially to stop at the cap
       const { done, value } = await reader.read();
+
       if (done) {
         break;
       }
+
       totalBytes += value.byteLength;
+
       if (totalBytes > maxBytes) {
         break;
       }
+
       chunks.push(value);
     }
+
     if (totalBytes > maxBytes) {
       try {
         await reader.cancel();
-      } catch {
-        // The byte-limit response does not depend on successful cancellation.
+      } catch (error: unknown) {
+        console.warn("Failed to cancel request body reader", error);
       }
+
       return { ok: false, reason: "too-large" };
     }
   } catch {
@@ -80,9 +89,11 @@ export async function readLimitedJsonBody(
 
   const bytes = new Uint8Array(totalBytes);
   let offset = 0;
+
   for (const chunk of chunks) {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
+
   return parseJsonBytes(bytes);
-}
+};
