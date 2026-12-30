@@ -30,12 +30,11 @@ export type SlidingWindowRateLimiter = (
   key: string
 ) => SlidingWindowRateLimitDecision;
 
-/** Housekeeping cadence: how often fully-expired keys are dropped. */
 const PRUNE_INTERVAL_MS = 60_000;
 
 export function createSlidingWindowLimiter(
   options: SlidingWindowRateLimitOptions
-): SlidingWindowRateLimiter {
+) {
   const { limit, windowMs } = options;
   const now = options.now ?? (() => Date.now());
   const hitsByKey = new Map<string, number[]>();
@@ -43,8 +42,10 @@ export function createSlidingWindowLimiter(
 
   return (key: string) => {
     const current = now();
+
     if (!(current < nextPruneAt)) {
       nextPruneAt = current + PRUNE_INTERVAL_MS;
+
       for (const [storedKey, hits] of hitsByKey) {
         if (hits.every((hit) => hit <= current - windowMs)) {
           hitsByKey.delete(storedKey);
@@ -58,6 +59,7 @@ export function createSlidingWindowLimiter(
     if (hits.length < limit) {
       hits.push(current);
       hitsByKey.set(key, hits);
+
       return {
         allowed: true,
         remaining: limit - hits.length,
@@ -65,8 +67,8 @@ export function createSlidingWindowLimiter(
       };
     }
 
-    // Denied requests do not record a hit: retrying must not deepen the wait.
     const oldestHit = hits[0] ?? current;
+
     return {
       allowed: false,
       remaining: 0,

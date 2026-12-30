@@ -35,7 +35,6 @@ const learningPreferencesErrorMapping = Effect.catchTags({
   LearningPreferencesOperationFailed: respondInternalError,
 });
 
-/** Preferences saves are rare; the window only stops runaway clients. */
 const learningPreferencesMutationLimiter = createSlidingWindowLimiter({
   limit: 30,
   windowMs: 60_000,
@@ -43,10 +42,11 @@ const learningPreferencesMutationLimiter = createSlidingWindowLimiter({
 
 export function createLearningPreferencesRouter(runtime: CurioRuntime) {
   return router({
-    get: protectedProcedure.query(({ ctx }) =>
-      runtime.runPromise(
+    get: protectedProcedure.query(async ({ ctx }) =>
+      await runtime.runPromise(
         Effect.gen(function* getLearningPreferences() {
           const store = yield* LearningPreferencesStore;
+
           return yield* store.get(ctx.session.user.id);
         }).pipe(learningPreferencesErrorMapping)
       )
@@ -54,13 +54,15 @@ export function createLearningPreferencesRouter(runtime: CurioRuntime) {
 
     set: protectedProcedure
       .input(customInstructionsInputSchema)
-      .mutation(({ ctx, input }) => {
+      .mutation(async ({ ctx, input }) => {
         enforceRateLimit(
           learningPreferencesMutationLimiter(ctx.session.user.id)
         );
-        return runtime.runPromise(
+
+        return await runtime.runPromise(
           Effect.gen(function* setLearningPreferences() {
             const store = yield* LearningPreferencesStore;
+
             return yield* store.set({
               customInstructions: input.customInstructions.trim(),
               moduleKinds: normalizeModuleKinds(input.moduleKinds),

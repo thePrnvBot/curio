@@ -20,7 +20,6 @@ import {
 
 export const CREATE_ARTIFACT_TOOL_NAME = "create_artifact";
 
-// Keep these input limits aligned with the generated artifact brief schema.
 const MAX_ARTIFACT_CONTENT_CHARACTERS = 60_000;
 const MAX_ARTIFACT_FILENAME_CHARACTERS = 200;
 const MAX_ARTIFACT_TITLE_CHARACTERS = 120;
@@ -30,7 +29,7 @@ const MAX_ARTIFACT_TITLE_CHARACTERS = 120;
  * the tool's input, which the transcript persists and renders in a sandboxed
  * frame; nothing leaves the app and no external service is involved.
  */
-export function createArtifactTool(): ToolSet {
+export function createArtifactTool() {
   return {
     [CREATE_ARTIFACT_TOOL_NAME]: tool({
       description:
@@ -51,37 +50,49 @@ export function createArtifactTool(): ToolSet {
             "Artifacts must be interactive HTML. Do not publish Markdown, SVG-only files, images or documents; answer in chat instead."
           );
         }
+
         if (!isInteractiveArtifactHtml(content)) {
           throw new Error(
             "Artifacts must be interactive: include at least one real control (input, button, select, textarea or canvas) and a script that responds to it."
           );
         }
+
         if (findBlockingDialogCalls(content).length > 0) {
           throw new Error(BLOCKING_DIALOG_REJECTION);
         }
+
         const unnamedControls = findUnnamedControls(content);
+
         if (unnamedControls.length > 0) {
           throw new Error(unnamedControlsRejection(unnamedControls));
         }
+
         const cardCount = countArtifactClassUsage(content, "card");
+
         if (cardCount > MAX_ARTIFACT_CARDS) {
           throw new Error(
             `Artifacts should feel like an instrument, not a card gallery: found ${cardCount} cards. Put the live surface in one .stage, controls in a .toolbar, and reserve .card for at most two genuinely separate clusters.`
           );
         }
+
         const buttonCount = countArtifactClassUsage(content, "btn");
+
         if (buttonCount > MAX_ARTIFACT_BUTTONS) {
           throw new Error(
             `Artifacts should not be a wall of identical buttons: found ${buttonCount} .btn buttons. Use .keys, .pads, .dial, .switch or .segment for values, and reserve .btn for actions such as start, stop and reset.`
           );
         }
+
         const copyLength = visibleArtifactText(content).length;
+
         if (copyLength > MAX_ARTIFACT_COPY_CHARACTERS) {
           throw new Error(
             `Artifacts must stay interactive, not explanatory: visible copy is ${copyLength} characters. Keep a short title and at most one instruction line, and move meaning into labels and live output.`
           );
         }
+
         const guidelineViolations = findArtifactGuidelineViolations(content);
+
         if (guidelineViolations.length > 0) {
           throw new Error(artifactGuidelineRejection(guidelineViolations));
         }
@@ -123,5 +134,5 @@ export function createArtifactTool(): ToolSet {
           .describe("Human-facing artifact title"),
       }),
     }),
-  };
+  } satisfies ToolSet;
 }

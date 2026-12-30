@@ -20,7 +20,7 @@ export interface AskUserQuestionInput {
   readonly options: readonly string[];
 }
 
-export function createAskUserTool(): ToolSet {
+export function createAskUserTool() {
   return {
     [ASK_USER_TOOL_NAME]: tool({
       description:
@@ -56,5 +56,5 @@ export function createAskUserTool(): ToolSet {
           .describe("The questions to ask"),
       }),
     }),
-  };
+  } satisfies ToolSet;
 }

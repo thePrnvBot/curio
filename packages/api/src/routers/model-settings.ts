@@ -28,17 +28,25 @@ const providerInputSchema = z.object({
  */
 export const providerInputWithValidation = providerInputSchema.superRefine(
   (input, refineContext) => {
-    if (input.provider === "openai-compatible" && !input.baseUrl) {
+    if (
+      input.provider === "openai-compatible" &&
+      (input.baseUrl === null || input.baseUrl === undefined)
+    ) {
       refineContext.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message:
           "A base URL is required for the OpenAI-compatible provider (e.g. https://api.example.com/v1)",
         path: ["baseUrl"],
       });
     }
-    if (input.provider === "openai" && input.baseUrl) {
+
+    if (
+      input.provider === "openai" &&
+      input.baseUrl !== null &&
+      input.baseUrl !== undefined
+    ) {
       refineContext.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message:
           "The fixed OpenAI provider does not use a custom base URL. Remove the base URL, or switch to the OpenAI-compatible provider.",
         path: ["baseUrl"],
@@ -47,12 +55,10 @@ export const providerInputWithValidation = providerInputSchema.superRefine(
   }
 );
 
-/** The model-settings store fails with exactly this domain error. */
 const modelSettingsErrorMapping = Effect.catchTags({
   ModelOperationFailed: respondInternalError,
 });
 
-/** Settings saves are rare; the window only stops runaway clients. */
 const modelSettingsMutationLimiter = createSlidingWindowLimiter({
   limit: 30,
   windowMs: 60_000,
@@ -65,20 +71,23 @@ const modelSettingsMutationLimiter = createSlidingWindowLimiter({
  */
 export function withoutApiKey<T extends { readonly apiKey: string | null }>(
   settings: T
-): Omit<T, "apiKey"> & { readonly hasApiKey: boolean } {
+) {
   const { apiKey, ...publicSettings } = settings;
+
   return { ...publicSettings, hasApiKey: apiKey !== null && apiKey !== "" };
 }
 
 export function createModelSettingsRouter(runtime: CurioRuntime) {
   return router({
-    get: protectedProcedure.query(({ ctx }) =>
-      runtime.runPromise(
+    get: protectedProcedure.query(async ({ ctx }) =>
+      await runtime.runPromise(
         Effect.gen(function* getModelSettings() {
           const modelSettingsStore = yield* ModelSettingsStore;
+
           const settings = yield* modelSettingsStore.getUserModelSettings(
             ctx.session.user.id
           );
+
           return settings === null ? null : withoutApiKey(settings);
         }).pipe(modelSettingsErrorMapping)
       )
@@ -86,43 +95,44 @@ export function createModelSettingsRouter(runtime: CurioRuntime) {
 
     set: protectedProcedure
       .input(providerInputWithValidation)
-      .mutation(({ ctx, input }) => {
+      .mutation(async ({ ctx, input }) => {
         enforceRateLimit(modelSettingsMutationLimiter(ctx.session.user.id));
-        return runtime.runPromise(
+
+        return await runtime.runPromise(
           Effect.gen(function* setModelSettings() {
             const modelSettingsStore = yield* ModelSettingsStore;
-            // undefined preserves the saved key; null clears it. The input
-            // schema rejects empty strings, so "" never silently clears.
+
             const apiKey =
               input.apiKey === null || input.apiKey === undefined
                 ? input.apiKey
                 : input.apiKey.trim();
+
             const existingSettings =
               input.apiKey === undefined
                 ? yield* modelSettingsStore.getUserModelSettings(
                     ctx.session.user.id
                   )
                 : null;
+
             const credential = resolveProviderCredential({
               apiKey,
               baseUrl: input.baseUrl ?? null,
               existingSettings,
               provider: input.provider,
             });
+
             if (!credential.ok) {
-              // Fail before writing: a custom endpoint without a usable key
-              // must never fall back to the deployment key at chat time.
               return yield* Effect.fail(credential.error);
             }
+
             const settings = yield* modelSettingsStore.setUserModelSettings({
               apiKey,
-              // The input refine guarantees the fixed OpenAI provider never
-              // carries a base URL, so nothing is silently dropped here.
               baseUrl: input.baseUrl ?? null,
               model: input.model,
               provider: input.provider,
               userId: ctx.session.user.id,
             });
+
             return withoutApiKey(settings);
           }).pipe(
             Effect.catchTag("ModelCredentialRequired", respondBadRequest),
@@ -131,12 +141,14 @@ export function createModelSettingsRouter(runtime: CurioRuntime) {
         );
       }),
 
-    clear: protectedProcedure.mutation(({ ctx }) => {
+    clear: protectedProcedure.mutation(async ({ ctx }) => {
       enforceRateLimit(modelSettingsMutationLimiter(ctx.session.user.id));
-      return runtime.runPromise(
+
+      return await runtime.runPromise(
         Effect.gen(function* clearModelSettings() {
           const modelSettingsStore = yield* ModelSettingsStore;
           yield* modelSettingsStore.clearUserModelSettings(ctx.session.user.id);
+
           return { restoredDefault: true };
         }).pipe(modelSettingsErrorMapping)
       );

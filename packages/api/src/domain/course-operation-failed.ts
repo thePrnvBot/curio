@@ -8,7 +8,7 @@ export class CourseOperationFailed extends Data.TaggedError(
   readonly operation: string;
   readonly cause: unknown;
 }> {
-  override get message(): string {
+  override get message() {
     return `Course operation "${this.operation}" failed: ${describeCause(
       this.cause
     )}`;

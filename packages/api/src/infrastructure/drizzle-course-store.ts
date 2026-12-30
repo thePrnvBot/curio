@@ -74,8 +74,8 @@ interface CourseLessonContentRow extends CourseLessonRow {
   readonly content: LessonContent | null;
 }
 
-export function toCourseSummary(row: CourseRow): CourseSummary {
-  return {
+export function toCourseSummary(row: CourseRow) {
+  const summary: CourseSummary = {
     completedLessonCount: row.completedLessonCount,
     createdAt: row.createdAt.toISOString(),
     description: row.description,
@@ -85,24 +85,21 @@ export function toCourseSummary(row: CourseRow): CourseSummary {
     title: row.title,
     updatedAt: row.updatedAt.toISOString(),
   };
+
+  return summary;
 }
 
-export function toBadgeRecord(row: CourseBadgeRow): CourseBadgeRecord {
-  return {
+export function toBadgeRecord(row: CourseBadgeRow) {
+  const record: CourseBadgeRecord = {
     courseId: row.courseId,
     earnedAt: row.earnedAt.toISOString(),
     id: row.id,
     label: row.label,
   };
+
+  return record;
 }
 
-/**
- * Normalizes storage failures to `CourseOperationFailed` while *preserving*
- * the domain lookup failures (`CourseNotFound`, `LessonNotFound`,
- * `BadgeNotFound`) — the wrapper used to flatten every failure, which left
- * the NotFound guards in the courses router dead and made a missing course
- * answer 500 instead of 404.
- */
 const withCourseError = (operation: string) =>
   withStoreError({
     errorConstructor: CourseOperationFailed,
@@ -110,14 +107,12 @@ const withCourseError = (operation: string) =>
     operation,
   });
 
-function normalizeLessonPosition(value: number): number {
+function normalizeLessonPosition(value: number) {
   return Number.isFinite(value) && value > 0 ? value : 1;
 }
 
-export function toLessonSummary(
-  row: CourseLessonSummaryRow
-): CourseLessonSummary {
-  return {
+export function toLessonSummary(row: CourseLessonSummaryRow) {
+  const summary: CourseLessonSummary = {
     completed: row.completedAt !== null,
     generationFailed: row.generationFailedAt !== null,
     hasContent: row.hasContent,
@@ -126,17 +121,14 @@ export function toLessonSummary(
     position: normalizeLessonPosition(row.position),
     title: row.title,
   };
+
+  return summary;
 }
 
-function generateId(prefix: string): string {
+function generateId(prefix: string) {
   return `${prefix}_${crypto.randomUUID().replaceAll("-", "").slice(0, 24)}`;
 }
 
-/**
- * Personal-app scale: these reads feed library and badge shelves, not
- * analytics, so a hard ceiling keeps a runaway account from paging
- * unbounded rows. Lesson-content reads stay complete by design.
- */
 const COURSE_LIST_LIMIT = 200;
 
 const courseSelection = {
@@ -162,16 +154,12 @@ const lessonSelection = {
   title: courseLesson.title,
 } as const;
 
-/** Detail reads keep the JSONB body; structure lists project only
- * `hasContent`. */
 const lessonContentSelection = {
   ...lessonSelection,
   content: courseLesson.content,
 } as const;
 
-export function createDrizzleCourseStore(
-  database: Database
-): CourseStoreContract {
+export function createDrizzleCourseStore(database: Database) {
   return {
     listCourses: (userId) =>
       withCourseError("listCourses")(
@@ -211,9 +199,11 @@ export function createDrizzleCourseStore(
               .where(and(eq(course.id, courseId), eq(course.userId, userId)))
               .returning({ id: course.id })
           );
+
           if (deletedRows.length === 0) {
-            return yield* Effect.fail(new CourseNotFound({ courseId }));
+            yield* Effect.fail(new CourseNotFound({ courseId }));
           }
+
           yield* Effect.void;
         })
       ),
@@ -240,21 +230,21 @@ export function createDrizzleCourseStore(
                   userId,
                 })
                 .returning(courseSelection);
+
               const courseRow = createdCourseRows.at(0);
+
               if (courseRow === undefined) {
                 throw new Error("Course scaffold insert returned no rows");
               }
 
-              // Sections without lessons never stored a row before; keep
-              // that shape so empty outline lines stay invisible.
-              const sectionPlans = sections
-                .map((section, sectionIndex) => ({ section, sectionIndex }))
-                .filter((plan) => plan.section.lessons.length > 0);
+              const sectionPlans = sections.flatMap((section, sectionIndex) =>
+                section.lessons.length > 0
+                  ? [{ section, sectionIndex }]
+                  : []
+              );
 
-              // One statement for every section, then one for every lesson:
-              // a scaffold costs two round-trips regardless of outline size,
-              // and the transaction keeps the write atomic.
               const sectionIdByPosition = new Map<number, string>();
+
               if (sectionPlans.length > 0) {
                 const insertedSectionRows = await transactionDatabase
                   .insert(courseSection)
@@ -270,18 +260,22 @@ export function createDrizzleCourseStore(
                     id: courseSection.id,
                     position: courseSection.position,
                   });
+
                 for (const row of insertedSectionRows) {
                   sectionIdByPosition.set(row.position, row.id);
                 }
               }
 
               const sectionTitleBySectionId = new Map<string, string>();
+
               const lessonValues = sectionPlans.flatMap((plan) => {
                 const sectionId =
                   sectionIdByPosition.get(plan.sectionIndex + 1) ?? null;
+
                 if (sectionId !== null) {
                   sectionTitleBySectionId.set(sectionId, plan.section.title);
                 }
+
                 return plan.section.lessons.map((lesson, lessonIndex) => ({
                   content: null,
                   courseId,
@@ -296,6 +290,7 @@ export function createDrizzleCourseStore(
               if (lessonValues.length === 0) {
                 return [];
               }
+
               const insertedLessonRows = await transactionDatabase
                 .insert(courseLesson)
                 .values(lessonValues)
@@ -306,6 +301,7 @@ export function createDrizzleCourseStore(
                   sectionId: courseLesson.sectionId,
                   title: courseLesson.title,
                 });
+
               return insertedLessonRows.map((insertedLesson) => ({
                 id: insertedLesson.id,
                 kind: insertedLesson.kind,
@@ -352,6 +348,7 @@ export function createDrizzleCourseStore(
               .where(and(eq(course.id, courseId), eq(course.userId, userId)))
               .limit(1)
           );
+
           if (courseRows.at(0) === undefined) {
             return yield* Effect.fail(new CourseNotFound({ courseId }));
           }
@@ -368,7 +365,9 @@ export function createDrizzleCourseStore(
               )
               .limit(1)
           );
+
           const lessonRow = lessonRows.at(0);
+
           if (lessonRow === undefined) {
             return yield* Effect.fail(
               new LessonNotFound({ courseId, lessonId })
@@ -376,6 +375,7 @@ export function createDrizzleCourseStore(
           }
 
           const now = new Date();
+
           const wroteContent = yield* Effect.tryPromise(async () => {
             const updatedRows = await database.transaction(
               async (transactionDatabase) => {
@@ -391,16 +391,20 @@ export function createDrizzleCourseStore(
                       : eq(courseLesson.id, lessonId)
                   )
                   .returning({ id: courseLesson.id });
+
                 if (rows.at(0) === undefined) {
                   return false;
                 }
+
                 await transactionDatabase
                   .update(course)
                   .set({ updatedAt: now })
                   .where(eq(course.id, courseId));
+
                 return true;
               }
             );
+
             return updatedRows;
           });
 
@@ -423,7 +427,9 @@ export function createDrizzleCourseStore(
               .where(and(eq(course.id, courseId), eq(course.userId, userId)))
               .limit(1)
           );
+
           const courseRow = courseRows.at(0);
+
           if (courseRow === undefined) {
             return yield* Effect.fail(new CourseNotFound({ courseId }));
           }
@@ -450,19 +456,20 @@ export function createDrizzleCourseStore(
 
           const lessonsBySectionId = new Map<string, CourseLessonRow[]>();
           const unsectioned: CourseLessonRow[] = [];
+
           for (const lessonRow of lessonRows) {
             if (lessonRow.sectionId === null) {
               unsectioned.push(lessonRow);
               continue;
             }
+
             const sectionLessons =
               lessonsBySectionId.get(lessonRow.sectionId) ?? [];
+
             sectionLessons.push(lessonRow);
             lessonsBySectionId.set(lessonRow.sectionId, sectionLessons);
           }
 
-          // Mutable while grouping; the readonly CourseSectionDetail shape is
-          // satisfied structurally on return.
           const sections: {
             id: string | null;
             lessons: CourseLessonSummary[];
@@ -475,10 +482,9 @@ export function createDrizzleCourseStore(
             title: sectionRow.title,
           }));
 
-          // Lessons that predate the sections table (sectionId = null) fold
-          // into the first section when one exists.
           if (unsectioned.length > 0) {
             const firstSection = sections.at(0);
+
             if (firstSection === undefined) {
               sections.push({
                 id: null,
@@ -507,6 +513,7 @@ export function createDrizzleCourseStore(
               .where(and(eq(course.id, courseId), eq(course.userId, userId)))
               .limit(1)
           );
+
           if (courseRows.at(0) === undefined) {
             return yield* Effect.fail(new CourseNotFound({ courseId }));
           }
@@ -524,7 +531,9 @@ export function createDrizzleCourseStore(
                 )
                 .limit(1)
           );
+
           const lessonRow = lessonRows.at(0);
+
           if (lessonRow === undefined) {
             return yield* Effect.fail(
               new LessonNotFound({ courseId, lessonId })
@@ -554,8 +563,9 @@ export function createDrizzleCourseStore(
               .where(and(eq(course.id, courseId), eq(course.userId, userId)))
               .limit(1)
           );
+
           if (courseRows.at(0) === undefined) {
-            return yield* Effect.fail(new CourseNotFound({ courseId }));
+            yield* Effect.fail(new CourseNotFound({ courseId }));
           }
 
           const updatedRows = yield* Effect.tryPromise(() =>
@@ -570,11 +580,11 @@ export function createDrizzleCourseStore(
               )
               .returning({ id: courseLesson.id })
           );
+
           if (updatedRows.length === 0) {
-            return yield* Effect.fail(
-              new LessonNotFound({ courseId, lessonId })
-            );
+            yield* Effect.fail(new LessonNotFound({ courseId, lessonId }));
           }
+
           yield* Effect.void;
         })
       ),
@@ -589,7 +599,9 @@ export function createDrizzleCourseStore(
               .where(and(eq(course.id, courseId), eq(course.userId, userId)))
               .limit(1)
           );
+
           const courseRow = courseRows.at(0);
+
           if (courseRow === undefined) {
             return yield* Effect.fail(new CourseNotFound({ courseId }));
           }
@@ -606,7 +618,9 @@ export function createDrizzleCourseStore(
               )
               .limit(1)
           );
+
           const lessonRow = lessonRows.at(0);
+
           if (lessonRow === undefined) {
             return yield* Effect.fail(
               new LessonNotFound({ courseId, lessonId })
@@ -614,7 +628,6 @@ export function createDrizzleCourseStore(
           }
 
           if (lessonRow.completedAt !== null) {
-            // Already completed: report state without inflating the counter.
             return {
               course: toCourseSummary(courseRow),
               courseCompleted:
@@ -624,11 +637,10 @@ export function createDrizzleCourseStore(
             } satisfies LessonCompletionResult;
           }
 
-          const completion = yield* Effect.tryPromise(() =>
-            database.transaction(async (transactionDatabase) => {
+          const completion = yield* Effect.tryPromise(async () =>
+            await database.transaction(async (transactionDatabase) => {
               const now = new Date();
-              // The conditional update is the idempotency gate: concurrent
-              // completions race here and only the winner increments.
+
               const newlyCompletedRows = await transactionDatabase
                 .update(courseLesson)
                 .set({ completedAt: now })
@@ -640,6 +652,7 @@ export function createDrizzleCourseStore(
                   )
                 )
                 .returning({ id: courseLesson.id });
+
               if (newlyCompletedRows.at(0) === undefined) {
                 const currentRows = await transactionDatabase
                   .select(courseSelection)
@@ -648,10 +661,13 @@ export function createDrizzleCourseStore(
                     and(eq(course.id, courseId), eq(course.userId, userId))
                   )
                   .limit(1);
+
                 const currentRow = currentRows.at(0);
+
                 if (currentRow === undefined) {
                   throw new CourseNotFound({ courseId });
                 }
+
                 return { courseRow: currentRow, newlyCompleted: false };
               }
 
@@ -663,10 +679,13 @@ export function createDrizzleCourseStore(
                 })
                 .where(and(eq(course.id, courseId), eq(course.userId, userId)))
                 .returning(courseSelection);
+
               const updatedRow = updatedRows.at(0);
+
               if (updatedRow === undefined) {
                 throw new CourseNotFound({ courseId });
               }
+
               return { courseRow: updatedRow, newlyCompleted: true };
             })
           );
@@ -692,6 +711,7 @@ export function createDrizzleCourseStore(
               .where(and(eq(course.id, courseId), eq(course.userId, userId)))
               .limit(1)
           );
+
           if (ownedCourseRows.at(0) === undefined) {
             return yield* Effect.fail(new CourseNotFound({ courseId }));
           }
@@ -702,6 +722,7 @@ export function createDrizzleCourseStore(
             id: courseBadge.id,
             label: courseBadge.label,
           } as const;
+
           const insertedBadgeRows = yield* Effect.tryPromise(() =>
             database
               .insert(courseBadge)
@@ -714,13 +735,13 @@ export function createDrizzleCourseStore(
               .onConflictDoNothing()
               .returning(badgeSelection)
           );
+
           const insertedBadgeRow = insertedBadgeRows.at(0);
+
           if (insertedBadgeRow !== undefined) {
             return toBadgeRecord(insertedBadgeRow);
           }
 
-          // Already earned: return the existing badge instead of minting a
-          // duplicate when a course is completed again.
           const existingBadgeRows = yield* Effect.tryPromise(() =>
             database
               .select(badgeSelection)
@@ -733,10 +754,13 @@ export function createDrizzleCourseStore(
               )
               .limit(1)
           );
+
           const existingBadgeRow = existingBadgeRows.at(0);
+
           if (existingBadgeRow === undefined) {
             throw new Error("Badge insert and lookup both returned no rows");
           }
+
           return toBadgeRecord(existingBadgeRow);
         })
       ),
@@ -752,11 +776,13 @@ export function createDrizzleCourseStore(
               )
               .returning({ id: courseBadge.id })
           );
+
           if (deletedBadgeRows.length === 0) {
             return yield* Effect.fail(new BadgeNotFound({ badgeId }));
           }
+
           return yield* Effect.void;
         })
       ),
-  };
+  } satisfies CourseStoreContract;
 }

@@ -13,8 +13,6 @@ import type { ChatModelProviderContract } from "../services/chat-model-provider"
  */
 export const OPENCODE_SESSION_HEADER_NAME = "x-opencode-session";
 
-/** Cap on cached per-conversation model instances, so a long-lived server
- * cannot grow the map without bound. Configurable so tests can evict. */
 const DEFAULT_MAX_CACHED_CHAT_MODELS = 100;
 
 export interface OpenAiCompatibleProviderConfig {
@@ -42,48 +40,79 @@ export interface OpenAiCompatibleProviderConfig {
   readonly maxCachedChatModels?: number;
 }
 
-/** Builds one OpenAI(-compatible) LanguageModel for a conversation-scoped session. */
+interface OpenAiProviderOptions {
+  apiKey: string;
+  baseURL: string;
+  headers?: Record<string, string>;
+}
+
+interface OpenAiCompatibleProviderOptions {
+  apiKey: string;
+  baseURL: string;
+  headers?: Record<string, string>;
+  includeUsage: boolean;
+  name: string;
+  supportsStructuredOutputs?: boolean;
+}
+
 function buildChatModel(
   config: OpenAiCompatibleProviderConfig,
   chatId: string
-): LanguageModel {
-  const sessionHeaders = config.sessionHeaderName
-    ? { [config.sessionHeaderName]: chatId }
-    : undefined;
-  return config.protocol === "responses"
-    ? createOpenAI({
-        apiKey: config.apiKey,
-        baseURL: config.baseUrl,
-        ...(sessionHeaders ? { headers: sessionHeaders } : {}),
-      })(config.modelId)
-    : createOpenAICompatible({
-        apiKey: config.apiKey,
-        baseURL: config.baseUrl,
-        ...(sessionHeaders ? { headers: sessionHeaders } : {}),
-        includeUsage: true,
-        name: config.providerName ?? "curio-openai-compatible",
-        ...(config.supportsStructuredOutputs === undefined
-          ? {}
-          : { supportsStructuredOutputs: config.supportsStructuredOutputs }),
-      }).chatModel(config.modelId);
+) {
+  const sessionHeaders =
+    config.sessionHeaderName !== undefined && config.sessionHeaderName !== ""
+      ? { [config.sessionHeaderName]: chatId }
+      : undefined;
+
+  if (config.protocol === "responses") {
+    const options: OpenAiProviderOptions = {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl,
+    };
+
+    if (sessionHeaders !== undefined) {
+      options.headers = sessionHeaders;
+    }
+
+    return createOpenAI(options)(config.modelId);
+  }
+
+  const compatibleOptions: OpenAiCompatibleProviderOptions = {
+    apiKey: config.apiKey,
+    baseURL: config.baseUrl,
+    includeUsage: true,
+    name: config.providerName ?? "curio-openai-compatible",
+  };
+
+  if (sessionHeaders !== undefined) {
+    compatibleOptions.headers = sessionHeaders;
+  }
+
+  if (config.supportsStructuredOutputs !== undefined) {
+    compatibleOptions.supportsStructuredOutputs =
+      config.supportsStructuredOutputs;
+  }
+
+  return createOpenAICompatible(compatibleOptions).chatModel(config.modelId);
 }
 
 export function createOpenAiCompatibleChatModelProvider(
   config: OpenAiCompatibleProviderConfig
-): ChatModelProviderContract {
+) {
   const maxCachedChatModels =
     config.maxCachedChatModels ?? DEFAULT_MAX_CACHED_CHAT_MODELS;
+
   const chatModelCache = new Map<string, LanguageModel>();
 
   return {
     getChatModel: (chatId: string) =>
       Effect.sync(() => {
         const cachedChatModel = chatModelCache.get(chatId);
+
         if (cachedChatModel !== undefined) {
-          // Refresh recency: re-inserting moves the chat to the back of
-          // the map, so eviction by insertion order is LRU, not FIFO.
           chatModelCache.delete(chatId);
           chatModelCache.set(chatId, cachedChatModel);
+
           return cachedChatModel;
         }
 
@@ -91,12 +120,15 @@ export function createOpenAiCompatibleChatModelProvider(
 
         if (chatModelCache.size >= maxCachedChatModels) {
           const leastRecentlyUsedChatId = chatModelCache.keys().next().value;
+
           if (leastRecentlyUsedChatId !== undefined) {
             chatModelCache.delete(leastRecentlyUsedChatId);
           }
         }
+
         chatModelCache.set(chatId, chatModelForChat);
+
         return chatModelForChat;
       }),
-  };
+  } satisfies ChatModelProviderContract;
 }

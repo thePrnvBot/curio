@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-/* ------------------------------- session model ------------------------------ */
 
 /** One page visited during a Rabbit Hole session. Raw captures are ephemeral:
  * they only exist until the session is digested and purged. */
@@ -30,7 +29,7 @@ export interface RabbitHoleNote {
   readonly title: string;
   readonly at: number;
   /** Short acknowledgement from the Director, when the model answered. */
-  readonly reply?: string;
+  readonly reply?: string | undefined;
 }
 
 /** A passage the learner marked in the streamed page. */
@@ -104,20 +103,19 @@ export type RabbitHoleEvent =
   | { readonly type: "notes"; readonly notes: readonly RabbitHoleNote[] }
   | { readonly type: "ended" };
 
-/* --------------------------------- helpers --------------------------------- */
 
-export function createRabbitHoleId(): string {
+export function createRabbitHoleId() {
   return `rh_${randomUUID().replaceAll("-", "")}`;
 }
 
-export function createVisitId(): string {
+export function createVisitId() {
   return `visit_${randomUUID().replaceAll("-", "")}`;
 }
 
-export function createNoteId(): string {
+export function createNoteId() {
   return `note_${randomUUID().replaceAll("-", "")}`;
 }
 
-export function createHighlightId(): string {
+export function createHighlightId() {
   return `highlight_${randomUUID().replaceAll("-", "")}`;
 }

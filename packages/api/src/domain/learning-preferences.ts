@@ -1,4 +1,5 @@
 import { Data } from "effect";
+import { z } from "zod";
 
 import { describeCause } from "./cause-description";
 import { COURSE_LESSON_KINDS } from "./course";
@@ -11,6 +12,8 @@ export const MAX_CUSTOM_INSTRUCTIONS_LENGTH = 4000;
 export const DEFAULT_MODULE_KINDS: readonly CourseLessonKind[] =
   COURSE_LESSON_KINDS;
 
+const moduleKindsInputSchema = z.array(z.string());
+
 /**
  * Keeps a stored or submitted kind list usable: unknown values are dropped,
  * duplicates collapse, and the product order wins so the settings checklist
@@ -18,20 +21,21 @@ export const DEFAULT_MODULE_KINDS: readonly CourseLessonKind[] =
  * input selected nothing, so the defaults apply — a course with zero module
  * kinds is not a valid preference.
  */
-export function normalizeModuleKinds(value: unknown): CourseLessonKind[] {
-  const requested = new Set(
-    Array.isArray(value)
-      ? value.filter((entry): entry is string => typeof entry === "string")
-      : []
-  );
+export function normalizeModuleKinds(
+  value: readonly string[] | null | undefined
+) {
+  const parsed = moduleKindsInputSchema.safeParse(value);
+  const requested = new Set(parsed.success ? parsed.data : []);
+
   const kept = COURSE_LESSON_KINDS.filter((kind) => requested.has(kind));
+
   return kept.length === 0 ? [...DEFAULT_MODULE_KINDS] : kept;
 }
 
 /** True when the learner narrowed the set below every available kind. */
 export function hasRestrictedModuleKinds(
   kinds: readonly CourseLessonKind[]
-): boolean {
+) {
   return normalizeModuleKinds(kinds).length < COURSE_LESSON_KINDS.length;
 }
 
@@ -43,15 +47,18 @@ export function hasRestrictedModuleKinds(
 export function withModuleKindToggled(
   current: readonly CourseLessonKind[],
   kind: CourseLessonKind
-): CourseLessonKind[] {
+) {
   const normalized = normalizeModuleKinds(current);
   const isEnabled = normalized.includes(kind);
+
   if (isEnabled && normalized.length === 1) {
     return normalized;
   }
+
   const next = isEnabled
     ? normalized.filter((candidate) => candidate !== kind)
     : [...normalized, kind];
+
   return normalizeModuleKinds(next);
 }
 
@@ -59,9 +66,10 @@ export function withModuleKindToggled(
 export function sameModuleKinds(
   left: readonly CourseLessonKind[],
   right: readonly CourseLessonKind[]
-): boolean {
+) {
   const a = normalizeModuleKinds(left);
   const b = normalizeModuleKinds(right);
+
   return a.length === b.length && a.every((kind, index) => kind === b[index]);
 }
 
@@ -71,7 +79,7 @@ export class LearningPreferencesOperationFailed extends Data.TaggedError(
   readonly operation: string;
   readonly cause: unknown;
 }> {
-  override get message(): string {
+  override get message() {
     return `Learning preferences operation "${this.operation}" failed: ${describeCause(
       this.cause
     )}`;

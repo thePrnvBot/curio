@@ -62,13 +62,11 @@ const GENERATOR_INSTRUCTIONS =
 
 ${CURIO_ARTIFACT_DESIGN_RULES}`;
 
-/** The baseline stylesheet is guaranteed on HTML regardless of the model. */
-function withBaselineContent(
-  brief: GeneratedArtifactBrief
-): GeneratedArtifactBrief {
+function withBaselineContent(brief: GeneratedArtifactBrief) {
   if (brief.mediaType !== "text/html") {
     return brief;
   }
+
   return { ...brief, content: withCurioArtifactBaseline(brief.content) };
 }
 
@@ -81,7 +79,7 @@ export interface GenerateTextArtifactGeneratorConfig {
 
 export function createGenerateTextArtifactGenerator(
   config: GenerateTextArtifactGeneratorConfig
-): ArtifactGeneratorContract {
+) {
   return {
     generateArtifact: ({ prompt }: { prompt: string }) =>
       Effect.gen(function* generateArtifactBrief() {
@@ -95,6 +93,7 @@ export function createGenerateTextArtifactGenerator(
             )
           )
         );
+
         const structuredBrief: GeneratedArtifactBrief =
           yield* Effect.tryPromise({
             catch: (cause: unknown) =>
@@ -110,16 +109,20 @@ export function createGenerateTextArtifactGenerator(
                 }),
                 prompt: `Create an artifact brief for this request:\n\n${prompt}`,
               });
+
               const violations = findArtifactGuidelineViolations(
                 generationResult.output.content
               );
+
               if (violations.length > 0) {
                 throw new Error(artifactGuidelineRejection(violations));
               }
+
               return generationResult.output;
             },
           });
+
         return withBaselineContent(structuredBrief);
       }),
-  };
+  } satisfies ArtifactGeneratorContract;
 }

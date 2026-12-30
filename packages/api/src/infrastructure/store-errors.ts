@@ -36,9 +36,8 @@ export function withStoreError<
 }) {
   const preserves =
     isPreservedFailure ?? ((_cause: unknown): _cause is never => false);
-  return <Success>(
-    effect: Effect.Effect<Success, unknown, never>
-  ): Effect.Effect<Success, Failure | Preserved, never> =>
+
+  return <Success>(effect: Effect.Effect<Success, unknown>) =>
     effect.pipe(
       Effect.catchIf(
         preserves,

@@ -1,25 +1,3 @@
-/**
- * The one design system for generated content.
- *
- * It serves three call sites:
- * - `CURIO_BASELINE_STYLE` is embedded verbatim by the lesson generator, and
- *   only for the animation kind — the one lesson kind whose output is an
- *   HTML document.
- * - `withCurioArtifactBaseline` injects it into HTML artifacts in the chat
- *   preview, so a model that ignores the prompt still lands on Curio's
- *   colours, type scale and components.
- * - `CURIO_ARTIFACT_DESIGN_RULES` is the prose half of the contract and is
- *   appended to the Director's instructions.
- *
- * Tokens mirror `packages/ui/src/styles/globals.css`: warm paper neutrals, a
- * monochrome action layer, and teal reserved for meaning (links, live state,
- * progress). Artifacts therefore sit inside the app instead of on top of it.
- * The artifact vocabulary is instrument-shaped — labeled readouts with units,
- * a trace strip, presets, a real slider — so a generated tool reads as lab
- * equipment for its subject rather than a generic dashboard. Everything
- * resolves in light and dark, and the scheme can be forced to match the
- * app's class-based theme rather than the OS preference.
- */
 
 const BASELINE_MARKER = "data-curio-baseline";
 const SCHEME_MARKER = "data-curio-scheme";
@@ -398,12 +376,11 @@ export const CURIO_ARTIFACT_DESIGN_RULES = [
   "For a diagram inside an interactive tool, use inline SVG in a .stage with short labels. Markdown and SVG-only files are not artifacts: answer in chat.",
 ].join("\n");
 
-function schemeScript(scheme: ArtifactColorScheme): string {
+function schemeScript(scheme: ArtifactColorScheme) {
   return `<script ${SCHEME_MARKER}>document.documentElement.setAttribute("data-curio-scheme","${scheme}");</script>\n`;
 }
 
-/** Splices `insertion` into `html` at `index`, leaving the rest untouched. */
-function insertAt(html: string, index: number, insertion: string): string {
+function insertAt(html: string, index: number, insertion: string) {
   return html.slice(0, index) + insertion + html.slice(index);
 }
 
@@ -416,9 +393,10 @@ function insertAt(html: string, index: number, insertion: string): string {
 export function withCurioArtifactBaseline(
   html: string,
   scheme?: ArtifactColorScheme
-): string {
+) {
   const needsStyle = !html.includes(BASELINE_MARKER);
   const needsScheme = scheme !== undefined && !html.includes(SCHEME_MARKER);
+
   if (!needsStyle && !needsScheme) {
     return html;
   }
@@ -428,17 +406,22 @@ export function withCurioArtifactBaseline(
     (needsScheme ? schemeScript(scheme) : "");
 
   const headOpen = HEAD_OPEN.exec(html);
+
   if (headOpen !== null) {
     return insertAt(html, headOpen.index + headOpen[0].length, insertion);
   }
+
   const htmlOpen = HTML_OPEN.exec(html);
+
   if (htmlOpen !== null) {
     return insertAt(html, htmlOpen.index + htmlOpen[0].length, insertion);
   }
-  // Inserting before the doctype would drop the document into quirks mode.
+
   const doctype = DOCTYPE.exec(html);
+
   if (doctype !== null) {
     return insertAt(html, doctype.index + doctype[0].length, insertion);
   }
+
   return insertion + html;
 }

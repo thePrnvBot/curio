@@ -19,18 +19,23 @@ export const UNTITLED_CHAT_TITLE = "Untitled chat";
  */
 export function deriveFallbackChatTitle(
   messages: readonly Pick<UIMessage, "role" | "parts">[]
-): string {
+) {
   const firstUserMessage = messages.find((message) => message.role === "user");
+
   const firstTextPart = firstUserMessage?.parts.find(
     (part) => part.type === "text"
   );
+
   if (firstTextPart?.type !== "text" || firstTextPart.text.trim() === "") {
     return UNTITLED_CHAT_TITLE;
   }
+
   const normalizedTitle = firstTextPart.text.trim().replaceAll(/\s+/gu, " ");
+
   if (normalizedTitle.length <= CHAT_TITLE_MAX_LENGTH) {
     return normalizedTitle;
   }
+
   return `${normalizedTitle.slice(
     0,
     CHAT_TITLE_MAX_LENGTH - CHAT_TITLE_ELLIPSIS.length
@@ -56,7 +61,7 @@ export class TitleCompositionFailed extends Data.TaggedError(
   readonly chatId: string;
   readonly cause: unknown;
 }> {
-  override get message(): string {
+  override get message() {
     return `Failed to compose chat title — ${describeCause(this.cause)}`;
   }
 }

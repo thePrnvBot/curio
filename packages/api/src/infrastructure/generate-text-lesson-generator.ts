@@ -68,15 +68,15 @@ const LESSON_GENERATOR_INSTRUCTIONS_HEAD =
  * the one kind whose visuals can include a figure fragment.
  * Exported so the prompt contract is unit-testable.
  */
-export function lessonGeneratorInstructions(
-  targetKind: CourseLessonKind
-): string {
+export function lessonGeneratorInstructions(targetKind: CourseLessonKind) {
   const baselineBlock =
     targetKind === "animation"
       ? `\n\nFor animation HTML, embed this exact baseline stylesheet inside <head> and build only on its variables:\n\n${CURIO_BASELINE_STYLE}`
       : "";
+
   const figureBlock =
     targetKind === "guided-explanation" ? `\n\n${GUIDED_FIGURE_GUIDE}` : "";
+
   return `${LESSON_GENERATOR_INSTRUCTIONS_HEAD}${baselineBlock}${figureBlock}
 The content must read as finished teaching material — never placeholders, never meta commentary about writing the lesson, no markdown fences around code fields.`;
 }
@@ -86,13 +86,16 @@ The content must read as finished teaching material — never placeholders, neve
 export function renderPrompt(
   brief: LessonGenerationBrief,
   verifiedVideo: LessonVideo | null
-): string {
+) {
   const outline = brief.outlineLines.join("\n");
+
   const continuity =
     brief.previousLessonTitle === null
       ? "It is the first lesson of the course."
       : `It directly follows "${brief.previousLessonTitle}" — keep continuity, build on it, and avoid re-explaining it at length.`;
+
   let videoLines: readonly string[] = [];
+
   if (verifiedVideo !== null) {
     videoLines = [
       "Verified video for this lesson (already checked for popularity and topical fit):",
@@ -111,6 +114,7 @@ export function renderPrompt(
       "No video could be verified for this lesson. Do not invent a URL; omit videoUrl.",
     ];
   }
+
   return [
     `Course: ${brief.courseTitle}`,
     brief.courseDescription,
@@ -128,10 +132,8 @@ export function renderPrompt(
 
 export function createGenerateTextLessonContent(
   config: GenerateTextLessonContentConfig
-): (
-  brief: LessonGenerationBrief
-) => Effect.Effect<LessonContentToolPayload, LessonGenerationFailed> {
-  return (brief) =>
+) {
+  return (brief: LessonGenerationBrief) =>
     Effect.gen(function* generateLessonContent() {
       const model = yield* config.resolveChatModel.pipe(
         Effect.catchTag("ModelCredentialRequired", (credentialFailure) =>
@@ -143,12 +145,14 @@ export function createGenerateTextLessonContent(
           )
         )
       );
+
       const verifiedVideo =
         brief.targetKind === "video"
           ? yield* config
               .findVerifiedVideo(lessonVideoQuery(brief))
               .pipe(Effect.catch(() => Effect.succeed(null)))
           : null;
+
       const payload: LessonContentToolPayload = yield* Effect.tryPromise({
         catch: (cause: unknown) =>
           new LessonGenerationFailed({
@@ -166,24 +170,27 @@ export function createGenerateTextLessonContent(
             }),
             prompt: renderPrompt(brief, verifiedVideo),
           });
+
           return generationResult.output;
         },
       });
+
       if (payload.kind !== brief.targetKind) {
         return yield* new LessonGenerationFailed({
           cause: `generated kind "${payload.kind}" does not match the lesson kind "${brief.targetKind}"`,
           lessonTitle: brief.targetTitle,
         });
       }
-      // The verified URL wins over anything the model typed: research happened
-      // before generation, so the embed is known to exist and be on-topic. A
-      // model-authored URL with no verification behind it is dropped instead of
-      // shipping an unverified video.
+
       if (payload.kind === "video") {
         return verifiedVideo === null
-          ? { body: payload.body, kind: "video" }
-          : { ...payload, videoUrl: verifiedVideo.videoUrl };
+          ? ({ body: payload.body, kind: "video" } satisfies LessonContentToolPayload)
+          : ({
+              ...payload,
+              videoUrl: verifiedVideo.videoUrl,
+            } satisfies LessonContentToolPayload);
       }
+
       return payload;
     });
 }

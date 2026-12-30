@@ -35,14 +35,11 @@ export interface GuidedExplanationIssue {
   readonly detail: string;
 }
 
-/** A guided explanation needs at least two beats to be a walkthrough. */
 const MIN_STEPS = 2;
 
-/** A visual line this long that also appears in the narration is a copy, not a
- * visual. Short lines ("return x") can legitimately be spoken. */
 const REPEAT_MIN_CHARS = 24;
 
-function normalize(text: string): string {
+function normalize(text: string) {
   return text.trim().replaceAll(/\s+/gu, " ");
 }
 
@@ -50,8 +47,9 @@ function figureIssues(
   visual: GuidedExplanationVisual,
   hasFigure: boolean,
   stepIndex: number
-): GuidedExplanationIssue[] {
+) {
   const issues: GuidedExplanationIssue[] = [];
+
   if (!hasFigure) {
     issues.push({
       code: "missing-figure",
@@ -59,6 +57,7 @@ function figureIssues(
       stepIndex,
     });
   }
+
   if ((visual.pose ?? "").trim() === "") {
     issues.push({
       code: "missing-figure-pose",
@@ -66,6 +65,7 @@ function figureIssues(
       stepIndex,
     });
   }
+
   return issues;
 }
 
@@ -74,11 +74,13 @@ function visualIssues(
   narration: string,
   stepIndex: number,
   hasFigure: boolean
-): GuidedExplanationIssue[] {
+) {
   const issues: GuidedExplanationIssue[] = [];
+
   if (visual.kind === "figure") {
     return figureIssues(visual, hasFigure, stepIndex);
   }
+
   const source = visual.source ?? "";
 
   if (normalize(source) === "") {
@@ -87,12 +89,14 @@ function visualIssues(
       detail: `step ${stepIndex + 1} has an empty ${visual.kind} visual`,
       stepIndex,
     });
+
     return issues;
   }
 
   if (visual.kind === "code") {
     const lineCount = Math.max(source.split("\n").length, 1);
     const { focus } = visual;
+
     if (focus === undefined || focus.lines.length === 0) {
       issues.push({
         code: "missing-code-focus",
@@ -103,6 +107,7 @@ function visualIssues(
       const outOfRange = focus.lines.filter(
         (line) => line < 1 || line > lineCount
       );
+
       if (outOfRange.length > 0) {
         issues.push({
           code: "focus-line-out-of-range",
@@ -112,7 +117,9 @@ function visualIssues(
           stepIndex,
         });
       }
+
       const token = focus.cursor?.token;
+
       if (
         token !== undefined &&
         token.trim() !== "" &&
@@ -128,6 +135,7 @@ function visualIssues(
   }
 
   const spoken = normalize(narration).toLowerCase();
+
   if (spoken !== "") {
     const repeated = source
       .split("\n")
@@ -136,6 +144,7 @@ function visualIssues(
         (line) =>
           line.length >= REPEAT_MIN_CHARS && spoken.includes(line.toLowerCase())
       );
+
     if (repeated !== undefined) {
       issues.push({
         code: "visual-repeats-narration",
@@ -155,8 +164,9 @@ function stepIssues(
   step: GuidedExplanationStep,
   stepIndex: number,
   hasFigure: boolean
-): GuidedExplanationIssue[] {
+) {
   const issues: GuidedExplanationIssue[] = [];
+
   if (normalize(step.narration) === "") {
     issues.push({
       code: "empty-narration",
@@ -164,6 +174,7 @@ function stepIssues(
       stepIndex,
     });
   }
+
   return [
     ...issues,
     ...visualIssues(step.visual, step.narration, stepIndex, hasFigure),
@@ -173,8 +184,9 @@ function stepIssues(
 /** Every issue the content has, in step order. Empty means it is usable. */
 export function validateGuidedExplanation(
   content: GuidedExplanationLessonContent
-): readonly GuidedExplanationIssue[] {
+) {
   const issues: GuidedExplanationIssue[] = [];
+
   if (content.steps.length < MIN_STEPS) {
     issues.push({
       code: "too-few-steps",
@@ -182,9 +194,12 @@ export function validateGuidedExplanation(
       stepIndex: 0,
     });
   }
+
   const hasFigure = content.figure !== undefined;
+
   for (const [stepIndex, step] of content.steps.entries()) {
     issues.push(...stepIssues(step, stepIndex, hasFigure));
   }
+
   return issues;
 }

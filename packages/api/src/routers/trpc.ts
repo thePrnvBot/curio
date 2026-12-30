@@ -15,7 +15,7 @@ export const { router } = t;
 
 export const publicProcedure = t.procedure;
 
-export const protectedProcedure = t.procedure.use(({ ctx, next }) => {
+export const protectedProcedure = t.procedure.use(async ({ ctx, next }) => {
   if (!ctx.session) {
     throw new TRPCError({
       code: "UNAUTHORIZED",
@@ -23,7 +23,8 @@ export const protectedProcedure = t.procedure.use(({ ctx, next }) => {
       cause: "No session",
     });
   }
-  return next({
+
+  return await next({
     ctx: {
       ...ctx,
       session: ctx.session,
@@ -32,9 +33,7 @@ export const protectedProcedure = t.procedure.use(({ ctx, next }) => {
 });
 
 /** Fails the program with a 404 so the store's lookup failures surface as "not found" instead of generic 500. */
-export const respondNotFound = (
-  domainError: Error
-): Effect.Effect<never, TRPCError> =>
+export const respondNotFound = (domainError: Error) =>
   Effect.fail(
     new TRPCError({
       cause: domainError,
@@ -44,9 +43,7 @@ export const respondNotFound = (
   );
 
 /** Fails the program with a 400 for invalid client input or configuration. */
-export const respondBadRequest = (
-  domainError: Error
-): Effect.Effect<never, TRPCError> =>
+export const respondBadRequest = (domainError: Error) =>
   Effect.fail(
     new TRPCError({
       cause: domainError,
@@ -60,11 +57,10 @@ export const INTERNAL_ERROR_MESSAGE =
 
 /** Logs the full domain failure but exposes only stable client copy. Driver,
  * provider and SQL messages stay out of the wire response. */
-export const respondInternalError = (
-  domainError: Error
-): Effect.Effect<never, TRPCError> =>
+export const respondInternalError = (domainError: Error) =>
   Effect.gen(function* internalErrorResponse() {
     yield* Effect.logError("Internal request failed", domainError);
+
     return yield* Effect.fail(
       new TRPCError({
         cause: domainError,
@@ -79,12 +75,11 @@ export const respondInternalError = (
  * procedures call this before doing any work, so a denied request costs
  * nothing beyond the window bookkeeping.
  */
-export function enforceRateLimit(
-  decision: SlidingWindowRateLimitDecision
-): void {
+export function enforceRateLimit(decision: SlidingWindowRateLimitDecision) {
   if (decision.allowed) {
     return;
   }
+
   const seconds = decision.retryAfterSeconds;
   throw new TRPCError({
     code: "TOO_MANY_REQUESTS",

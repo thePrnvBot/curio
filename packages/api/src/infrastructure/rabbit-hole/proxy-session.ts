@@ -5,9 +5,7 @@ import type {
   RabbitHoleHighlight,
   RabbitHoleMedia,
   RabbitHoleNote,
-  RabbitHoleState,
   RabbitHoleStatus,
-  RabbitHoleVisit,
   RabbitHoleViewport,
 } from "./types";
 import { createHighlightId, createNoteId, createVisitId } from "./types";
@@ -28,29 +26,29 @@ interface MutableVisit {
   media: RabbitHoleMedia[];
 }
 
-function clamp01(value: number): number {
+function clamp01(value: number) {
   return Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
 }
 
-function normalizeTitle(value: string): string {
+function normalizeTitle(value: string) {
   return value.trim().slice(0, 500);
 }
 
-function mergeVisit(
-  visit: MutableVisit,
-  input: RecordPageInput,
-  now: number
-): void {
+function mergeVisit(visit: MutableVisit, input: RecordPageInput, now: number) {
   const title = normalizeTitle(input.title);
+
   if (title !== "") {
     visit.title = title;
   }
+
   if (input.text !== "") {
     visit.excerpt = input.text.slice(0, PAGE_TEXT_LIMIT);
   }
+
   if (input.media.length > 0) {
     visit.media = [...input.media];
   }
+
   visit.scrollDepth = Math.max(visit.scrollDepth, clamp01(input.scroll));
   visit.dwellMs = Math.max(0, now - visit.enteredAt);
 }
@@ -106,40 +104,41 @@ export class RabbitHoleProxySession {
     const seed = options.seedUrls
       .map((candidate) => normalizeRabbitHoleUrl(candidate))
       .find((candidate) => candidate !== null);
+
     if (seed !== undefined) {
       this.#url = seed;
     }
   }
 
-  static open(options: OpenRabbitHoleProxyOptions): RabbitHoleProxySession {
+  static open(options: OpenRabbitHoleProxyOptions) {
     return new RabbitHoleProxySession(options);
   }
 
-  get id(): string {
+  get id() {
     return this.#id;
   }
 
-  get chatId(): string {
+  get chatId() {
     return this.#chatId;
   }
 
-  get topic(): string | null {
+  get topic() {
     return this.#topic;
   }
 
-  get startedAt(): number {
+  get startedAt() {
     return this.#startedAt;
   }
 
-  get status(): RabbitHoleStatus {
+  get status() {
     return this.#status;
   }
 
-  get proxyToken(): string {
+  get proxyToken() {
     return this.#proxyToken;
   }
 
-  getState(): RabbitHoleState {
+  getState() {
     return {
       canGoBack: false,
       canGoForward: false,
@@ -157,7 +156,7 @@ export class RabbitHoleProxySession {
     };
   }
 
-  getVisits(): readonly RabbitHoleVisit[] {
+  getVisits() {
     return this.#visits;
   }
 
@@ -166,20 +165,21 @@ export class RabbitHoleProxySession {
    * sending them on every activity heartbeat made the trail payload grow with
    * the session. The digest still reads the full visits via `getVisits()`.
    */
-  getVisitsForDisplay(): readonly RabbitHoleVisit[] {
+  getVisitsForDisplay() {
     return this.#visits.map((visit) => ({ ...visit, excerpt: "" }));
   }
 
-  getNotes(): readonly RabbitHoleNote[] {
+  getNotes() {
     return this.#notes;
   }
 
-  getHighlights(): readonly RabbitHoleHighlight[] {
+  getHighlights() {
     return this.#highlights;
   }
 
-  subscribe(listener: (event: RabbitHoleEvent) => void): () => void {
+  subscribe(listener: (event: RabbitHoleEvent) => void) {
     this.#listeners.add(listener);
+
     return () => {
       this.#listeners.delete(listener);
     };
@@ -191,38 +191,43 @@ export class RabbitHoleProxySession {
    * even if page JavaScript never runs, and the tracker refines it with the
    * rendered title, visible text and scroll position.
    */
-  recordPage(input: RecordPageInput): void {
+  recordPage(input: RecordPageInput) {
     if (this.#status === "ended") {
       return;
     }
+
     const url = input.url.trim().slice(0, 4000);
+
     if (!/^https?:/iu.test(url)) {
       return;
     }
 
     const now = Date.now();
     const active = this.#activeVisit;
+
     if (active !== null && active.url === url) {
       mergeVisit(active, input, now);
       this.#url = url;
       const title = normalizeTitle(input.title);
+
       if (title !== "") {
         this.#title = title;
       }
+
       this.#loading = false;
       this.#emitState();
       this.#emitVisits();
+
       return;
     }
 
-    // Fold a quick back/forward revisit into the same visit instead of
-    // flooding the trail with one-second duplicates.
     const recent = this.#visits.findLast(
       (candidate) =>
         candidate !== active &&
         candidate.url === url &&
         now - (candidate.leftAt ?? now) < 4000
     );
+
     if (recent !== undefined) {
       this.#finishActiveVisit(now);
       recent.leftAt = null;
@@ -233,10 +238,12 @@ export class RabbitHoleProxySession {
       this.#loading = false;
       this.#emitState();
       this.#emitVisits();
+
       return;
     }
 
     this.#finishActiveVisit(now);
+
     const visit: MutableVisit = {
       dwellMs: 0,
       enteredAt: now,
@@ -248,6 +255,7 @@ export class RabbitHoleProxySession {
       title: normalizeTitle(input.title),
       url,
     };
+
     this.#visits.push(visit);
     this.#activeVisit = visit;
     this.#url = url;
@@ -257,7 +265,7 @@ export class RabbitHoleProxySession {
     this.#emitVisits();
   }
 
-  addHighlight(quote: string): RabbitHoleHighlight {
+  addHighlight(quote: string) {
     const highlight: RabbitHoleHighlight = {
       at: Date.now(),
       id: createHighlightId(),
@@ -265,39 +273,47 @@ export class RabbitHoleProxySession {
       title: this.#title,
       url: this.#url,
     };
+
     this.#highlights.push(highlight);
+
     return highlight;
   }
 
-  addNote(note: {
-    readonly text: string;
-    readonly reply?: string;
-  }): RabbitHoleNote {
-    const entry: RabbitHoleNote = {
+  addNote(note: { readonly text: string; readonly reply?: string }) {
+    const baseEntry: RabbitHoleNote = {
       at: Date.now(),
       id: createNoteId(),
       text: note.text,
       title: this.#title,
       url: this.#url,
-      ...(note.reply === undefined ? {} : { reply: note.reply }),
     };
+
+    const entry: RabbitHoleNote =
+      note.reply === undefined
+        ? baseEntry
+        : { ...baseEntry, reply: note.reply };
+
     this.#notes.push(entry);
     this.#emit({ notes: this.#notes, type: "notes" });
+
     return entry;
   }
 
-  currentPageExcerpt(limit = 1600): string {
+  currentPageExcerpt(limit = 1600) {
     const active = this.#activeVisit;
+
     if (active === null) {
       return "";
     }
+
     return active.excerpt.slice(0, limit);
   }
 
-  end(): void {
+  end() {
     if (this.#status === "ended") {
       return;
     }
+
     this.#status = "ended";
     this.#loading = false;
     this.#finishActiveVisit(Date.now());
@@ -306,32 +322,34 @@ export class RabbitHoleProxySession {
     this.#emit({ type: "ended" });
   }
 
-  close(): void {
+  close() {
     this.end();
   }
 
-  #finishActiveVisit(now: number): void {
+  #finishActiveVisit(now: number) {
     const active = this.#activeVisit;
+
     if (active === null) {
       return;
     }
+
     active.leftAt = now;
     active.dwellMs = Math.max(0, now - active.enteredAt);
     this.#activeVisit = null;
     this.#emitVisits();
   }
 
-  #emit(event: RabbitHoleEvent): void {
+  #emit(event: RabbitHoleEvent) {
     for (const listener of this.#listeners) {
       listener(event);
     }
   }
 
-  #emitState(): void {
+  #emitState() {
     this.#emit({ state: this.getState(), type: "state" });
   }
 
-  #emitVisits(): void {
+  #emitVisits() {
     this.#emit({ type: "visits", visits: this.getVisitsForDisplay() });
   }
 }

@@ -35,11 +35,9 @@ export interface GenerateTextChatTitleComposerConfig {
 
 export function createGenerateTextChatTitleComposer(
   config: GenerateTextChatTitleComposerConfig
-): ChatTitleComposerContract {
+) {
   return {
-    compose: (
-      request: ChatTitleCompositionRequest
-    ): Effect.Effect<ChatTitleCompositionResult, TitleCompositionFailed> =>
+    compose: (request: ChatTitleCompositionRequest) =>
       Effect.gen(function* composeTitle() {
         const model = yield* config.resolveChatModel.pipe(
           Effect.catchTag("ModelCredentialRequired", (credentialFailure) =>
@@ -51,6 +49,7 @@ export function createGenerateTextChatTitleComposer(
             )
           )
         );
+
         const structuredTitle: ChatTitleCompositionResult =
           yield* Effect.tryPromise({
             catch: (cause: unknown) =>
@@ -71,10 +70,12 @@ export function createGenerateTextChatTitleComposer(
                   `User request:\n${request.userText.slice(0, 2000)}\n\n` +
                   `Assistant reply (excerpt):\n${request.assistantText.slice(0, 2000)}`,
               });
+
               return generationResult.output;
             },
           });
+
         return structuredTitle;
       }),
-  };
+  } satisfies ChatTitleComposerContract;
 }

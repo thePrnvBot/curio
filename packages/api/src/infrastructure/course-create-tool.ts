@@ -2,7 +2,10 @@ import { tool } from "ai";
 import type { ToolSet } from "ai";
 import { z } from "zod";
 
-import { COURSE_LESSON_KIND_DETAILS } from "../domain/course";
+import {
+  COURSE_LESSON_KIND_DETAILS,
+  COURSE_LESSON_KINDS,
+} from "../domain/course";
 import type { CourseLessonKind } from "../domain/course";
 import { normalizeModuleKinds } from "../domain/learning-preferences";
 import { lessonContentSchema } from "../domain/lesson-content";
@@ -11,10 +14,6 @@ import type { LessonContentToolPayload } from "../domain/lesson-content";
 export const CREATE_COURSE_TOOL_NAME = "create_course";
 export const CREATE_LESSON_TOOL_NAME = "create_lesson";
 
-/**
- * One create_lesson call per lesson leaves 10 of the Director's 60 generation
- * steps for scaffold creation, research, retries and the final response.
- */
 const MAX_COURSE_LESSONS = 50;
 
 export interface CourseToolOptions {
@@ -86,15 +85,14 @@ export function createCourseTool(
     ) => Promise<CourseScaffoldToolResult>;
   },
   options: CourseToolOptions = {}
-): ToolSet {
-  // The learner's settings decide which module kinds a course may contain. The
-  // enum is the hard guard: a disabled kind fails validation before anything is
-  // written, so the Director has to re-plan with an allowed one.
+) {
   const moduleKinds = normalizeModuleKinds(options.moduleKinds);
-  const allowedKinds = moduleKinds as [CourseLessonKind, ...CourseLessonKind[]];
+  const allowedKindSet = new Set(moduleKinds);
+
   const kindMenu = moduleKinds
     .map((kind) => `'${kind}' (${COURSE_LESSON_KIND_DETAILS[kind].summary})`)
     .join(", ");
+
   return {
     [CREATE_COURSE_TOOL_NAME]: tool({
       description:
@@ -108,7 +106,7 @@ export function createCourseTool(
         "Immediately afterwards call create_lesson once per lesson id IN ORDER, " +
         "passing the finished content for that lesson each time, until every " +
         "lesson is filled; then tell the user the course is ready in the Courses tab.",
-      execute: (input) => chunks.createScopedCourseScaffold(input),
+      execute: async (input) => await chunks.createScopedCourseScaffold(input),
       inputSchema: z
         .object({
           description: z
@@ -123,7 +121,8 @@ export function createCourseTool(
                   .array(
                     z.object({
                       kind: z
-                        .enum(allowedKinds)
+                        .enum(COURSE_LESSON_KINDS)
+                        .refine((value) => allowedKindSet.has(value))
                         .describe(
                           `How this lesson will be delivered; one of: ${moduleKinds.join(", ")}`
                         ),
@@ -161,6 +160,7 @@ export function createCourseTool(
             (total, section) => total + section.lessons.length,
             0
           );
+
           if (lessonCount > MAX_COURSE_LESSONS) {
             refineContext.addIssue({
               code: "custom",
@@ -187,12 +187,17 @@ export function createCourseTool(
         "as content.videoUrl. Never invent or guess a YouTube id. " +
         "Write narration as plain spoken sentences without markdown, backticks " +
         "or literal operator symbols.",
-      execute: (input) => {
-        const content =
-          typeof input.content === "string"
-            ? lessonContentSchema.parse(JSON.parse(input.content) as unknown)
-            : input.content;
-        return chunks.createScopedCourseLesson({ ...input, content });
+      execute: async (input) => {
+        const parsedString = z.string().safeParse(input.content);
+        let parsedPayload: unknown = input.content;
+
+        if (parsedString.success) {
+          parsedPayload = JSON.parse(parsedString.data);
+        }
+
+        const content = lessonContentSchema.parse(parsedPayload);
+
+        return await chunks.createScopedCourseLesson({ ...input, content });
       },
       inputSchema: z.object({
         content: z.union([lessonContentSchema, z.string()]),
@@ -200,5 +205,5 @@ export function createCourseTool(
         lessonId: z.string().min(1).max(64),
       }),
     }),
-  };
+  } satisfies ToolSet;
 }

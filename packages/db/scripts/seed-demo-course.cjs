@@ -7,10 +7,13 @@ async function main() {
   const userRows = await client.query(
     'SELECT id FROM "user" ORDER BY created_at LIMIT 1'
   );
+
   const owner = userRows.rows.at(0);
+
   if (!owner) {
     console.log("NO USER FOUND");
     await client.end();
+
     return;
   }
 
@@ -50,6 +53,7 @@ async function main() {
       },
     ],
   };
+
   const lessonTwo = {
     kind: "recap",
     questions: [
@@ -86,11 +90,12 @@ async function main() {
   const after = await client.query(
     "SELECT (SELECT COUNT(*) FROM course) courses, (SELECT COUNT(*) FROM course_lesson) lessons"
   );
+
   console.log("seeded for user", owner.id, JSON.stringify(after.rows[0]));
   await client.end();
 }
 
-(async () => {
+void (async () => {
   try {
     await main();
   } catch (error) {

@@ -30,34 +30,36 @@ export function resolveProviderCredential({
   baseUrl,
   existingSettings,
   provider,
-}: ProviderCredentialInput): ProviderCredentialResolution {
+}: ProviderCredentialInput) {
+  const okResolution: ProviderCredentialResolution = { ok: true };
+
   if (provider === "openai") {
-    // The fixed OpenAI host may legitimately use the server key.
-    return { ok: true };
+    return okResolution;
   }
 
-  if (typeof apiKey === "string" && apiKey.trim() !== "") {
-    return { ok: true };
+  if (apiKey !== null && apiKey !== undefined && apiKey.trim() !== "") {
+    return okResolution;
   }
 
   if (apiKey === undefined) {
     const savedKeyIsUsable =
       existingSettings !== null &&
       existingSettings.provider === "openai-compatible" &&
-      typeof existingSettings.apiKey === "string" &&
+      existingSettings.apiKey !== null &&
       existingSettings.apiKey.trim() !== "";
+
     if (savedKeyIsUsable) {
-      return { ok: true };
+      return okResolution;
     }
   }
 
-  // `null` is an explicit clear, and a string with only whitespace is not a
-  // credential. Neither may leave a custom endpoint pointing at the server key.
-  return {
+  const errorResolution: ProviderCredentialResolution = {
     error: new ModelCredentialRequired({
       baseUrl: baseUrl ?? "",
       provider,
     }),
     ok: false,
   };
+
+  return errorResolution;
 }

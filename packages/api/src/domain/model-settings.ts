@@ -9,7 +9,7 @@ export class ModelOperationFailed extends Data.TaggedError(
   readonly operation: string;
   readonly cause: unknown;
 }> {
-  override get message(): string {
+  override get message() {
     return `Model settings operation "${this.operation}" failed: ${describeCause(
       this.cause
     )}`;
@@ -27,7 +27,7 @@ export class ModelCredentialRequired extends Data.TaggedError(
   readonly provider: string;
   readonly baseUrl: string;
 }> {
-  override get message(): string {
+  override get message() {
     return `A personal API key is required for the custom ${this.provider} endpoint ${this.baseUrl}.`;
   }
 }

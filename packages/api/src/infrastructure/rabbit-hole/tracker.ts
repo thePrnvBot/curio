@@ -21,11 +21,11 @@ export interface TrackerOptions {
   readonly token: string;
 }
 
-function jsLiteral(value: string): string {
+function jsLiteral(value: string) {
   return JSON.stringify(value).replaceAll("<", "\\u003c");
 }
 
-export function buildTrackerScript(options: TrackerOptions): string {
+export function buildTrackerScript(options: TrackerOptions) {
   return `(() => {
   "use strict";
   const SESSION = ${jsLiteral(options.sessionId)};

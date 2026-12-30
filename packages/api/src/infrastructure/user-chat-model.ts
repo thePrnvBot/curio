@@ -2,8 +2,14 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel } from "ai";
 import { Effect } from "effect";
+import { z } from "zod";
 
 import { ModelCredentialRequired } from "../domain/model-settings";
+
+const compatibleCredentialsSchema = z.object({
+  apiKey: z.string().refine((value) => value.trim() !== ""),
+  baseUrl: z.string().refine((value) => value.trim() !== ""),
+});
 
 export interface OpenAiChatModelConfig {
   readonly model: string;
@@ -62,31 +68,32 @@ export function createUserChatModel(
   settings: UserChatModelConfig,
   chatId: string,
   fallbacks?: ServerFallbacks
-): Effect.Effect<LanguageModel, ModelCredentialRequired> {
+) {
   if (settings.provider === "openai") {
     if (fallbacks === undefined) {
-      // Programming error (miscomposed server layer), not a user-facing
-      // failure: die so it is loud in the logs instead of answerable.
       return Effect.die(
         new Error("The fixed OpenAI provider requires server fallbacks")
       );
     }
-    return Effect.sync(() =>
-      createOpenAI({
-        apiKey: settings.apiKey ?? fallbacks.serverOpenAiApiKey,
-      })(settings.model)
-    );
+
+    const modelEffect: Effect.Effect<LanguageModel, ModelCredentialRequired> =
+      Effect.sync(() =>
+        createOpenAI({
+          apiKey: settings.apiKey ?? fallbacks.serverOpenAiApiKey,
+        })(settings.model)
+      );
+
+    return modelEffect;
   }
 
-  if (
-    typeof settings.apiKey !== "string" ||
-    settings.apiKey.trim() === "" ||
-    typeof settings.baseUrl !== "string" ||
-    settings.baseUrl.trim() === ""
-  ) {
+  const compatibleCredentials = compatibleCredentialsSchema.safeParse(settings);
+
+  if (!compatibleCredentials.success) {
+    const parsedBaseUrl = z.string().safeParse(settings.baseUrl);
+
     return Effect.fail(
       new ModelCredentialRequired({
-        baseUrl: typeof settings.baseUrl === "string" ? settings.baseUrl : "",
+        baseUrl: parsedBaseUrl.success ? parsedBaseUrl.data : "",
         provider: settings.provider,
       })
     );
@@ -100,6 +107,7 @@ export function createUserChatModel(
       includeUsage: true,
       name: "curio-openai-compatible",
     });
+
     return compatible.chatModel(settings.model);
   });
 }

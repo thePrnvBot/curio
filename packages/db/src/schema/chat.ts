@@ -28,7 +28,6 @@ export const chat = pgTable(
       .notNull(),
   },
   (table) => [
-    // Sidebar list: a user's chats, most recently active first.
     index("chat_userId_updatedAt_idx").on(table.userId, table.updatedAt.desc()),
   ]
 );
@@ -40,19 +39,12 @@ export const chatMessage = pgTable(
     chatId: text("chat_id")
       .notNull()
       .references(() => chat.id, { onDelete: "cascade" }),
-    // Plain text by design: readers degrade unknown legacy roles instead of
-    // rejecting the row, so no CHECK constraint here (same rationale for
-    // chat_run.status and course_lesson.kind).
     role: text("role").notNull(),
     parts: jsonb("parts").$type<UIMessage["parts"]>().notNull(),
-    // 0-based position within the chat, rewritten by the store on every
-    // message replace so ordering no longer leans on timestamps.
     seq: integer("seq").notNull().default(0),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [
-    // Transcript load: one chat's messages in seq order. `created_at` and id
-    // only break ties for rows written before seq existed.
     index("chat_message_chatId_seq_idx").on(table.chatId, table.seq),
   ]
 );
@@ -81,19 +73,13 @@ export const chatRun = pgTable(
       .notNull(),
   },
   (table) => [
-    // Run history: a chat's runs, newest first.
     index("chat_run_chatId_createdAt_idx").on(
       table.chatId,
       table.createdAt.desc()
     ),
-    // Two submits racing for the same chat must not both start a run. The
-    // database is the arbiter: a second `running` row violates the index.
     uniqueIndex("chat_run_one_running_per_chat_idx")
       .on(table.chatId)
       .where(sql`${table.status} = 'running'`),
-    // Boot sweep: stalled-run detection scans `status = 'running'` with an
-    // `updated_at` older than the liveness cutoff. Partial, so finished
-    // runs never bloat it.
     index("chat_run_running_updatedAt_idx")
       .on(table.updatedAt)
       .where(sql`${table.status} = 'running'`),
@@ -116,8 +102,6 @@ export const chatRunChunk = pgTable(
     chunk: jsonb("chunk").$type<UIMessageChunk>().notNull(),
   },
   (table) => [
-    // Chunk order is replay order: a duplicated (run, seq) would corrupt
-    // the transcript, so the database enforces it.
     uniqueIndex("chat_run_chunk_runId_seq_idx").on(table.runId, table.seq),
   ]
 );

@@ -6,7 +6,7 @@ export class WebSearchFailed extends Data.TaggedError("WebSearchFailed")<{
   readonly operation: string;
   readonly cause: unknown;
 }> {
-  override get message(): string {
+  override get message() {
     return `Web search failed while ${this.operation}: ${describeCause(this.cause)}`;
   }
 }

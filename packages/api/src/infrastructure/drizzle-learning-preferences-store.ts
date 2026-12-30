@@ -7,10 +7,7 @@ import {
   normalizeModuleKinds,
   LearningPreferencesOperationFailed,
 } from "../domain/learning-preferences";
-import type {
-  LearningPreferencesStoreContract,
-  LearningPreferencesRecord,
-} from "../services/learning-preferences-store";
+import type { LearningPreferencesStoreContract } from "../services/learning-preferences-store";
 import { withStoreError } from "./store-errors";
 
 const withLearningError = (operation: string) =>
@@ -24,21 +21,17 @@ const preferencesSelection = {
   moduleKinds: userLearningPreferences.moduleKinds,
 } as const;
 
-/** Stored text rows are untrusted (older builds, manual edits): keep only
- * module kinds the product still ships, defaulting to all of them. */
 function toRecord(row: {
   readonly customInstructions: string;
   readonly moduleKinds: readonly string[];
-}): LearningPreferencesRecord {
+}) {
   return {
     customInstructions: row.customInstructions,
     moduleKinds: normalizeModuleKinds(row.moduleKinds),
   };
 }
 
-export function createDrizzleLearningPreferencesStore(
-  database: Database
-): LearningPreferencesStoreContract {
+export function createDrizzleLearningPreferencesStore(database: Database) {
   return {
     get: (userId) =>
       withLearningError("getLearningPreferences")(
@@ -60,6 +53,7 @@ export function createDrizzleLearningPreferencesStore(
       withLearningError("setLearningPreferences")(
         Effect.tryPromise(async () => {
           const storedKinds = normalizeModuleKinds(moduleKinds);
+
           const insertedRows = await database
             .insert(userLearningPreferences)
             .values({ customInstructions, moduleKinds: storedKinds, userId })
@@ -68,12 +62,15 @@ export function createDrizzleLearningPreferencesStore(
               target: userLearningPreferences.userId,
             })
             .returning(preferencesSelection);
+
           const insertedRow = insertedRows.at(0);
+
           if (insertedRow === undefined) {
             throw new Error("Learning preferences upsert returned no rows");
           }
+
           return toRecord(insertedRow);
         })
       ),
-  };
+  } satisfies LearningPreferencesStoreContract;
 }

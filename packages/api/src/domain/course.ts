@@ -8,8 +8,11 @@ import type { CourseOperationFailed } from "./course-operation-failed";
 import type { LessonNotFound } from "./lesson-not-found";
 
 export { BadgeNotFound } from "./badge-not-found";
+
 export { CourseNotFound } from "./course-not-found";
+
 export { CourseOperationFailed } from "./course-operation-failed";
+
 export { LessonNotFound } from "./lesson-not-found";
 
 export const COURSE_LESSON_KINDS = [
@@ -51,17 +54,12 @@ export const COURSE_LESSON_KIND_DETAILS: Record<
  * legacy values; anything outside the union degrades to `cards` rather than
  * failing the whole operation. `safeParse` keeps the coercion a validated
  * parse instead of chaining a promise-shaped `.catch()`. */
-export function normalizeLessonKind(kind: unknown): CourseLessonKind {
+export function normalizeLessonKind(kind: string) {
   const parsed = lessonKindSchema.safeParse(kind);
+
   return parsed.success ? parsed.data : "cards";
 }
 
-/** Lookup failures callers may legitimately need to tell apart from storage
- * failures (routers answer these with 404): the tags the three tagged classes
- * above carry, checked with the Predicate module helpers instead of a hand
- * rolled `instanceof` chain. Store error wrappers preserve failures matching
- * this guard instead of flattening them into a generic
- * `CourseOperationFailed`. */
 const COURSE_LOOKUP_FAILURE_TAGS = [
   "CourseNotFound",
   "LessonNotFound",
@@ -102,7 +100,7 @@ export type CourseStatus = "active" | "completed";
 
 /** Storage holds plain text; anything outside the closed set is treated as
  * active rather than leaking an untyped status to the UI. */
-export function normalizeCourseStatus(status: string): CourseStatus {
+export function normalizeCourseStatus(status: string) {
   return status === "completed" ? "completed" : "active";
 }
 
@@ -132,7 +130,6 @@ export interface CourseBadgeRecord {
   readonly earnedAt: string;
 }
 
-/* ------------------------- chunked course streaming ------------------------- */
 
 /** Outline-level plan (no lesson content) that opens the streamed flow. */
 export interface CourseChunkPlanSection {

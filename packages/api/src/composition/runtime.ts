@@ -55,6 +55,7 @@ function buildCurioLayer(dependencies: CurioApiDependencies) {
     ChatModelProvider,
     dependencies.chatModelProvider
   );
+
   const courseStoreLayer = Layer.succeed(CourseStore, dependencies.courseStore);
 
   const chatTitleComposerLayer = Layer.provide(
@@ -62,9 +63,8 @@ function buildCurioLayer(dependencies: CurioApiDependencies) {
       ChatTitleComposer,
       Effect.gen(function* makeTitleComposer() {
         const modelProvider = yield* ChatModelProvider;
+
         return createGenerateTextChatTitleComposer({
-          // One composed effect per title generation; reusable and scoped to
-          // the title-generation conversation id.
           resolveChatModel: modelProvider.getChatModel(TITLE_MODEL_SCOPE_ID),
         });
       })
@@ -77,6 +77,7 @@ function buildCurioLayer(dependencies: CurioApiDependencies) {
       ArtifactGenerator,
       Effect.gen(function* makeArtifactGenerator() {
         const modelProvider = yield* ChatModelProvider;
+
         return createGenerateTextArtifactGenerator({
           resolveChatModel: modelProvider.getChatModel(ARTIFACT_MODEL_SCOPE_ID),
         });
@@ -91,6 +92,7 @@ function buildCurioLayer(dependencies: CurioApiDependencies) {
       Effect.gen(function* makeLessonGenerator() {
         const courseStore = yield* CourseStore;
         const modelProvider = yield* ChatModelProvider;
+
         return createCourseStoreLessonGenerator({
           courseStore,
           generateLessonContent: createGenerateTextLessonContent({
@@ -113,6 +115,7 @@ function buildCurioLayer(dependencies: CurioApiDependencies) {
       LessonCompletion,
       Effect.gen(function* makeLessonCompletion() {
         const courseStore = yield* CourseStore;
+
         return createCourseStoreLessonCompletion({ courseStore });
       })
     ),
@@ -136,8 +139,6 @@ function buildCurioLayer(dependencies: CurioApiDependencies) {
   );
 }
 
-export function createCurioRuntime(
-  dependencies: CurioApiDependencies
-): CurioRuntime {
+export function createCurioRuntime(dependencies: CurioApiDependencies) {
   return ManagedRuntime.make(buildCurioLayer(dependencies));
 }

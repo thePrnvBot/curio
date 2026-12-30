@@ -1,18 +1,10 @@
 import type {
-  RabbitHoleDigestResult,
   RabbitHoleHighlight,
   RabbitHoleNote,
-  RabbitHolePageSummary,
   RabbitHoleStats,
   RabbitHoleVisit,
 } from "./types";
 
-/**
- * Deterministic session digest. This is the always-available baseline: it is
- * built without a model so a failed model call can never lose the session.
- * The end-of-session route may replace `digest` with a model-written version
- * grounded in exactly this text.
- */
 
 const MAX_DIGEST_CHARS = 14_000;
 const MIN_EXCERPT_CHARS = 120;
@@ -28,21 +20,25 @@ export interface RabbitHoleDigestInput {
   readonly visits: readonly RabbitHoleVisit[];
 }
 
-function oneLine(value: string, limit: number): string {
+function oneLine(value: string, limit: number) {
   const normalized = value.replaceAll(/\s+/gu, " ").trim();
+
   if (normalized.length <= limit) {
     return normalized;
   }
+
   return `${normalized.slice(0, Math.max(0, limit - 1)).trimEnd()}…`;
 }
 
-function uniqueMediaCount(visits: readonly RabbitHoleVisit[]): number {
+function uniqueMediaCount(visits: readonly RabbitHoleVisit[]) {
   const urls = new Set<string>();
+
   for (const visit of visits) {
     for (const media of visit.media) {
       urls.add(media.url);
     }
   }
+
   return urls.size;
 }
 
@@ -50,7 +46,7 @@ function pageSummaries(
   visits: readonly RabbitHoleVisit[],
   notes: readonly RabbitHoleNote[],
   highlights: readonly RabbitHoleHighlight[]
-): readonly RabbitHolePageSummary[] {
+) {
   return visits.map((visit) => ({
     dwellMs: visit.dwellMs,
     highlightCount: highlights.filter((entry) => entry.url === visit.url)
@@ -64,30 +60,33 @@ function pageSummaries(
   }));
 }
 
-/** `12 min` / `48 sec` for the header line. */
-function describeDuration(durationMs: number): string {
+function describeDuration(durationMs: number) {
   const minutes = Math.round(durationMs / 60_000);
+
   if (minutes >= 1) {
     return `${minutes} min`;
   }
+
   return `${Math.max(0, Math.round(durationMs / 1000))} sec`;
 }
 
-function percent(value: number): string {
+function percent(value: number) {
   return `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%`;
 }
 
-function excerptLimitFor(visitCount: number): number {
+function excerptLimitFor(visitCount: number) {
   if (visitCount === 0) {
     return MIN_EXCERPT_CHARS;
   }
+
   const budget = Math.floor(
     (MAX_DIGEST_CHARS - NOTES_RESERVE_CHARS) / visitCount
   );
+
   return Math.min(MAX_EXCERPT_CHARS, Math.max(MIN_EXCERPT_CHARS, budget));
 }
 
-function rabbitHoleUrlLabel(url: string): string {
+function rabbitHoleUrlLabel(url: string) {
   try {
     return new URL(url).hostname.replace(/^www\./u, "");
   } catch {
@@ -101,47 +100,56 @@ function visitSection(
   excerptLimit: number,
   notes: readonly RabbitHoleNote[],
   highlights: readonly RabbitHoleHighlight[]
-): string {
+) {
   const title = oneLine(
     visit.title === "" ? rabbitHoleUrlLabel(visit.url) : visit.title,
     160
   );
+
   const lines: string[] = [
     `### ${index + 1}. ${title}`,
     visit.url,
     `Time on page: ${describeDuration(visit.dwellMs)} · scrolled ${percent(visit.scrollDepth)}`,
   ];
+
   if (visit.excerpt !== "") {
     lines.push(`> ${oneLine(visit.excerpt, excerptLimit)}`);
   }
+
   if (visit.media.length > 0) {
     const media = visit.media
       .slice(0, 6)
       .map((entry) => `${entry.kind}: ${entry.title ?? entry.url}`)
       .join("; ");
+
     lines.push(`Media: ${media}`);
   }
+
   const visitNotes = notes.filter((note) => note.url === visit.url);
+
   for (const note of visitNotes) {
     lines.push(`Learner note: ${oneLine(note.text, 500)}`);
   }
+
   const visitHighlights = highlights.filter(
     (highlight) => highlight.url === visit.url
   );
+
   for (const highlight of visitHighlights) {
     lines.push(`Highlighted: “${oneLine(highlight.quote, 400)}”`);
   }
+
   return lines.join("\n");
 }
 
 /** Builds the digest text plus the numbers the wrap-up card shows. */
-export function buildRabbitHoleDigest(
-  input: RabbitHoleDigestInput
-): RabbitHoleDigestResult {
+export function buildRabbitHoleDigest(input: RabbitHoleDigestInput) {
   const visits = input.visits.filter(
     (visit) => visit.url !== "" && !visit.url.startsWith("about:")
   );
+
   const visitedUrls = new Set(visits.map((visit) => visit.url));
+
   const stats: RabbitHoleStats = {
     durationMs: Math.max(0, input.endedAt - input.startedAt),
     highlights: input.highlights.length,
@@ -161,6 +169,7 @@ export function buildRabbitHoleDigest(
   }
 
   const excerptLimit = excerptLimitFor(visits.length);
+
   const header = [
     `# Rabbit Hole — ${oneLine(input.topic ?? "open exploration", 160)}`,
     "",
@@ -178,11 +187,13 @@ export function buildRabbitHoleDigest(
   const notesOutsideTrail = input.notes.filter(
     (note) => !visitedUrls.has(note.url)
   );
+
   const highlightsOutsideTrail = input.highlights.filter(
     (highlight) => !visitedUrls.has(highlight.url)
   );
 
   const extras: string[] = [];
+
   if (notesOutsideTrail.length > 0) {
     extras.push(
       [
@@ -193,6 +204,7 @@ export function buildRabbitHoleDigest(
       ].join("\n")
     );
   }
+
   if (highlightsOutsideTrail.length > 0) {
     extras.push(
       [
@@ -210,6 +222,7 @@ export function buildRabbitHoleDigest(
     sections,
     ...(extras.length === 0 ? [] : [extras.join("\n\n")]),
   ].join("\n\n");
+
   return {
     digest:
       digest.length <= MAX_DIGEST_CHARS
@@ -230,7 +243,7 @@ export function buildRabbitHoleFollowUpPrompt({
   readonly digest: string;
   readonly takeaways: string;
   readonly target: "recap" | "course";
-}): string {
+}) {
   const takeawayBlock =
     takeaways.trim() === ""
       ? "No explicit takeaways: focus on the thread I actually followed and the pages I spent the most time on."

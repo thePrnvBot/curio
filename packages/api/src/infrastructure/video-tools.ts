@@ -12,7 +12,7 @@ import type { LessonVideo } from "./lesson-video-search";
 export const FIND_VIDEO_TOOL_NAME = "find_video";
 export const VERIFY_VIDEO_TOOL_NAME = "verify_video";
 
-function toToolVideo(video: LessonVideo): Record<string, unknown> {
+function toToolVideo(video: LessonVideo) {
   return {
     channel: video.channel,
     description:
@@ -31,7 +31,7 @@ function toToolVideo(video: LessonVideo): Record<string, unknown> {
  * Director needs before writing a video lesson; `verify_video` re-checks the
  * URL it finally intends to embed.
  */
-export function createVideoTools(): ToolSet {
+export function createVideoTools() {
   return {
     [FIND_VIDEO_TOOL_NAME]: tool({
       description:
@@ -81,5 +81,5 @@ export function createVideoTools(): ToolSet {
           ),
       }),
     }),
-  };
+  } satisfies ToolSet;
 }

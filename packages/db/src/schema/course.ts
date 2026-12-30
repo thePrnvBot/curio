@@ -129,7 +129,6 @@ export const course = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
-    // "active" until the user finishes or discards it
     status: text("status").notNull().default("active"),
     lessonCount: integer("lesson_count").notNull().default(0),
     completedLessonCount: integer("completed_lesson_count")
@@ -142,7 +141,6 @@ export const course = pgTable(
       .notNull(),
   },
   (table) => [
-    // Course list: a user's courses, most recently active first.
     index("course_userId_updatedAt_idx").on(
       table.userId,
       table.updatedAt.desc()
@@ -155,8 +153,6 @@ export const course = pgTable(
       "course_completed_lesson_count_nonnegative_check",
       sql`${table.completedLessonCount} >= 0`
     ),
-    // Legacy rows can predate this invariant, so the migration normalizes
-    // completed counts before the constraint lands.
     check(
       "course_completed_lte_lesson_count_check",
       sql`${table.completedLessonCount} <= ${table.lessonCount}`
@@ -177,7 +173,6 @@ export const courseSection = pgTable(
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [
-    // Section list: one course's sections in authored order.
     index("course_section_courseId_position_idx").on(
       table.courseId,
       table.position
@@ -192,36 +187,22 @@ export const courseLesson = pgTable(
     courseId: text("course_id")
       .notNull()
       .references(() => course.id, { onDelete: "cascade" }),
-    // Lessons created before sections existed are grouped into an implicit
-    // first section by the course detail reader (null sectionId), and a
-    // deleted section detaches its lessons back into that group instead of
-    // destroying them.
     sectionId: text("section_id").references(() => courseSection.id, {
       onDelete: "set null",
     }),
-    // 1-based display order within its section.
     position: integer("position").notNull(),
-    // Plain text by design: the reader degrades unknown legacy kinds
-    // instead of rejecting the row, so no CHECK constraint here (same
-    // rationale as chat_message.role).
     kind: text("kind").notNull(),
     title: text("title").notNull(),
     content: jsonb("content").$type<LessonContent>(),
-    // Set when the background generator fails for this lesson; cleared when
-    // a retry is scheduled or the content lands. Lets the course page show a
-    // retryable failure instead of pretending generation is still running.
     generationFailedAt: timestamp("generation_failed_at"),
     completedAt: timestamp("completed_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [
-    // Lesson list: one course's lessons in authored order.
     index("course_lesson_courseId_position_idx").on(
       table.courseId,
       table.position
     ),
-    // Detached lessons are re-read by section, so keep the set-null FK
-    // lookup cheap.
     index("course_lesson_sectionId_idx").on(table.sectionId),
     check("course_lesson_position_positive_check", sql`${table.position} > 0`),
   ]
@@ -241,16 +222,11 @@ export const courseBadge = pgTable(
     earnedAt: timestamp("earned_at").defaultNow().notNull(),
   },
   (table) => [
-    // Badge shelf: a user's badges, newest first.
     index("course_badge_userId_earnedAt_idx").on(
       table.userId,
       table.earnedAt.desc()
     ),
-    // Badges survive their course (set-null FK); course-only lookups —
-    // "has this course been earned?" — go through this index, since the
-    // (user_id, course_id) unique index does not serve them.
     index("course_badge_courseId_idx").on(table.courseId),
-    // A course is earned once; repeated completion must not mint duplicates.
     uniqueIndex("course_badge_user_course_idx").on(
       table.userId,
       table.courseId

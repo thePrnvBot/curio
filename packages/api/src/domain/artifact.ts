@@ -1,6 +1,5 @@
 export { ArtifactGenerationFailed } from "./artifact-generation-failed";
 
-/// -------------------- generation --------------------
 export interface GeneratedArtifactBrief {
   /** Human-facing artifact title. */
   readonly title: string;
@@ -14,7 +13,6 @@ export interface GeneratedArtifactBrief {
   readonly summary: string;
 }
 
-/// -------------------- files --------------------
 
 /** Entry-filename extensions the artifact renderer knows, with their IANA
  * media types. Shared by the artifact tool and the chat renderer. */
@@ -31,18 +29,19 @@ export const MEDIA_TYPES_BY_EXTENSION = {
 
 export type KnownArtifactExtension = keyof typeof MEDIA_TYPES_BY_EXTENSION;
 
-/** Derives the media type from a filename's extension. */
-export function guessMediaTypeFromFilename(
-  filename: string
-): string | undefined {
-  const extension = filename.split(".").at(-1)?.toLowerCase();
-  if (extension === undefined || !(extension in MEDIA_TYPES_BY_EXTENSION)) {
-    return undefined;
-  }
-  return MEDIA_TYPES_BY_EXTENSION[extension as KnownArtifactExtension];
+function isKnownArtifactExtension(value: string): value is KnownArtifactExtension {
+  return Object.hasOwn(MEDIA_TYPES_BY_EXTENSION, value);
 }
 
-/// -------------------- interactive artifact checks --------------------
+/** Derives the media type from a filename's extension. */
+export function guessMediaTypeFromFilename(filename: string) {
+  const extension = filename.split(".").at(-1)?.toLowerCase();
+
+  return extension !== undefined && isKnownArtifactExtension(extension)
+    ? MEDIA_TYPES_BY_EXTENSION[extension]
+    : undefined;
+}
+
 
 /**
  * Artifacts are tools, not articles: a title plus one short instruction line.
@@ -52,7 +51,7 @@ export function guessMediaTypeFromFilename(
 export const MAX_ARTIFACT_COPY_CHARACTERS = 420;
 
 /** Visible text with scripts, styles, tags and entities removed. */
-export function visibleArtifactText(html: string): string {
+export function visibleArtifactText(html: string) {
   return html
     .replaceAll(/<(?<tag>script|style)\b[^>]*>[\s\S]*?<\/\k<tag>>/giu, " ")
     .replaceAll(/<[^>]+>/gu, " ")
@@ -62,9 +61,10 @@ export function visibleArtifactText(html: string): string {
 }
 
 /** An artifact must have a control and script; otherwise it is static copy. */
-export function isInteractiveArtifactHtml(html: string): boolean {
+export function isInteractiveArtifactHtml(html: string) {
   const hasControl = /<(?:input|button|select|textarea|canvas)\b/iu.test(html);
   const hasScript = /<script\b/iu.test(html);
+
   return hasControl && hasScript;
 }
 
@@ -73,14 +73,18 @@ export function isInteractiveArtifactHtml(html: string): boolean {
  * (`name--modifier`, `name__part`). Used to keep artifacts from collapsing
  * into card galleries and walls of identical buttons.
  */
-export function countArtifactClassUsage(html: string, name: string): number {
+export function countArtifactClassUsage(html: string, name: string) {
   let count = 0;
+
   for (const match of html.matchAll(/class\s*=\s*"(?<classes>[^"]*)"/giu)) {
     const classes = match.groups?.classes;
+
     if (classes === undefined) {
       continue;
     }
+
     const tokens = classes.split(/\s+/u);
+
     for (const token of tokens) {
       if (
         token === name ||
@@ -91,6 +95,7 @@ export function countArtifactClassUsage(html: string, name: string): number {
       }
     }
   }
+
   return count;
 }
 
@@ -100,14 +105,17 @@ export function countArtifactClassUsage(html: string, name: string): number {
  * These checks run both before the chat tool succeeds and inside the artifact
  * generator so a malformed layout is rejected instead of rendered.
  */
-export function findArtifactLayoutViolations(html: string): readonly string[] {
+export function findArtifactLayoutViolations(html: string) {
   const issues: string[] = [];
+
   if (countArtifactClassUsage(html, "page") === 0) {
     issues.push(
       'missing .page shell — wrap the tool in <main class="page"> (or .page--wide)'
     );
   }
+
   const toolbarCount = countArtifactClassUsage(html, "toolbar");
+
   if (toolbarCount === 0) {
     issues.push(
       'missing .toolbar — place the control row in a single <div class="toolbar">'
@@ -117,26 +125,33 @@ export function findArtifactLayoutViolations(html: string): readonly string[] {
       `found ${toolbarCount} .toolbar rows — keep exactly one .toolbar`
     );
   }
+
   const stageCount = countArtifactClassUsage(html, "stage");
+
   if (stageCount > 1) {
     issues.push(`found ${stageCount} .stage surfaces — keep one live .stage`);
   }
+
   const hasLiveSurface =
     stageCount > 0 ||
     countArtifactClassUsage(html, "readouts") > 0 ||
     countArtifactClassUsage(html, "trace") > 0 ||
     countArtifactClassUsage(html, "console") > 0;
+
   if (!hasLiveSurface) {
     issues.push(
       "missing live output — include a .stage, .readouts, .trace or .console"
     );
   }
+
   const h1Count = [...html.matchAll(/<h1\b/giu)].length;
+
   if (h1Count !== 1) {
     issues.push(
       `found ${h1Count} <h1> headings — include exactly one short <h1> title`
     );
   }
+
   return issues;
 }
 
@@ -235,22 +250,27 @@ const BANNED_ARTIFACT_PATTERNS: readonly BannedArtifactPattern[] = [
  * Design contract checks: no slop styles, no external assets or network,
  * no emoji, one inline script at the end of body, baseline tokens only.
  */
-export function findArtifactDesignViolations(html: string): readonly string[] {
+export function findArtifactDesignViolations(html: string) {
   const issues: string[] = [];
+
   for (const { message, pattern } of BANNED_ARTIFACT_PATTERNS) {
     if (pattern.test(html)) {
       issues.push(message);
     }
   }
+
   const scriptMatches = [...html.matchAll(/<script\b/giu)];
+
   if (scriptMatches.length > 1) {
     issues.push(
       `found ${scriptMatches.length} <script> tags — keep one plain inline <script> at the end of <body>`
     );
   }
+
   const scriptStart = html.search(/<script\b/iu);
   const bodyStart = html.search(/<body\b/iu);
   const bodyEnd = html.search(/<\/body\s*>/iu);
+
   if (
     scriptStart !== -1 &&
     ((bodyStart !== -1 && scriptStart < bodyStart) ||
@@ -260,44 +280,39 @@ export function findArtifactDesignViolations(html: string): readonly string[] {
       "the inline <script> must sit inside <body> at the end of the document"
     );
   }
+
   return issues;
 }
 
 /** Combined layout + design violations for one-line tool rejection copy. */
-export function findArtifactGuidelineViolations(
-  html: string
-): readonly string[] {
+export function findArtifactGuidelineViolations(html: string) {
   return [
     ...findArtifactLayoutViolations(html),
     ...findArtifactDesignViolations(html),
   ];
 }
 
-export function artifactGuidelineRejection(issues: readonly string[]): string {
+export function artifactGuidelineRejection(issues: readonly string[]) {
   return `Artifacts must follow Curio's strict layout and design contract. Fix every issue and retry:\n- ${issues.join("\n- ")}\nUse the .page shell, one short h1, one .toolbar, one live surface and only the baseline design tokens and primitives.`;
 }
 
 /** Artifacts should feel like instruments, not dashboards of cards. */
 export const MAX_ARTIFACT_CARDS = 2;
+
 /** Buttons are actions (start, stop, reset), not a grid of values. */
 export const MAX_ARTIFACT_BUTTONS = 4;
 
-/// -------------------- blocking dialog checks --------------------
 
-/**
- * Blocking dialogs do nothing inside the sandboxed artifact frame
- * (`allow-scripts allow-forms` carries no `allow-modals`), so a tool that
- * calls one looks frozen to the user. These names are not part of any
- * reasonable artifact vocabulary, so the scan is deliberately blunt.
- */
 const BLOCKING_DIALOG_PATTERN = /\b(?<fn>alert|confirm|prompt)\s*\(/giu;
 
 /** Blocking dialog calls found in the document, e.g. ["alert(", "confirm("]. */
-export function findBlockingDialogCalls(html: string): readonly string[] {
+export function findBlockingDialogCalls(html: string) {
   const found = new Set<string>();
+
   for (const match of html.matchAll(BLOCKING_DIALOG_PATTERN)) {
     found.add(`${match.groups?.fn ?? ""}(`);
   }
+
   return [...found];
 }
 
@@ -305,36 +320,35 @@ export function findBlockingDialogCalls(html: string): readonly string[] {
 export const BLOCKING_DIALOG_REJECTION =
   "Artifacts cannot use alert(), confirm() or prompt(): the sandboxed frame blocks them and the tool would look frozen to the user. Report the outcome inline instead — a .note beside the stage, or a .trace or .console entry.";
 
-/// -------------------- accessible name checks --------------------
 
 const CONTROL_OPEN_PATTERN =
   /<(?<tag>input|button|select|textarea)\b(?<attrs>[^>]*)>/giu;
 
-/** Attributes that name a control on their own. */
 const NAMING_ATTRIBUTE_PATTERN =
   /\b(?:aria-label|aria-labelledby|title)\s*=\s*["'\w]/iu;
 
-/** Input types whose own value (or alt text) is the accessible name. */
 const SELF_NAMED_INPUT_TYPES = new Set(["button", "image", "reset", "submit"]);
 
-/** Reads a single-token attribute (`type`, `id`, `for`, `value`, `alt`). */
-function controlAttribute(attrs: string, name: string): string | undefined {
+function controlAttribute(attrs: string, name: string) {
   const match = new RegExp(
     `\\b${name}\\s*=\\s*["']?(?<value>[\\w-]+)`,
     "iu"
   ).exec(attrs);
+
   return match?.groups?.value;
 }
 
-/** Every id that some `<label for="...">` in the document points at. */
-function labelForIds(html: string): ReadonlySet<string> {
+function labelForIds(html: string) {
   const ids = new Set<string>();
+
   for (const open of html.matchAll(/<label\b[^>]*>/giu)) {
     const target = controlAttribute(open[0], "for");
+
     if (target !== undefined) {
       ids.add(target);
     }
   }
+
   return ids;
 }
 
@@ -343,59 +357,58 @@ interface LabelBoundary {
   readonly open: boolean;
 }
 
-/** Open/close label positions, used to tell whether a control sits inside a
- * wrapping `<label>` — the .switch and .slider patterns rely on it. */
-function labelBoundaries(html: string): readonly LabelBoundary[] {
+function labelBoundaries(html: string) {
   const boundaries: LabelBoundary[] = [];
+
   for (const match of html.matchAll(/<label\b[^>]*>|<\/label\s*>/giu)) {
     boundaries.push({
       at: match.index ?? 0,
       open: !match[0].startsWith("</"),
     });
   }
+
   return boundaries;
 }
 
-function isInsideLabel(
-  at: number,
-  boundaries: readonly LabelBoundary[]
-): boolean {
+function isInsideLabel(at: number, boundaries: readonly LabelBoundary[]) {
   let inside = false;
+
   for (const boundary of boundaries) {
     if (boundary.at >= at) {
       break;
     }
+
     inside = boundary.open;
   }
+
   return inside;
 }
 
-/** True when the element's text content (tags stripped) is non-empty. */
-function hasLabelledInnerText(
-  html: string,
-  from: number,
-  tag: string
-): boolean {
+function hasLabelledInnerText(html: string, from: number, tag: string) {
   const close = html.slice(from).search(new RegExp(`</${tag}\\s*>`, "iu"));
+
   if (close === -1) {
     return false;
   }
+
   const inner = html.slice(from, from + close);
+
   return inner.replaceAll(/<[^>]+>/gu, " ").trim().length > 0;
 }
 
-/** True when an input needs no accessible name of its own: hidden inputs
- * are not controls, and submit/image buttons name themselves via their
- * value or alt text. */
-function isInputExemptFromNaming(attrs: string): boolean {
+function isInputExemptFromNaming(attrs: string) {
   const type = controlAttribute(attrs, "type")?.toLowerCase() ?? "text";
+
   if (type === "hidden") {
     return true;
   }
+
   if (SELF_NAMED_INPUT_TYPES.has(type)) {
     const selfName = type === "image" ? "alt" : "value";
+
     return controlAttribute(attrs, selfName) !== undefined;
   }
+
   return false;
 }
 
@@ -407,39 +420,47 @@ function isInputExemptFromNaming(attrs: string): boolean {
  * Descriptors are per-tag ordinals ("input #2") so the model can find the
  * offenders in one pass. Hidden inputs are skipped: they are not controls.
  */
-export function findUnnamedControls(html: string): readonly string[] {
+export function findUnnamedControls(html: string) {
   const labelledIds = labelForIds(html);
   const boundaries = labelBoundaries(html);
   const counters = new Map<string, number>();
   const unnamed: string[] = [];
+
   for (const match of html.matchAll(CONTROL_OPEN_PATTERN)) {
     const { attrs = "", tag } = match.groups ?? {};
+
     if (tag === undefined) {
       continue;
     }
+
     if (tag === "input" && isInputExemptFromNaming(attrs)) {
       continue;
     }
+
     const order = (counters.get(tag) ?? 0) + 1;
     counters.set(tag, order);
     const id = controlAttribute(attrs, "id");
     const at = match.index ?? 0;
+
     const named =
       NAMING_ATTRIBUTE_PATTERN.test(attrs) ||
       (id !== undefined && labelledIds.has(id)) ||
       isInsideLabel(at, boundaries) ||
       (tag === "button" &&
         hasLabelledInnerText(html, at + match[0].length, tag));
+
     if (!named) {
       unnamed.push(`${tag} #${order}`);
     }
   }
+
   return unnamed;
 }
 
 /** Rejection copy naming the first offenders so one retry can fix them all. */
-export function unnamedControlsRejection(controls: readonly string[]): string {
+export function unnamedControlsRejection(controls: readonly string[]) {
   const shown = controls.slice(0, 4).join(", ");
   const extra = controls.length > 4 ? `, and ${controls.length - 4} more` : "";
+
   return `Artifacts must give every control an accessible name: found ${controls.length} unnamed ${controls.length === 1 ? "control" : "controls"} (${shown}${extra}). Name each one with inner text, a <label for>, aria-label or aria-labelledby so keyboard and screen-reader users can operate the tool.`;
 }

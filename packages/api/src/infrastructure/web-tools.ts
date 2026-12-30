@@ -7,15 +7,15 @@ import { webPageReadEffect, WEB_READ_TOOL_NAME } from "./web-reader";
 import { duckDuckGoSearchEffect, WEB_SEARCH_TOOL_NAME } from "./web-search";
 
 export { WEB_SEARCH_TOOL_NAME } from "./web-search";
+
 export { WEB_READ_TOOL_NAME } from "./web-reader";
 
-/* -------------------------------- AI tools -------------------------------- */
 
 const OBSCURA_INSTALL_HINT =
   ". The Obscura binary is not installed; ask the operator to install it (https://docs.obscura.sh) or rely on search snippets only.";
 
 /** DDG search + Obscura read pair for the Director. */
-export function createWebTools(): ToolSet {
+export function createWebTools() {
   return {
     [WEB_SEARCH_TOOL_NAME]: tool({
       description:
@@ -90,5 +90,5 @@ export function createWebTools(): ToolSet {
         url: z.string().min(8).max(2000).describe("Page URL to read"),
       }),
     }),
-  };
+  } satisfies ToolSet;
 }

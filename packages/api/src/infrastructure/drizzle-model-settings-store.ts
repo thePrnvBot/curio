@@ -19,7 +19,14 @@ interface UserModelSettingsRow {
   readonly provider: string;
 }
 
-function normalizeProvider(provider: string): UserModelProvider {
+interface ModelSettingsConflictSet {
+  apiKey?: string | null;
+  baseUrl: string | null;
+  model: string;
+  provider: UserModelProvider;
+}
+
+function normalizeProvider(provider: string) {
   return provider === "openai" ? "openai" : "openai-compatible";
 }
 
@@ -31,21 +38,20 @@ function normalizeProvider(provider: string): UserModelProvider {
 export function resolveStoredApiKey(
   apiKey: string | null | undefined,
   cipher: Pick<ApiKeyCipher, "encrypt">
-): string | null | undefined {
-  if (apiKey === undefined) {
-    return undefined;
-  }
+) {
+  let resolved: string | null | undefined;
+
   if (apiKey === null || apiKey === "") {
-    return null;
+    resolved = null;
+  } else if (apiKey !== undefined) {
+    resolved = cipher.encrypt(apiKey);
   }
-  return cipher.encrypt(apiKey);
+
+  return resolved;
 }
 
-function rowToRecord(
-  row: UserModelSettingsRow,
-  cipher: ApiKeyCipher
-): UserModelSettingsRecord {
-  return {
+function rowToRecord(row: UserModelSettingsRow, cipher: ApiKeyCipher) {
+  const record: UserModelSettingsRecord = {
     apiKey:
       row.apiKey === null || row.apiKey === ""
         ? null
@@ -54,6 +60,8 @@ function rowToRecord(
     model: row.model,
     provider: normalizeProvider(row.provider),
   };
+
+  return record;
 }
 
 const withModelError = (operation: string) =>
@@ -72,7 +80,7 @@ const settingsSelection = {
 export function createDrizzleModelSettingsStore(
   database: Database,
   cipher: ApiKeyCipher
-): ModelSettingsStoreContract {
+) {
   return {
     getUserModelSettings: (userId) =>
       withModelError("getUserModelSettings")(
@@ -94,6 +102,17 @@ export function createDrizzleModelSettingsStore(
       withModelError("setUserModelSettings")(
         Effect.tryPromise(async () => {
           const storedApiKey = resolveStoredApiKey(apiKey, cipher);
+
+          const conflictSet: ModelSettingsConflictSet = {
+            baseUrl,
+            model,
+            provider,
+          };
+
+          if (storedApiKey !== undefined) {
+            conflictSet.apiKey = storedApiKey;
+          }
+
           const insertedRows = await database
             .insert(userModelSettings)
             .values({
@@ -104,19 +123,17 @@ export function createDrizzleModelSettingsStore(
               userId,
             })
             .onConflictDoUpdate({
-              set: {
-                baseUrl,
-                model,
-                provider,
-                ...(storedApiKey === undefined ? {} : { apiKey: storedApiKey }),
-              },
+              set: conflictSet,
               target: userModelSettings.userId,
             })
             .returning(settingsSelection);
+
           const insertedRow = insertedRows.at(0);
+
           if (insertedRow === undefined) {
             throw new Error("Model settings upsert returned no rows");
           }
+
           return rowToRecord(insertedRow, cipher);
         })
       ),
@@ -129,5 +146,5 @@ export function createDrizzleModelSettingsStore(
             .where(eq(userModelSettings.userId, userId))
         )
       ).pipe(Effect.asVoid),
-  };
+  } satisfies ModelSettingsStoreContract;
 }

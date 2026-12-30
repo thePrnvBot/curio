@@ -26,26 +26,28 @@ const KEY_LENGTH = 32;
 const IV_LENGTH = 12;
 const SCRYPT_SALT = "curio:user-model-settings:v1";
 
-function deriveKey(secret: string): Buffer {
+function deriveKey(secret: string) {
   return scryptSync(secret, SCRYPT_SALT, KEY_LENGTH);
 }
 
-export function createApiKeyCipher(secret: string): ApiKeyCipher {
+export function createApiKeyCipher(secret: string) {
   if (secret.length < 32) {
     throw new Error(
       "The model-settings encryption secret must be at least 32 characters"
     );
   }
+
   const key = deriveKey(secret);
 
   return {
     decrypt: (storedValue) => {
       if (!storedValue.startsWith(`${ENCRYPTED_PREFIX}:`)) {
-        // Legacy plaintext row; still readable, re-encrypted on next save.
         return storedValue;
       }
+
       const [prefix, version, ivPart, tagPart, cipherPart] =
         storedValue.split(":");
+
       if (
         prefix !== ENCRYPTED_PREFIX ||
         version !== CIPHER_VERSION ||
@@ -55,31 +57,35 @@ export function createApiKeyCipher(secret: string): ApiKeyCipher {
       ) {
         return null;
       }
+
       try {
         const decipher = createDecipheriv(
           "aes-256-gcm",
           key,
           Buffer.from(ivPart, "base64url")
         );
+
         decipher.setAuthTag(Buffer.from(tagPart, "base64url"));
+
         const plainText = Buffer.concat([
           decipher.update(Buffer.from(cipherPart, "base64url")),
           decipher.final(),
         ]);
+
         return plainText.toString("utf-8");
       } catch {
-        // A rotated/corrupt key must degrade to "no saved key" rather than
-        // break the settings page or hand the model garbage credentials.
         return null;
       }
     },
     encrypt: (plainText) => {
       const iv = randomBytes(IV_LENGTH);
       const cipher = createCipheriv("aes-256-gcm", key, iv);
+
       const cipherText = Buffer.concat([
         cipher.update(plainText, "utf-8"),
         cipher.final(),
       ]);
+
       return [
         ENCRYPTED_PREFIX,
         CIPHER_VERSION,
@@ -88,5 +94,5 @@ export function createApiKeyCipher(secret: string): ApiKeyCipher {
         cipherText.toString("base64url"),
       ].join(":");
     },
-  };
+  } satisfies ApiKeyCipher;
 }

@@ -16,13 +16,11 @@ const chatIdInputSchema = z.object({
   chatId: z.string().min(1).max(64),
 });
 
-/** The chats store fails with exactly these two domain errors. */
 const chatsErrorMapping = Effect.catchTags({
   ChatNotFound: respondNotFound,
   ChatOperationFailed: respondInternalError,
 });
 
-/** Chat mutations are cheap writes; the window only stops runaway clients. */
 const chatMutationLimiter = createSlidingWindowLimiter({
   limit: 30,
   windowMs: 60_000,
@@ -30,14 +28,16 @@ const chatMutationLimiter = createSlidingWindowLimiter({
 
 export function createChatsRouter(runtime: CurioRuntime) {
   return router({
-    get: protectedProcedure.input(chatIdInputSchema).query(({ ctx, input }) =>
-      runtime.runPromise(
+    get: protectedProcedure.input(chatIdInputSchema).query(async ({ ctx, input }) =>
+      await runtime.runPromise(
         Effect.gen(function* get() {
           const chatStore = yield* ChatStore;
+
           const detail = yield* chatStore.getChat(
             input.chatId,
             ctx.session.user.id
           );
+
           return {
             messages: [...detail.messages],
             summary: detail.summary,
@@ -46,11 +46,12 @@ export function createChatsRouter(runtime: CurioRuntime) {
       )
     ),
 
-    list: protectedProcedure.query(({ ctx }) =>
-      runtime.runPromise(
+    list: protectedProcedure.query(async ({ ctx }) =>
+      await runtime.runPromise(
         Effect.gen(function* list() {
           const chatStore = yield* ChatStore;
           const chats = yield* chatStore.listChats(ctx.session.user.id);
+
           return [...chats];
         }).pipe(chatsErrorMapping)
       )
@@ -58,15 +59,14 @@ export function createChatsRouter(runtime: CurioRuntime) {
 
     remove: protectedProcedure
       .input(chatIdInputSchema)
-      .mutation(({ ctx, input }) => {
+      .mutation(async ({ ctx, input }) => {
         enforceRateLimit(chatMutationLimiter(ctx.session.user.id));
-        return runtime.runPromise(
+
+        await runtime.runPromise(
           Effect.gen(function* remove() {
             const chatStore = yield* ChatStore;
-            return yield* chatStore.deleteChat(
-              input.chatId,
-              ctx.session.user.id
-            );
+
+            yield* chatStore.deleteChat(input.chatId, ctx.session.user.id);
           }).pipe(chatsErrorMapping)
         );
       }),

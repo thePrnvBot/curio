@@ -14,12 +14,13 @@ export interface CourseStoreLessonCompletionConfig {
  */
 export function createCourseStoreLessonCompletion(
   config: CourseStoreLessonCompletionConfig
-): LessonCompletionContract {
+) {
   return {
     completeLesson: (completionInput) =>
       Effect.gen(function* completeLessonAndAwardBadge() {
         const completion =
           yield* config.courseStore.completeLesson(completionInput);
+
         const awardedBadge = completion.courseCompleted
           ? yield* config.courseStore
               .awardBadge({
@@ -29,6 +30,7 @@ export function createCourseStoreLessonCompletion(
               })
               .pipe(Effect.map(Option.some))
           : Option.none();
+
         return { awardedBadge, completion };
       }),
   } satisfies LessonCompletionContract;

@@ -6,7 +6,7 @@ export class ChatOperationFailed extends Data.TaggedError(
   readonly operation: string;
   readonly cause: unknown;
 }> {
-  override get message(): string {
+  override get message() {
     return `Chat operation "${this.operation}" failed`;
   }
 }

@@ -8,7 +8,7 @@ export class ArtifactGenerationFailed extends Data.TaggedError(
   readonly prompt: string;
   readonly cause: unknown;
 }> {
-  override get message(): string {
+  override get message() {
     return `Failed to generate artifact content — ${describeCause(this.cause)}`;
   }
 }

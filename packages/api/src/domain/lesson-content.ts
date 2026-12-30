@@ -7,12 +7,6 @@ import { z } from "zod";
 
 import type { CourseLessonKind } from "./course";
 
-/**
- * The lesson content shape lives in this file exactly once: the AI SDK tool
- * and the structured-output lesson generator consume the schema, routers
- * validate request bodies against it, and `LessonContentToolPayload` derives
- * from it — so every consumer of the shape can never drift apart.
- */
 
 const teachingProse = z
   .string()
@@ -222,13 +216,15 @@ const guidedExplanationContent = z
         if (step.visual.kind === "figure") {
           return content.figure !== undefined && step.visual.pose !== undefined;
         }
+
         if (step.visual.kind === "code") {
           return content.code !== undefined || step.visual.source !== undefined;
         }
+
         return step.visual.source !== undefined;
       }),
     {
-      message:
+      error:
         "Guided explanation steps need visual.source unless content.code supplies a shared excerpt; figure steps need content.figure and visual.pose",
       path: ["steps"],
     }
@@ -242,20 +238,26 @@ export function lessonContentSchemaForKind(kind: CourseLessonKind) {
     case "animation": {
       return animationContent;
     }
+
     case "cards": {
       return cardsContent;
     }
+
     case "guided-explanation": {
       return guidedExplanationContent;
     }
+
     case "recap": {
       return recapContent;
     }
+
     case "video": {
       return videoContent;
     }
+
     default: {
       const exhaustiveKind: never = kind;
+
       return exhaustiveKind;
     }
   }
@@ -277,9 +279,7 @@ export type LessonContentToolPayload = z.infer<typeof lessonContentSchema>;
  * kind list in ./course. */
 export { lessonKindSchema } from "./course";
 
-/** 1-based lines and columns; storage rows are not schema-validated, so every
- * authored number is clamped into the excerpt before the player sees it. */
-function clampInto(value: number, min: number, max: number): number {
+function clampInto(value: number, min: number, max: number) {
   return Math.min(Math.max(Math.round(value), min), max);
 }
 
@@ -287,28 +287,30 @@ function normalizeGuidedCursor(
   cursor: GuidedExplanationCursor | undefined,
   source: string,
   lines: readonly string[]
-): GuidedExplanationCursor | undefined {
+) {
   if (cursor === undefined) {
-    return undefined;
+    return null;
   }
+
   const lineCount = Math.max(lines.length, 1);
   const line = clampInto(cursor.line ?? 1, 1, lineCount);
   const lineText = lines[line - 1] ?? "";
-  // A token the excerpt does not contain would pin the cursor nowhere, so it is
-  // dropped and the runtime resolver falls back to the narration.
+
   const token =
     cursor.token !== undefined &&
     source.toLowerCase().includes(cursor.token.toLowerCase())
       ? cursor.token
       : undefined;
+
   const column =
     cursor.column === undefined
       ? undefined
       : clampInto(cursor.column, 1, Math.max(lineText.length + 1, 1));
-  // A cursor with neither a findable token nor a column has no target left.
+
   if (token === undefined && column === undefined) {
-    return undefined;
+    return null;
   }
+
   return {
     column,
     length:
@@ -330,20 +332,25 @@ function normalizeGuidedCursor(
 export function normalizeGuidedFocus(
   focus: GuidedExplanationFocus | undefined,
   source: string
-): GuidedExplanationFocus | undefined {
+) {
   if (focus === undefined) {
-    return undefined;
+    return null;
   }
+
   const lines = source.split("\n");
   const lineCount = Math.max(lines.length, 1);
+
   const focusLines = [...new Set(focus.lines)]
     .filter((line) => line >= 1 && line <= lineCount)
     .toSorted((left, right) => left - right);
+
   if (focusLines.length === 0) {
-    return undefined;
+    return null;
   }
+
   const cursor = normalizeGuidedCursor(focus.cursor, source, lines);
-  return cursor === undefined
+
+  return cursor === null
     ? { lines: focusLines }
     : { cursor, lines: focusLines };
 }
@@ -353,9 +360,9 @@ export function normalizeGuidedFocus(
  * shape (kinds normalize; optional fields get their stored defaults and
  * recap answers are clamped to their option list).
  */
-export function toStoredLessonContent(
+export const toStoredLessonContent: (
   rawContent: LessonContentToolPayload
-): LessonContent {
+) => LessonContent = (rawContent) => {
   switch (rawContent.kind) {
     case "animation": {
       return {
@@ -364,6 +371,7 @@ export function toStoredLessonContent(
         kind: "animation",
       };
     }
+
     case "cards": {
       return {
         body: rawContent.body,
@@ -374,6 +382,7 @@ export function toStoredLessonContent(
         kind: "cards",
       };
     }
+
     case "guided-explanation": {
       return {
         figure:
@@ -387,32 +396,39 @@ export function toStoredLessonContent(
             if (step.visual.pose === undefined) {
               throw new Error("Figure step is missing visual.pose");
             }
+
             return {
               durationMs: step.durationMs,
               narration: step.narration,
               visual: { kind: "figure", pose: step.visual.pose },
             };
           }
+
           const source = step.visual.source ?? rawContent.code?.source;
+
           if (source === undefined) {
             throw new Error(
               "Guided explanation step is missing visual.source and content.code"
             );
           }
+
+          const normalizedFocus =
+            step.visual.focus === undefined
+              ? undefined
+              : normalizeGuidedFocus(
+                  {
+                    cursor: step.visual.focus.cursor,
+                    lines: step.visual.focus.lines,
+                  },
+                  source
+                );
+
           return {
             durationMs: step.durationMs,
             narration: step.narration,
             visual: {
               focus:
-                step.visual.focus === undefined
-                  ? undefined
-                  : normalizeGuidedFocus(
-                      {
-                        cursor: step.visual.focus.cursor,
-                        lines: step.visual.focus.lines,
-                      },
-                      source
-                    ),
+                normalizedFocus === null ? undefined : normalizedFocus,
               kind: step.visual.kind,
               language: step.visual.language ?? rawContent.code?.language,
               source,
@@ -421,6 +437,7 @@ export function toStoredLessonContent(
         }),
       };
     }
+
     case "recap": {
       return {
         kind: "recap",
@@ -435,6 +452,7 @@ export function toStoredLessonContent(
         })),
       };
     }
+
     case "video": {
       return {
         body: rawContent.body,
@@ -442,10 +460,12 @@ export function toStoredLessonContent(
         videoUrl: rawContent.videoUrl,
       };
     }
+
     // oxlint-disable-next-line eslint/default-case -- exhaustive union arm added for the lint rule; TS still rejects a missing kind as never
     default: {
       const unhandledKind: never = rawContent;
+
       return unhandledKind;
     }
   }
-}
+};

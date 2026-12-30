@@ -9,7 +9,7 @@ export class LessonGenerationFailed extends Data.TaggedError(
   readonly cause: unknown;
   readonly lessonTitle: string;
 }> {
-  override get message(): string {
+  override get message() {
     return `Lesson generation failed for "${this.lessonTitle}": ${describeCause(
       this.cause
     )}`;

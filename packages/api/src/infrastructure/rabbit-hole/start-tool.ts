@@ -1,5 +1,4 @@
 import { tool } from "ai";
-import type { ToolSet } from "ai";
 import { z } from "zod";
 
 import { openRabbitHoleSession } from "./sessions";
@@ -25,7 +24,7 @@ export function createRabbitHoleTool({
 }: {
   readonly chatId: string;
   readonly userId: string;
-}): ToolSet {
+}) {
   return {
     [START_RABBIT_HOLE_TOOL_NAME]: tool({
       description:
@@ -53,6 +52,7 @@ export function createRabbitHoleTool({
       }),
       execute: ({ seedUrls = [], topic }) => {
         const normalizedTopic = topic?.trim() ?? "";
+
         try {
           const session = openRabbitHoleSession({
             chatId,
@@ -60,6 +60,7 @@ export function createRabbitHoleTool({
             topic: normalizedTopic === "" ? null : normalizedTopic,
             userId,
           });
+
           const result: StartRabbitHoleToolResult = {
             message:
               "Rabbit Hole is open. The learner is browsing now; stop talking and wait for their session digest.",
@@ -67,18 +68,21 @@ export function createRabbitHoleTool({
             status: "ready",
             topic: normalizedTopic === "" ? null : normalizedTopic,
           };
+
           return result;
         } catch (error: unknown) {
           const detail =
             error instanceof Error
               ? error.message
               : "The Rabbit Hole could not be opened";
+
           const result: StartRabbitHoleToolResult = {
             message: `${detail} Do not retry immediately; offer web_search or web_read instead.`,
             sessionId: null,
             status: "unavailable",
             topic: normalizedTopic === "" ? null : normalizedTopic,
           };
+
           return result;
         }
       },
