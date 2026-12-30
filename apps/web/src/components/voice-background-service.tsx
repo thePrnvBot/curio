@@ -19,8 +19,6 @@ import {
 import type { VoicePreferences } from "@/utils/voice/voice-manager";
 import { narrationLog } from "@/utils/voice/voice-playback";
 
-/** How often to look for lessons generated since the last pass. Cached lines
- * make a repeat sweep mostly IndexedDB probes. */
 const RESWEEP_INTERVAL_MS = 10 * 60 * 1000;
 
 /**
@@ -34,10 +32,12 @@ const RESWEEP_INTERVAL_MS = 10 * 60 * 1000;
  * disclosure in Settings; until then this service stays idle even when
  * narration is enabled.
  */
-export function VoiceBackgroundService(): null {
+export function VoiceBackgroundService() {
   const trpcClient = useTRPCClient();
+
   const [preferences, setPreferences] =
     useState<VoicePreferences>(readVoicePreferences);
+
   const [modelConsent, setModelConsent] = useState(hasVoiceDownloadConsent);
 
   useEffect(
@@ -56,19 +56,17 @@ export function VoiceBackgroundService(): null {
     []
   );
 
-  // The worker is configured when it boots, so an adapter change needs a new
-  // worker. Model weights stay in the browser cache across the restart.
   const gpuPreferenceRef = useRef(preferences.gpuPreference);
   useEffect(() => {
     if (gpuPreferenceRef.current === preferences.gpuPreference) {
       return;
     }
+
     gpuPreferenceRef.current = preferences.gpuPreference;
     narrationLog("gpu preference changed -> restarting worker");
     restartVoiceWorker();
   }, [preferences.gpuPreference]);
 
-  // Stop background work if the authenticated shell goes away (logout).
   useEffect(
     () => () => {
       stopVoiceWorker("authenticated shell unmounted");
@@ -78,38 +76,23 @@ export function VoiceBackgroundService(): null {
 
   useEffect(() => {
     const { enabled, gpuPreference, speed, voiceId } = preferences;
-    if (!enabled) {
-      stopVoiceWorker("narration disabled");
-      return;
-    }
-    if (!modelConsent) {
-      // The settings page owns the disclosure; nothing downloads until the
-      // learner accepts it, and the sweep would boot (and download) the
-      // worker just like a warm, so it stays idle too.
-      narrationLog("narration enabled, waiting for model download consent");
-      return;
-    }
-    narrationLog(
-      "background narration active:",
-      voiceId,
-      `${speed}x`,
-      gpuPreference
-    );
-
     let cancelled = false;
     let sweepRunning = false;
+    let interval: number | undefined;
 
-    const sweep = async (): Promise<void> => {
+    const sweep = async () => {
       if (sweepRunning || cancelled) {
         return;
       }
-      // Never start a background pass while a lesson is being spoken: the
-      // first prefetch request would otherwise queue ahead of the next line.
+
       if (isForegroundNarrationActive()) {
         narrationLog("background sweep deferred: narration playing");
+
         return;
       }
+
       sweepRunning = true;
+
       try {
         const result = await runVoiceBackgroundSweep({
           getCourse: async (courseId) =>
@@ -118,7 +101,8 @@ export function VoiceBackgroundService(): null {
             await trpcClient.courses.getLesson.query({ courseId, lessonId }),
           isCancelled: () => cancelled,
           listCourses: async () => await trpcClient.courses.list.query(),
-          isCached: (text) => hasCachedUtterance(text, readVoicePreferences()),
+          isCached: async (text) =>
+            await hasCachedUtterance(text, readVoicePreferences()),
           shouldYield: isForegroundNarrationActive,
           synthesize: async (text) =>
             (await getOrSynthesizeUtterance(
@@ -127,6 +111,7 @@ export function VoiceBackgroundService(): null {
               "background"
             )) !== null,
         });
+
         if (!result.cancelled) {
           narrationLog(
             "background sweep:",
@@ -142,20 +127,38 @@ export function VoiceBackgroundService(): null {
           sweepError instanceof Error ? sweepError.message : sweepError
         );
       }
+
       sweepRunning = false;
     };
 
-    // Load the model before the first lesson is opened, then keep filling
-    // voice lines for every guided lesson in the active course(s).
-    warmVoiceWorker();
-    void sweep();
-    const interval = window.setInterval(() => {
-      void sweep();
-    }, RESWEEP_INTERVAL_MS);
+    if (enabled) {
+      if (modelConsent) {
+        narrationLog(
+          "background narration active:",
+          voiceId,
+          `${speed}x`,
+          gpuPreference
+        );
+
+        warmVoiceWorker();
+        void sweep();
+
+        interval = window.setInterval(() => {
+          void sweep();
+        }, RESWEEP_INTERVAL_MS);
+      } else {
+        narrationLog("narration enabled, waiting for model download consent");
+      }
+    } else {
+      stopVoiceWorker("narration disabled");
+    }
 
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+
+      if (interval !== undefined) {
+        window.clearInterval(interval);
+      }
     };
   }, [modelConsent, preferences, trpcClient]);
 

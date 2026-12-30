@@ -1,14 +1,5 @@
-/**
- * Read-only WebGPU adapter discovery for the settings page.
- *
- * WebGPU deliberately does not expose an adapter list: `requestAdapter()` only
- * takes a power hint and the browser decides which physical GPU answers. The
- * best a page can do is ask for each hint, read the returned `GPUAdapterInfo`,
- * and show the real GPU names it got back. On Windows Chrome the hint is
- * currently ignored (Chrome shares one adapter with the rest of the browser),
- * so both requests may resolve to the same GPU; that GPU is still displayed by
- * name instead of a "high performance" placeholder.
- */
+
+import { z } from "zod";
 
 import type { VoiceGpuPreference } from "./voice-cache";
 
@@ -33,11 +24,11 @@ export interface VoiceGpuDetection {
 }
 
 export interface GpuAdapterInfoLike {
-  readonly architecture?: string;
-  readonly description?: string;
-  readonly device?: string;
-  readonly isFallbackAdapter?: boolean;
-  readonly vendor?: string;
+  readonly architecture?: string | undefined;
+  readonly description?: string | undefined;
+  readonly device?: string | undefined;
+  readonly isFallbackAdapter?: boolean | undefined;
+  readonly vendor?: string | undefined;
 }
 
 const REQUEST_ORDER: readonly VoiceGpuAdapterId[] = [
@@ -46,90 +37,113 @@ const REQUEST_ORDER: readonly VoiceGpuAdapterId[] = [
   "auto",
 ];
 
-const VENDOR_NAMES: Readonly<Record<string, string>> = {
-  amd: "AMD",
-  apple: "Apple",
-  arm: "ARM",
-  google: "Google",
-  imagination: "Imagination",
-  intel: "Intel",
-  microsoft: "Microsoft",
-  qualcomm: "Qualcomm",
-  nvidia: "NVIDIA",
-};
+const VENDOR_NAMES = new Map<string, string>([
+  ["amd", "AMD"],
+  ["apple", "Apple"],
+  ["arm", "ARM"],
+  ["google", "Google"],
+  ["imagination", "Imagination"],
+  ["intel", "Intel"],
+  ["microsoft", "Microsoft"],
+  ["qualcomm", "Qualcomm"],
+  ["nvidia", "NVIDIA"],
+]);
 
-function displayVendor(vendor: string | undefined): string {
+const gpuAdapterInfoSchema = z.object({
+  architecture: z.string().optional(),
+  description: z.string().optional(),
+  device: z.string().optional(),
+  isFallbackAdapter: z.boolean().optional(),
+  vendor: z.string().optional(),
+});
+
+function displayVendor(vendor: string | undefined) {
   if (vendor === undefined) {
     return "";
   }
+
   const trimmed = vendor.trim();
-  return VENDOR_NAMES[trimmed.toLowerCase()] ?? trimmed;
+
+  return VENDOR_NAMES.get(trimmed.toLowerCase()) ?? trimmed;
 }
 
 /** `description` is the friendly name when the browser fills it in; otherwise
  * fall back to the vendor/architecture/device triple. */
-export function formatGpuAdapterName(info?: GpuAdapterInfoLike): string | null {
+export function formatGpuAdapterName(info?: GpuAdapterInfoLike) {
   if (info === undefined) {
     return null;
   }
+
   if (info.description !== undefined && info.description.trim() !== "") {
     return info.description.trim();
   }
+
   const parts = [
     displayVendor(info.vendor),
     info.architecture?.trim() ?? "",
     info.device?.trim() ?? "",
   ].filter((part) => part !== "");
+
   return parts.length === 0 ? null : parts.join(" · ");
 }
 
-async function requestAdapter(
-  id: VoiceGpuAdapterId
-): Promise<GPUAdapter | null> {
+async function requestAdapter(id: VoiceGpuAdapterId) {
   try {
     const options =
       id === "auto" ? undefined : ({ powerPreference: id } as const);
+
     return await navigator.gpu.requestAdapter(options);
   } catch {
     return null;
   }
 }
 
-/** Adapters may expose `info` synchronously (current spec) or only through the
- * older `requestAdapterInfo()` method. */
-async function readAdapterInfo(
-  adapter: GPUAdapter
-): Promise<GpuAdapterInfoLike | undefined> {
-  const existing = (adapter as unknown as { info?: GpuAdapterInfoLike }).info;
-  // Some builds expose an empty `info` object and only fill the legacy call.
+const legacyAdapterFunctionSchema = z.custom<
+  (this: GPUAdapter) => Promise<GpuAdapterInfoLike> | GpuAdapterInfoLike
+>(
+  (value) =>
+    Object.prototype.toString.call(value) === "[object Function]"
+);
+
+async function readAdapterInfo(adapter: GPUAdapter) {
+  const adapterWithInfo: GPUAdapter & {
+    readonly info?: unknown;
+    readonly requestAdapterInfo?: unknown;
+  } = adapter;
+
+  const parsedInfo = gpuAdapterInfoSchema.safeParse(adapterWithInfo.info);
+  const existing = parsedInfo.success ? parsedInfo.data : undefined;
+
   if (existing !== undefined && formatGpuAdapterName(existing) !== null) {
     return existing;
   }
-  const legacy = (
-    adapter as unknown as {
-      requestAdapterInfo?: () => Promise<GpuAdapterInfoLike>;
-    }
-  ).requestAdapterInfo;
-  if (typeof legacy !== "function") {
+
+  const parsedLegacy = legacyAdapterFunctionSchema.safeParse(
+    adapterWithInfo.requestAdapterInfo
+  );
+
+  if (!parsedLegacy.success) {
     return existing;
   }
+
   try {
-    return await legacy.call(adapter);
+    const legacyResult = await parsedLegacy.data.call(adapter);
+    const parsedResult = gpuAdapterInfoSchema.safeParse(legacyResult);
+
+    return parsedResult.success ? parsedResult.data : existing;
   } catch {
     return existing;
   }
 }
 
-/** Firefox blanks `GPUAdapterInfo` for privacy, so fingerprint the adapter
- * through its advertised limits instead. Equal limits usually mean the same
- * physical GPU answered both power-hint requests. */
-function adapterLimitsSignature(adapter: GPUAdapter): string {
+function adapterLimitsSignature(adapter: GPUAdapter) {
   const {
     maxBufferSize,
     maxComputeInvocationsPerWorkgroup,
     maxComputeWorkgroupStorageSize,
     maxStorageBufferBindingSize,
   } = adapter.limits;
+
   return [
     maxBufferSize,
     maxComputeInvocationsPerWorkgroup,
@@ -142,20 +156,23 @@ export function hiddenGpuAdapterName(
   id: VoiceGpuAdapterId,
   index: number,
   total: number
-): string {
+) {
   if (total <= 1) {
     return "GPU (name hidden by browser)";
   }
+
   let hint = "default";
+
   if (id === "high-performance") {
     hint = "high performance";
   } else if (id === "low-power") {
     hint = "low power";
   }
+
   return `GPU ${index + 1} · ${hint} (name hidden)`;
 }
 
-export async function detectVoiceGpus(): Promise<VoiceGpuDetection> {
+export async function detectVoiceGpus() {
   if (typeof navigator === "undefined" || navigator.gpu === undefined) {
     return { adapters: [], namesHidden: false, webgpuAvailable: false };
   }
@@ -168,31 +185,38 @@ export async function detectVoiceGpus(): Promise<VoiceGpuDetection> {
   const candidates: Candidate[] = [];
   const seen = new Set<string>();
 
-  // Sequential: some drivers cannot service two adapter requests at once.
   for (const id of REQUEST_ORDER) {
-    // oxlint-disable-next-line no-await-in-loop -- adapter requests are serialized per driver
+    // oxlint-disable-next-line no-await-in-loop, react-doctor/async-await-in-loop -- adapter requests are serialized per driver
     const adapter = await requestAdapter(id);
+
     if (adapter === null) {
       continue;
     }
-    // oxlint-disable-next-line no-await-in-loop -- info may be an async legacy call
+
+    // oxlint-disable-next-line no-await-in-loop, react-doctor/async-await-in-loop -- info may be an async legacy call
     const info = await readAdapterInfo(adapter);
-    if (
-      info?.isFallbackAdapter === true ||
-      (adapter as unknown as { isFallbackAdapter?: boolean })
-        .isFallbackAdapter === true
-    ) {
+
+    const adapterWithFallback: GPUAdapter & {
+      readonly isFallbackAdapter?: boolean;
+    } = adapter;
+
+    const fallbackValue = adapterWithFallback.isFallbackAdapter;
+
+    if (info?.isFallbackAdapter === true || fallbackValue === true) {
       continue;
     }
+
     const displayName = formatGpuAdapterName(info);
+
     const key =
       displayName === null
         ? `limits:${adapterLimitsSignature(adapter)}`
         : `name:${displayName.toLowerCase()}`;
-    // Two hints often resolve to the same physical GPU; only list it once.
+
     if (seen.has(key)) {
       continue;
     }
+
     seen.add(key);
     candidates.push({ id, name: displayName });
   }
@@ -200,6 +224,7 @@ export async function detectVoiceGpus(): Promise<VoiceGpuDetection> {
   const namesHidden =
     candidates.length > 0 &&
     candidates.every((candidate) => candidate.name === null);
+
   const adapters = candidates.map((candidate, index) => ({
     id: candidate.id,
     name:
@@ -212,15 +237,18 @@ export async function detectVoiceGpus(): Promise<VoiceGpuDetection> {
 
 /** The saved hint may not be in the fresh list (driver change, battery state).
  * Keep a readable option for it instead of rendering a blank select. */
-export function voiceGpuFallbackLabel(id: VoiceGpuPreference): string {
+export function voiceGpuFallbackLabel(id: VoiceGpuPreference) {
   if (id === "wasm") {
     return "CPU only (WASM)";
   }
+
   if (id === "auto") {
     return "Browser default GPU";
   }
+
   if (id === "high-performance") {
     return "High-performance GPU (not detected)";
   }
+
   return "Low-power GPU (not detected)";
 }

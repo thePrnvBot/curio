@@ -1,4 +1,3 @@
-/** Wire protocol between the UI voice layer and the Kokoro web worker. */
 
 import type { VoiceGpuPreference } from "./voice-cache";
 

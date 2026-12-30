@@ -1,10 +1,3 @@
-/**
- * Voice picker catalog for the Kokoro provider - authoritative metadata from
- * hexgrad/Kokoro-82M VOICES.md (v1.0, 54 voices), kept client-side so the
- * dashboard renders it without touching the synthesis worker. Grades
- * estimate voice training quality, so the picker surfaces the best options
- * first.
- */
 
 import type { VoiceCatalogEntry } from "./voice-worker-protocol";
 

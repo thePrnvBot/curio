@@ -1,14 +1,3 @@
-/**
- * Speech text normalization for the Kokoro narration voice.
- *
- * Lesson narration is authored as readable prose, but writers naturally reach
- * for markdown, backticks and code punctuation (`**`, `_`, `console.log`,
- * `x === 5`, arrows, braces...). The eSpeak phonemizer behind Kokoro keeps
- * some of those characters, so it can literally say "asterisk",
- * "underscore", "backtick" or "equals equals equals" instead of speaking the
- * sentence. This pass rewrites the narration into plain spoken words before it
- * reaches synthesis; the on-screen transcript keeps the original text.
- */
 
 const FENCED_CODE_PATTERN = /```[\w-]*[ \t]*\n?(?<code>[\s\S]*?)```/gu;
 const INLINE_CODE_PATTERN = /`(?<code>[^`\n]+)`/gu;
@@ -17,15 +6,17 @@ const LINK_PATTERN = /\[(?<label>[^\]]+)\]\([^)]*\)/gu;
 const AUTOLINK_PATTERN = /<(?:https?|mailto):[^>\s]+>/gu;
 const URL_PATTERN = /\bhttps?:\/\/\S+/giu;
 const HTML_TAG_PATTERN = /<\/?[A-Za-z][^>\n]*>/gu;
+
 const TABLE_SEPARATOR_PATTERN =
   /^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)+\|?[ \t]*$/gmu;
+
 const HORIZONTAL_RULE_PATTERN =
   /^[ \t]{0,3}(?<mark>[-*_])(?:[ \t]*\k<mark>){2,}[ \t]*$/gmu;
+
 const HEADING_PATTERN = /^[ \t]{0,3}#{1,6}[ \t]+/gmu;
 const BLOCKQUOTE_PATTERN = /^[ \t]{0,3}>[ \t]?/gmu;
 const LIST_MARKER_PATTERN = /^[ \t]{0,6}(?:[-*+]|\d{1,2}[.)])[ \t]+/gmu;
 
-/** Multi-character operators first so `!==` never becomes `!` + `==`. */
 const SYMBOL_WORDS: readonly (readonly [RegExp, string])[] = [
   [/!==|≠/gu, " does not equal "],
   [/[=]{3}/gu, " strictly equals "],
@@ -51,17 +42,9 @@ const SYMBOL_WORDS: readonly (readonly [RegExp, string])[] = [
   [/\|\|/gu, " or "],
 ];
 
-/**
- * Expands code symbols into spoken words while leaving everyday punctuation
- * (commas, periods, question marks, quotes) for the phonemizer to phrase.
- */
-function normalizeSymbols(input: string): string {
+function normalizeSymbols(input: string) {
   let text = input;
-  // `console.log`, `error.message`, `Node.js` -> words, never "dot". Decimal
-  // points stay untouched because the right side must start with a letter.
   text = text.replaceAll(/(?<=[A-Za-z0-9_$])\.(?=[A-Za-z_$])/gu, " ");
-  // Numeric separators disappear ("1_000" -> "1000"); other underscores
-  // become word breaks ("user_name" -> "user name").
   text = text.replaceAll(/(?<=\d)_+(?=\d)/gu, "");
   text = text.replaceAll(/_+/gu, " ");
   text = text.replaceAll(
@@ -69,11 +52,12 @@ function normalizeSymbols(input: string): string {
     "$<amount> dollars"
   );
   text = text.replaceAll(/\$(?=[A-Za-z_])/gu, "");
-  // Long dash runs are markdown dividers, not subtraction.
   text = text.replaceAll(/-{3,}/gu, " ");
+
   for (const [pattern, replacement] of SYMBOL_WORDS) {
     text = text.replaceAll(pattern, replacement);
   }
+
   text = text.replaceAll(/\bC#/gu, "C sharp");
   text = text.replaceAll(/\bF#/gu, "F sharp");
   text = text.replaceAll(
@@ -92,12 +76,9 @@ function normalizeSymbols(input: string): string {
   text = text.replaceAll("@", " at ");
   text = text.replaceAll("$", " ");
   text = text.replaceAll(/[\\/{}[\]()<>~^`]/gu, " ");
-  // Keep clock times ("10:30") for the phonemizer; other colons are pauses.
   text = text.replaceAll(/(?<!\d):(?!\d)/gu, ", ");
   text = text.replaceAll(";", ". ");
   text = text.replaceAll(/(?<prefix>^|\s)-(?=\d)/gu, "$<prefix> minus ");
-  // A lone hyphen has no spoken meaning; compound words read better with a
-  // space ("read-only" -> "read only").
   text = text.replaceAll(/(?<![\w])-(?![\w])/gu, " ");
   text = text.replaceAll(/(?<=[A-Za-z0-9])-(?=[A-Za-z0-9])/gu, " ");
   text = text.replaceAll("+", " plus ");
@@ -112,11 +93,11 @@ function normalizeSymbols(input: string): string {
   text = text.replaceAll("×", " times ");
   text = text.replaceAll("÷", " divided by ");
   text = text.replaceAll(/[\p{Extended_Pictographic}\uFE0F]/gu, " ");
+
   return text;
 }
 
-/** Code spans lose brackets and punctuation that would otherwise be read. */
-function speakableCode(code: string): string {
+function speakableCode(code: string) {
   return normalizeSymbols(
     code
       .replaceAll(/\r\n?/gu, "\n")
@@ -126,8 +107,7 @@ function speakableCode(code: string): string {
   ).trim();
 }
 
-/** Removes markdown emphasis without collapsing snake_case words. */
-function stripMarkdownEmphasis(text: string): string {
+function stripMarkdownEmphasis(text: string) {
   let result = text;
   result = result.replaceAll(/\*\*|__|~~/gu, "");
   result = result.replaceAll(
@@ -141,11 +121,11 @@ function stripMarkdownEmphasis(text: string): string {
   result = result.replaceAll(/[*~]/gu, "");
   result = result.replaceAll(/(?<=\d)_+(?=\d)/gu, "");
   result = result.replaceAll("_", " ");
+
   return result;
 }
 
-/** Collapses artifacts from symbol expansion into readable punctuation. */
-function cleanSpokenText(text: string): string {
+function cleanSpokenText(text: string) {
   const cleaned = text
     .replaceAll(/\s+/gu, " ")
     .replaceAll(/\s+(?<mark>[,.;:!?])/gu, "$<mark>")
@@ -154,6 +134,7 @@ function cleanSpokenText(text: string): string {
     .replaceAll(/\s+(?<mark>[,.;:!?])/gu, "$<mark>")
     .replaceAll(/^[,;:.!?\s]+/gu, "")
     .trim();
+
   return /[\p{L}\p{N}]/u.test(cleaned) ? cleaned : "";
 }
 
@@ -162,18 +143,17 @@ function cleanSpokenText(text: string): string {
  * Kokoro phonemizer reads like a person. Returns an empty string when nothing
  * pronounceable remains, so callers can skip synthesis entirely.
  */
-export function toSpokenNarration(text: string): string {
+export function toSpokenNarration(text: string) {
   let spoken = text
     .replaceAll(/\r\n?/gu, "\n")
     .replaceAll(/[\u200B-\u200D\uFEFF]/gu, "");
 
-  // Common Latin abbreviations confuse the sentence/phoneme splitter.
   spoken = spoken.replaceAll(/\be\.g\./giu, "for example");
   spoken = spoken.replaceAll(/\bi\.e\./giu, "that is");
 
   spoken = spoken.replaceAll(
     FENCED_CODE_PATTERN,
-    (_match: string, code: string): string => ` ${speakableCode(code)} `
+    (_match: string, code: string) => ` ${speakableCode(code)} `
   );
   spoken = spoken.replaceAll(IMAGE_PATTERN, "$<alt>");
   spoken = spoken.replaceAll(LINK_PATTERN, "$<label>");
@@ -187,7 +167,7 @@ export function toSpokenNarration(text: string): string {
   spoken = spoken.replaceAll(LIST_MARKER_PATTERN, "");
   spoken = spoken.replaceAll(
     INLINE_CODE_PATTERN,
-    (_match: string, code: string): string => ` ${speakableCode(code)} `
+    (_match: string, code: string) => ` ${speakableCode(code)} `
   );
 
   return cleanSpokenText(normalizeSymbols(stripMarkdownEmphasis(spoken)));

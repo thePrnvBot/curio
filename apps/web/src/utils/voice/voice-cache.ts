@@ -1,11 +1,6 @@
-/**
- * Interaction-independent narration voice preferences and the persistent
- * utterance cache. Utterances are keyed by (provider, voice, speed, sha256 of
- * the sentence text), so a sentence synthesized once replays instantly on
- * every revisit - across reloads - for free.
- */
 
 import { Effect } from "effect";
+import { z } from "zod";
 
 export type VoiceProviderId = "kokoro-web-v2";
 
@@ -44,43 +39,48 @@ export const DEFAULT_VOICE_PREFERENCES: VoicePreferences = {
   voiceId: "af_heart",
 };
 
+const voiceGpuPreferenceSchema = z.enum([
+  "auto",
+  "high-performance",
+  "low-power",
+  "wasm",
+]);
+
+const storedVoicePreferencesSchema = z
+  .object({
+    enabled: z.boolean().catch(DEFAULT_VOICE_PREFERENCES.enabled),
+    gpuPreference: voiceGpuPreferenceSchema.catch(
+      DEFAULT_VOICE_PREFERENCES.gpuPreference
+    ),
+    speed: z
+      .number()
+      .positive()
+      .catch(DEFAULT_VOICE_PREFERENCES.speed),
+    voiceId: z
+      .string()
+      .min(1)
+      .catch(DEFAULT_VOICE_PREFERENCES.voiceId),
+  })
+  .catch(DEFAULT_VOICE_PREFERENCES);
+
 /** Persisted values are untrusted: anything outside the closed set falls back
  * to the default instead of reaching `requestAdapter`. */
-export function normalizeVoiceGpuPreference(
-  value: unknown
-): VoiceGpuPreference {
-  return typeof value === "string" &&
-    (VOICE_GPU_PREFERENCES as readonly string[]).includes(value)
-    ? (value as VoiceGpuPreference)
-    : DEFAULT_VOICE_PREFERENCES.gpuPreference;
-}
-
-export function readVoicePreferences(): VoicePreferences {
+export function readVoicePreferences() {
   if (typeof window === "undefined") {
     return DEFAULT_VOICE_PREFERENCES;
   }
+
   const rawJson = window.localStorage.getItem(VOICE_PREFERENCES_KEY);
+
   if (rawJson === null) {
     return DEFAULT_VOICE_PREFERENCES;
   }
+
   try {
     const parsed: unknown = JSON.parse(rawJson);
-    if (typeof parsed !== "object" || parsed === null) {
-      return DEFAULT_VOICE_PREFERENCES;
-    }
-    const candidate = parsed as Partial<VoicePreferences> | null;
-    return {
-      enabled: candidate?.enabled === true,
-      gpuPreference: normalizeVoiceGpuPreference(candidate?.gpuPreference),
-      speed:
-        typeof candidate?.speed === "number" && candidate.speed > 0
-          ? candidate.speed
-          : DEFAULT_VOICE_PREFERENCES.speed,
-      voiceId:
-        typeof candidate?.voiceId === "string" && candidate.voiceId !== ""
-          ? candidate.voiceId
-          : DEFAULT_VOICE_PREFERENCES.voiceId,
-    };
+    const preferences = storedVoicePreferencesSchema.safeParse(parsed);
+
+    return preferences.success ? preferences.data : DEFAULT_VOICE_PREFERENCES;
   } catch {
     return DEFAULT_VOICE_PREFERENCES;
   }
@@ -88,24 +88,25 @@ export function readVoicePreferences(): VoicePreferences {
 
 const preferenceListeners = new Set<() => void>();
 
-export function saveVoicePreferences(preferences: VoicePreferences): void {
+export function saveVoicePreferences(preferences: VoicePreferences) {
   window.localStorage.setItem(
     VOICE_PREFERENCES_KEY,
     JSON.stringify(preferences)
   );
+
   for (const listener of preferenceListeners) {
     listener();
   }
 }
 
-export function subscribeToVoicePreferences(listener: () => void): () => void {
+export function subscribeToVoicePreferences(listener: () => void) {
   preferenceListeners.add(listener);
+
   return () => {
     preferenceListeners.delete(listener);
   };
 }
 
-/* -------------------------- utterance cache (IndexedDB) -------------------------- */
 
 export interface CachedUtterance {
   readonly createdAt: number;
@@ -130,26 +131,33 @@ const CACHE_DB_NAME = "curio-voice";
 const CACHE_STORE_NAME = "utterances";
 const CACHE_MAX_ENTRIES = 500;
 
-/**
- * One long-lived connection per page. Opening and closing IndexedDB for every
- * read/write used to cost two connections per synthesized line, which made
- * whole-lesson prefills contend with the main thread for no reason.
- */
 let cachedDatabase: IDBDatabase | null = null;
 let cachedDatabasePromise: Promise<IDBDatabase> | null = null;
 
-function openDatabase(): Promise<IDBDatabase> {
+const cachedUtteranceSchema = z.object({
+  createdAt: z.number(),
+  durationMs: z.number(),
+  key: z.string(),
+  sampleRate: z.number(),
+  textHash: z.string(),
+  wav: z.instanceof(ArrayBuffer),
+});
+
+async function openDatabase() {
   if (cachedDatabase !== null) {
-    return Promise.resolve(cachedDatabase);
+    return cachedDatabase;
   }
+
   if (cachedDatabasePromise !== null) {
-    return cachedDatabasePromise;
+    return await cachedDatabasePromise;
   }
+
   // oxlint-disable-next-line promise/avoid-new -- IndexedDB is callback-based; wrapping the request is the only bridge
   const pending = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(CACHE_DB_NAME, 1);
     request.addEventListener("upgradeneeded", () => {
       const database = request.result;
+
       if (!database.objectStoreNames.contains(CACHE_STORE_NAME)) {
         database.createObjectStore(CACHE_STORE_NAME, { keyPath: "key" });
       }
@@ -164,8 +172,6 @@ function openDatabase(): Promise<IDBDatabase> {
     request.addEventListener("success", () => {
       const database = request.result;
       cachedDatabase = database;
-      // Another tab upgrading the schema invalidates this handle; drop it so
-      // the next call reopens instead of throwing on a closed connection.
       database.addEventListener("versionchange", () => {
         database.close();
         cachedDatabase = null;
@@ -174,19 +180,20 @@ function openDatabase(): Promise<IDBDatabase> {
       resolve(database);
     });
   });
+
   cachedDatabasePromise = pending;
   void (async () => {
     try {
       await pending;
     } catch {
-      // A failed open must not stay memoised: the next call retries.
       cachedDatabasePromise = null;
     }
   })();
-  return pending;
+
+  return await pending;
 }
 
-function openVoiceCache(): Effect.Effect<IDBDatabase, VoiceCacheFailedError> {
+function openVoiceCache() {
   return Effect.tryPromise({
     catch: (cause) =>
       cause instanceof VoiceCacheFailedError
@@ -199,10 +206,8 @@ function openVoiceCache(): Effect.Effect<IDBDatabase, VoiceCacheFailedError> {
   });
 }
 
-/** IndexedDB requests are wrapped so failures surface as typed cache errors
- * while successes keep the original request-inferred value types. */
-function cacheRequest<T>(request: IDBRequest): Promise<T> {
-  return Effect.runPromise(
+async function cacheRequest<T>(request: IDBRequest<T>) {
+  return await Effect.runPromise(
     Effect.callback<T, VoiceCacheFailedError>((resume) => {
       request.addEventListener(
         "error",
@@ -220,7 +225,7 @@ function cacheRequest<T>(request: IDBRequest): Promise<T> {
       request.addEventListener(
         "success",
         () => {
-          resume(Effect.succeed(request.result as T));
+          resume(Effect.succeed(request.result));
         },
         { once: true }
       );
@@ -228,8 +233,8 @@ function cacheRequest<T>(request: IDBRequest): Promise<T> {
   );
 }
 
-function cacheTransaction(transaction: IDBTransaction): Promise<void> {
-  return Effect.runPromise(
+async function cacheTransaction(transaction: IDBTransaction) {
+  await Effect.runPromise(
     // oxlint-disable-next-line typescript/no-invalid-void-type
     Effect.callback<void, VoiceCacheFailedError>((resume) => {
       transaction.addEventListener(
@@ -270,7 +275,6 @@ function cacheTransaction(transaction: IDBTransaction): Promise<void> {
   );
 }
 
-/** Stable cache key: provider + voice + speed + sentence content hash. */
 const MAX_MEMOIZED_CACHE_KEYS = 2000;
 const cacheKeyMemo = new Map<string, Promise<string>>();
 
@@ -278,15 +282,16 @@ async function computeUtteranceCacheKey(
   providerId: string,
   text: string,
   preferences: { readonly speed: number; readonly voiceId: string }
-): Promise<string> {
+) {
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(text)
   );
-  const hash = [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
+
+  const hash = new Uint8Array(digest).toHex();
+
   const { speed, voiceId } = preferences;
+
   return `${providerId}:${voiceId}:${speed}:${hash}`;
 }
 
@@ -296,25 +301,29 @@ async function computeUtteranceCacheKey(
  * memoised per (provider, voice, speed, text) and the promise is shared so
  * concurrent callers do not compute the same digest twice.
  */
-export function utteranceCacheKey(
+export async function utteranceCacheKey(
   providerId: string,
   text: string,
   preferences: { readonly speed: number; readonly voiceId: string }
-): Promise<string> {
+) {
   const memoKey = `${providerId}\u0000${preferences.voiceId}\u0000${preferences.speed}\u0000${text}`;
   const memoized = cacheKeyMemo.get(memoKey);
+
   if (memoized !== undefined) {
-    return memoized;
+    return await memoized;
   }
+
   const computed = computeUtteranceCacheKey(providerId, text, preferences);
   cacheKeyMemo.set(memoKey, computed);
+
   if (cacheKeyMemo.size > MAX_MEMOIZED_CACHE_KEYS) {
     const oldestKey = cacheKeyMemo.keys().next().value;
+
     if (oldestKey !== undefined) {
       cacheKeyMemo.delete(oldestKey);
     }
   }
-  // A failed digest must not stay memoised as a permanently rejected promise.
+
   void (async () => {
     try {
       await computed;
@@ -322,16 +331,16 @@ export function utteranceCacheKey(
       cacheKeyMemo.delete(memoKey);
     }
   })();
-  return computed;
+
+  return await computed;
 }
 
 /** Returns the cached WAV for a key, or null on a miss. */
-export function readCachedUtterance(
-  key: string
-): Effect.Effect<CachedUtterance | null, VoiceCacheFailedError> {
+export function readCachedUtterance(key: string) {
   return Effect.gen(function* readUtterance() {
     const database = yield* openVoiceCache();
     const transaction = database.transaction(CACHE_STORE_NAME, "readonly");
+
     const record = yield* Effect.tryPromise({
       catch: (cause) =>
         cause instanceof VoiceCacheFailedError
@@ -340,12 +349,15 @@ export function readCachedUtterance(
               message:
                 cause instanceof Error ? cause.message : "cache read failed",
             }),
-      try: () =>
-        cacheRequest<CachedUtterance | undefined>(
+      try: async () =>
+        await cacheRequest<unknown>(
           transaction.objectStore(CACHE_STORE_NAME).get(key)
         ),
     });
-    return record ?? null;
+
+    const parsedRecord = cachedUtteranceSchema.optional().safeParse(record);
+
+    return parsedRecord.success ? (parsedRecord.data ?? null) : null;
   });
 }
 
@@ -354,14 +366,14 @@ export function readCachedUtterance(
  * one transaction + `getAllKeys()` instead of one database round-trip per
  * sentence.
  */
-export function readCachedUtteranceKeys(
-  keys: readonly string[]
-): Effect.Effect<ReadonlySet<string>, VoiceCacheFailedError> {
+export function readCachedUtteranceKeys(keys: readonly string[]) {
   if (keys.length === 0) {
     return Effect.succeed(new Set<string>());
   }
+
   return Effect.gen(function* readUtteranceKeys() {
     const database = yield* openVoiceCache();
+
     const storedKeys = yield* Effect.tryPromise({
       catch: (cause) =>
         cause instanceof VoiceCacheFailedError
@@ -370,15 +382,17 @@ export function readCachedUtteranceKeys(
               message:
                 cause instanceof Error ? cause.message : "cache keys failed",
             }),
-      try: () =>
-        cacheRequest<IDBValidKey[]>(
+      try: async () =>
+        await cacheRequest<IDBValidKey[]>(
           database
             .transaction(CACHE_STORE_NAME, "readonly")
             .objectStore(CACHE_STORE_NAME)
             .getAllKeys()
         ),
     });
+
     const wanted = new Set(keys);
+
     return new Set(
       storedKeys.filter(
         (storedKey): storedKey is string =>
@@ -392,29 +406,28 @@ export function readCachedUtteranceKeys(
 export function selectOldestUtteranceKeys(
   records: readonly Pick<CachedUtterance, "createdAt" | "key">[],
   deleteCount: number
-): string[] {
+) {
   if (deleteCount <= 0) {
     return [];
   }
+
   return records
     .toSorted((left, right) => {
       if (left.createdAt !== right.createdAt) {
         return left.createdAt - right.createdAt;
       }
-      // Timestamp ties need a stable winner so pruning still deletes the exact
-      // requested count instead of depending on cursor implementation details.
+
       if (left.key === right.key) {
         return 0;
       }
+
       return left.key < right.key ? -1 : 1;
     })
     .slice(0, deleteCount)
     .map(({ key }) => key);
 }
 
-export function writeCachedUtterance(
-  record: CachedUtterance
-): Effect.Effect<void, VoiceCacheFailedError> {
+export function writeCachedUtterance(record: CachedUtterance) {
   return Effect.gen(function* writeUtterance() {
     const database = yield* openVoiceCache();
     const transaction = database.transaction(CACHE_STORE_NAME, "readwrite");
@@ -427,10 +440,11 @@ export function writeCachedUtterance(
               message:
                 cause instanceof Error ? cause.message : "cache write failed",
             }),
-      try: () => cacheTransaction(transaction),
+      try: async () => {
+        await cacheTransaction(transaction);
+      },
     });
-    // Soft cap: drop the oldest records beyond the limit so months of
-    // lessons don't grow the database without bound.
+
     const transactionCount = yield* Effect.tryPromise({
       catch: (cause) =>
         cause instanceof VoiceCacheFailedError
@@ -439,19 +453,21 @@ export function writeCachedUtterance(
               message:
                 cause instanceof Error ? cause.message : "cache count failed",
             }),
-      try: () =>
-        cacheRequest<number>(
+      try: async () =>
+        await cacheRequest<number>(
           database
             .transaction(CACHE_STORE_NAME, "readonly")
             .objectStore(CACHE_STORE_NAME)
             .count()
         ),
     });
+
     if (transactionCount > CACHE_MAX_ENTRIES) {
       const pruneTransaction = database.transaction(
         CACHE_STORE_NAME,
         "readwrite"
       );
+
       const pruneStore = pruneTransaction.objectStore(CACHE_STORE_NAME);
       yield* Effect.tryPromise({
         catch: (cause) =>
@@ -463,12 +479,11 @@ export function writeCachedUtterance(
               }),
         try: async () => {
           const candidates: Pick<CachedUtterance, "createdAt" | "key">[] = [];
-          // IndexedDB cursor iteration is callback-based; wrapping it in a
-          // promise is the only way to await completion.
           // oxlint-disable-next-line promise/avoid-new
           await new Promise<void>((resolve, reject) => {
             const cursorRequest = pruneStore.openCursor();
-            const finish = async (onComplete: () => void): Promise<void> => {
+
+            const finish = async (onComplete: () => void) => {
               try {
                 await cacheTransaction(pruneTransaction);
                 onComplete();
@@ -485,26 +500,36 @@ export function writeCachedUtterance(
                 );
               }
             };
+
             cursorRequest.addEventListener("success", () => {
               const cursor = cursorRequest.result;
+
               if (cursor === null) {
                 const keysToDelete = selectOldestUtteranceKeys(
                   candidates,
                   transactionCount - CACHE_MAX_ENTRIES
                 );
+
                 for (const key of keysToDelete) {
                   void pruneStore.delete(key);
                 }
+
                 void finish(resolve);
+
                 return;
               }
-              const candidate = cursor.value as CachedUtterance | undefined;
-              if (candidate !== undefined) {
+
+              const parsedCandidate = cachedUtteranceSchema.safeParse(
+                cursor.value
+              );
+
+              if (parsedCandidate.success) {
                 candidates.push({
-                  createdAt: candidate.createdAt,
-                  key: candidate.key,
+                  createdAt: parsedCandidate.data.createdAt,
+                  key: parsedCandidate.data.key,
                 });
               }
+
               cursor.continue();
             });
             cursorRequest.addEventListener(
