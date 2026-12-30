@@ -7,5 +7,8 @@
     { "path": "./packages/auth" },
     { "path": "./packages/db" },
     { "path": "./packages/ui" }
-  ]
+  ],
+  "compilerOptions": {
+    "strictNullChecks": true
+  }
 }

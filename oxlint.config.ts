@@ -1,18 +1,46 @@
 import { defineConfig } from "oxlint";
+import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
+import drizzle from "ultracite/oxlint/drizzle";
+import drizzleJsPlugins from "ultracite/oxlint/drizzle/js-plugins";
+import { jsPluginSettings, selectJsPlugins } from "ultracite/oxlint/js-plugins";
+import landmines from "ultracite/oxlint/landmines";
 import react from "ultracite/oxlint/react";
+import shadcn from "ultracite/oxlint/shadcn";
 import tanstack from "ultracite/oxlint/tanstack";
+import tanstackJsPlugins from "ultracite/oxlint/tanstack/js-plugins";
+
+const jsPlugins = selectJsPlugins(["github", "react-doctor"]);
 
 export default defineConfig({
-  extends: [core, react, tanstack],
+  env: core.env,
+  extends: [
+    core,
+    react,
+    tanstack,
+    drizzle,
+    jsPlugins,
+    tanstackJsPlugins,
+    drizzleJsPlugins,
+    shadcn,
+    landmines,
+    antiSlop,
+  ],
   ignorePatterns: [
     ...(core.ignorePatterns ?? []),
     "apps/web/.tanstack/**",
     "apps/web/.vinxi/**",
     "packages/db/src/schema/auth.ts",
-    // Vendored checkout that is not part of the workspace source.
     "artifact-server/**",
   ],
+  jsPlugins: [
+    ...jsPlugins.jsPlugins,
+    ...drizzleJsPlugins.jsPlugins,
+    ...shadcn.jsPlugins,
+    ...landmines.jsPlugins,
+  ],
+  options: { typeAware: true },
+  settings: jsPluginSettings,
   rules: {
     "eslint/func-style": "off",
     "react/function-component-definition": "off",
@@ -25,19 +53,12 @@ export default defineConfig({
       },
     },
     {
-      // input-group.tsx implements the upstream shadcn pattern of a
-      // click-to-focus proxy container (role="group"). The keyboard
-      // equivalent is implemented (Enter/Space focuses the control);
-      // this rule fires on the container interaction pattern itself.
       files: ["packages/ui/src/components/input-group.tsx"],
       rules: {
         "jsx-a11y/no-noninteractive-element-interactions": "off",
       },
     },
     {
-      // Vendored AI Elements components follow upstream shadcn/AI Elements
-      // patterns that intentionally use bitflags, callbacks, refs-in-render
-      // and effect-driven open state. Keep the rules off ONLY for this folder.
       files: ["packages/ui/src/components/ai-elements/**"],
       rules: {
         "eslint/no-bitwise": "off",
@@ -51,25 +72,18 @@ export default defineConfig({
       },
     },
     {
-      // TanStack Start route files define the Route object before the
-      // component it references; the generator requires this layout and the
-      // referenced functions are hoisted declarations, not TDZ accessors.
       files: ["apps/web/src/routes/**"],
       rules: {
         "eslint/no-use-before-define": "off",
       },
     },
     {
-      // FNV-1a is bitwise by definition; the disable-next-line in the file
-      // covers it, but a scoped override keeps the intent at config level.
       files: ["packages/ui/src/lib/hash.ts"],
       rules: {
         "eslint/no-bitwise": "off",
       },
     },
     {
-      // Canned shadcn preset components (applied via `shadcn apply --preset`)
-      // ship upstream styling patterns that conflict with repo lint rules.
       files: ["packages/ui/src/components/**"],
       rules: {
         "import/consistent-type-specifier-style": "off",

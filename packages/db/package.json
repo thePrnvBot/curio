@@ -3,7 +3,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./*": "./src/*.ts"
+    "./schema/*": "./src/schema/*.ts"
   },
   "scripts": {
     "check-types": "tsc --noEmit",

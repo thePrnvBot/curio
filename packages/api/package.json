@@ -3,7 +3,12 @@
   "type": "module",
   "exports": {
     ".": "./src/routers/index.ts",
-    "./*": "./src/*.ts"
+    "./composition/*": "./src/composition/*.ts",
+    "./context": "./src/context.ts",
+    "./domain/*": "./src/domain/*.ts",
+    "./infrastructure/*": "./src/infrastructure/*.ts",
+    "./routers/*": "./src/routers/*.ts",
+    "./services/*": "./src/services/*.ts"
   },
   "scripts": {
     "check-types": "tsc --noEmit"

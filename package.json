@@ -28,11 +28,18 @@
   },
   "devDependencies": {
     "@curio/config": "workspace:*",
+    "@interfere/landmines": "^0.5.0",
+    "@shadcn/lint": "^0.2.5",
     "@types/node": "^26.6.6",
-    "oxfmt": "^0.79.0",
-    "oxlint": "^1.94.0",
+    "@typescript-eslint/utils": "^8.79.0",
+    "eslint-plugin-drizzle": "^0.2.3",
+    "eslint-plugin-github": "6.1.2",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.100.0",
+    "oxlint-plugin-react-doctor": "^0.9.23",
+    "oxlint-tsgolint": "^7.1.2000",
     "typescript": "catalog:",
-    "ultracite": "8.3.0",
+    "ultracite": "8.4.2",
     "vite-plus": "0.3.1"
   },
   "packageManager": "pnpm@11.8.0"
