@@ -1278,7 +1278,11 @@ function ChatConversation({
         style={chatGutterStyle}
       >
         <Conversation className="flex-1">
-          <ConversationContent className="mx-auto flex w-full max-w-3xl flex-col">
+          <ConversationContent
+            className={`mx-auto flex w-full max-w-3xl flex-col ${
+              messages.length > 0 ? "mt-12" : ""
+            }`}
+          >
             {hiddenMessageCount > 0 && (
               <button
                 className="border-border bg-card hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-ring text-muted-foreground hover:text-foreground mx-auto mb-1 flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm transition duration-150 focus-visible:ring-2 focus-visible:outline-none"
