@@ -120,12 +120,12 @@ export function VoiceBackgroundService(): null {
           listCourses: async () => await trpcClient.courses.list.query(),
           isCached: (text) => hasCachedUtterance(text, readVoicePreferences()),
           shouldYield: isForegroundNarrationActive,
-          synthesize: (text) =>
-            getOrSynthesizeUtterance(
+          synthesize: async (text) =>
+            (await getOrSynthesizeUtterance(
               text,
               readVoicePreferences(),
               "background"
-            ),
+            )) !== null,
         });
         if (!result.cancelled) {
           narrationLog(

@@ -48,8 +48,8 @@ export interface VoiceBackgroundSweepDeps {
   /** True while user-facing narration is playing; the sweep pauses between
    * lines so playback never queues behind background prefetch work. */
   readonly shouldYield?: () => boolean;
-  /** Resolves to null when synthesis failed; failures are non-fatal. */
-  readonly synthesize: (text: string) => Promise<unknown | null>;
+  /** True when the utterance is ready; false when synthesis failed. */
+  readonly synthesize: (text: string) => Promise<boolean>;
   /** How long to wait before re-checking `shouldYield`. Tests pass 0. */
   readonly yieldPollMs?: number;
 }
@@ -146,6 +146,7 @@ export async function runVoiceBackgroundSweep(
         failedLessons += 1;
         continue;
       }
+      let lessonSynthesisFailed = false;
       for (const sentence of guidedLessonSentences(lessonDetail.content)) {
         if (cancelled()) {
           return {
@@ -175,9 +176,21 @@ export async function runVoiceBackgroundSweep(
         }
         // Sequential on purpose: one synthesis engine, and the cache write of
         // each line should land before the next probe.
-        // oxlint-disable-next-line no-await-in-loop
-        await deps.synthesize(sentence);
-        linesQueued += 1;
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- one synthesis engine, sequentially used
+          if (await deps.synthesize(sentence)) {
+            linesQueued += 1;
+          } else {
+            lessonSynthesisFailed = true;
+          }
+        } catch {
+          // A single provider failure should not stop prefetch for other lines
+          // or lessons; the next sweep can retry this lesson.
+          lessonSynthesisFailed = true;
+        }
+      }
+      if (lessonSynthesisFailed) {
+        failedLessons += 1;
       }
     }
   }
