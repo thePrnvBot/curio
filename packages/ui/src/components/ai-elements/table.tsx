@@ -4,22 +4,14 @@ import { Button } from "@curio/ui/components/button";
 import { cn } from "cn";
 import { Maximize2Icon, TableIcon, XIcon } from "lucide-react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, CSSProperties } from "react";
 import {
   StreamdownContext,
   TableCopyDropdown,
   TableDownloadButton,
 } from "streamdown";
-import type { StreamdownContextType } from "streamdown";
 
-/**
- * Markdown tables rendered inline in a scroll box, with the full table
- * available in a window that matches Curio's other floating windows (scrim,
- * rounded frame, header bar, expand/restore, Escape to close).
- *
- * Streamdown's built-in fullscreen control is a bare full-page overlay, so the
- * table renderer is replaced here instead of restyled.
- */
+
 
 const DEFAULT_TABLE_MAX_HEIGHT = 300;
 
@@ -32,25 +24,29 @@ interface TableSize {
   readonly rows: number;
 }
 
-/** Cell/row counts for the window subtitle; null before the table mounts. */
-export function measureMarkdownTable(
-  table: HTMLTableElement | null
-): TableSize | null {
+interface TableContentStyle extends CSSProperties {
+  readonly "--table-max-height"?: string;
+}
+
+function measureMarkdownTable(table: HTMLTableElement | null) {
   if (table === null) {
     return null;
   }
+
   const headRowCount = table.tHead?.rows.length ?? 0;
+
   return {
     columns: table.rows[0]?.cells.length ?? 0,
     rows: Math.max(table.rows.length - headRowCount, 0),
   };
 }
 
-function toCssMaxHeight(value: number | string): string | undefined {
-  if (typeof value === "number") {
+function toCssMaxHeight(value: number | string) {
+  if (value === Number(value)) {
     return Number.isFinite(value) && value > 0 ? `${value}px` : undefined;
   }
-  return value === "" || value === "0" ? undefined : value;
+
+  return value === "" || value === "0" ? undefined : String(value);
 }
 
 export function MarkdownTable({
@@ -59,63 +55,72 @@ export function MarkdownTable({
   node: _node,
   ...props
 }: MarkdownTableProps) {
-  const streamdownContext = useContext(StreamdownContext) as
-    | StreamdownContextType
-    | undefined;
+  const streamdownContext = useContext(StreamdownContext);
+
   const [openWindow, setOpenWindow] = useState(false);
   const [size, setSize] = useState<TableSize | null>(null);
   const windowDialogRef = useRef<HTMLDialogElement>(null);
-  const windowTableRef = useRef<HTMLTableElement>(null);
+  const windowTableRef = useRef<HTMLTableElement | null>(null);
 
   const maxHeight = toCssMaxHeight(
     streamdownContext?.tableMaxHeight ?? DEFAULT_TABLE_MAX_HEIGHT
   );
+
+  const contentStyle: TableContentStyle | undefined =
+    maxHeight === undefined ? undefined : { "--table-max-height": maxHeight };
 
   const closeWindow = useCallback(() => {
     setOpenWindow(false);
   }, []);
 
   useEffect(() => {
-    if (!openWindow) {
-      return;
-    }
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (openWindow && event.key === "Escape") {
         closeWindow();
       }
     };
+
     document.addEventListener("keydown", handleKeyDown);
+
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [closeWindow, openWindow]);
 
-  // Open the window as a real modal: showModal() traps focus inside the
-  // dialog and gives Escape native cancel handling. Environments without
-  // showModal (jsdom) fall back to the open attribute so the window still
-  // renders; the document keydown listener above covers Escape there.
   useEffect(() => {
     const dialog = windowDialogRef.current;
-    if (!openWindow || !dialog) {
-      return;
+    let cleanup: (() => void) | undefined;
+
+    if (openWindow && dialog !== null) {
+      if (dialog.showModal === undefined) {
+        dialog.setAttribute("open", "");
+        cleanup = () => {
+          dialog.removeAttribute("open");
+        };
+      } else {
+        dialog.showModal();
+        cleanup = () => {
+          if (dialog.open) {
+            dialog.close();
+          }
+        };
+      }
     }
-    if (typeof dialog.showModal === "function") {
-      dialog.showModal();
-      return () => {
-        if (dialog.open) {
-          dialog.close();
-        }
-      };
-    }
-    dialog.setAttribute("open", "");
-    return () => dialog.removeAttribute("open");
+
+    return () => {
+      if (cleanup !== undefined) {
+        cleanup();
+      }
+    };
   }, [openWindow]);
 
-  useEffect(() => {
-    if (openWindow) {
-      setSize(measureMarkdownTable(windowTableRef.current));
+  const setWindowTable = useCallback((table: HTMLTableElement | null) => {
+    windowTableRef.current = table;
+
+    if (table !== null) {
+      setSize(measureMarkdownTable(table));
     }
-  }, [openWindow]);
+  }, []);
 
   const tableClassName = cn("divide-border w-full divide-y", className);
 
@@ -144,9 +149,9 @@ export function MarkdownTable({
         </Button>
       </div>
       <div
-        className="border-border bg-background overflow-x-auto overflow-y-auto rounded-md border"
+        className="table-max-height border-border bg-background overflow-x-auto overflow-y-auto rounded-md border"
         data-slot="table-content"
-        style={maxHeight === undefined ? undefined : { maxHeight }}
+        style={contentStyle}
       >
         <table className={tableClassName} data-streamdown="table" {...props}>
           {children}
@@ -165,8 +170,6 @@ export function MarkdownTable({
             data-slot="table-window"
             data-streamdown="table-wrapper"
             onCancel={(event) => {
-              // showModal() lets Escape cancel the dialog natively; keep the
-              // React state as the single source of truth and unmount instead.
               event.preventDefault();
               closeWindow();
             }}
@@ -175,7 +178,7 @@ export function MarkdownTable({
             <header className="border-border/70 flex shrink-0 items-center gap-2 border-b px-4 py-1.5">
               <TableIcon className="text-muted-foreground size-3.5 shrink-0" />
               {size !== null && (
-                <p className="text-muted-foreground truncate text-[11px] leading-none">
+                <p className="text-muted-foreground truncate text-xs leading-none">
                   {size.columns} columns · {size.rows} rows
                 </p>
               )}
@@ -195,7 +198,7 @@ export function MarkdownTable({
             <div className="min-h-0 overflow-auto overscroll-contain p-3">
               <table
                 className="w-full border-collapse text-sm"
-                ref={windowTableRef}
+                ref={setWindowTable}
               >
                 {children}
               </table>

@@ -35,9 +35,11 @@ const ReasoningContext = createContext<ReasoningContextValue | null>(null);
 
 export const useReasoning = () => {
   const context = useContext(ReasoningContext);
+
   if (!context) {
     throw new Error("Reasoning components must be used within Reasoning");
   }
+
   return context;
 };
 
@@ -64,15 +66,18 @@ function useControlledOpenState({
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const isControlled = open !== undefined;
   const value = isControlled ? open : internalOpen;
+
   const setValue = useCallback(
     (nextValue: boolean) => {
       if (!isControlled) {
         setInternalOpen(nextValue);
       }
+
       onOpenChange?.(nextValue);
     },
     [isControlled, onOpenChange]
   );
+
   return [value, setValue] as const;
 }
 
@@ -95,6 +100,7 @@ export const Reasoning = memo(
       onOpenChange,
       open,
     });
+
     const [duration, setDuration] = useState<number | undefined>(durationProp);
 
     const hasEverStreamedRef = useRef(isStreaming);
@@ -104,37 +110,44 @@ export const Reasoning = memo(
     useEffect(() => {
       if (isStreaming) {
         hasEverStreamedRef.current = true;
-        if (startTimeRef.current === null) {
-          startTimeRef.current = Date.now();
-        }
+
+        startTimeRef.current ??= Date.now();
       } else if (startTimeRef.current !== null) {
         setDuration(Math.ceil((Date.now() - startTimeRef.current) / MS_IN_S));
         startTimeRef.current = null;
       }
     }, [isStreaming]);
 
-    useEffect(() => {
-      // Auto-open when streaming starts; state only read/written in effects
-      // oxlint-disable-next-line react-hooks(set-state-in-effect)
+    const [wasStreaming, setWasStreaming] = useState(isStreaming);
+
+    if (wasStreaming !== isStreaming) {
+      setWasStreaming(isStreaming);
+
       if (isStreaming && !isOpen && !isExplicitlyClosed) {
         setIsOpen(true);
       }
-    }, [isStreaming, isOpen, setIsOpen, isExplicitlyClosed]);
+    }
 
     useEffect(() => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
       if (
         hasEverStreamedRef.current &&
         !isStreaming &&
         isOpen &&
         !hasAutoClosed
       ) {
-        const timer = setTimeout(() => {
+        timer = setTimeout(() => {
           setIsOpen(false);
           setHasAutoClosed(true);
         }, AUTO_CLOSE_DELAY);
-
-        return () => clearTimeout(timer);
       }
+
+      return () => {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+        }
+      };
     }, [isStreaming, isOpen, setIsOpen, hasAutoClosed]);
 
     const handleOpenChange = useCallback(
@@ -152,7 +165,7 @@ export const Reasoning = memo(
     return (
       <ReasoningContext.Provider value={contextValue}>
         <Collapsible
-          className={cn("not-prose mb-1", className)}
+          className={cn("mb-1", className)}
           data-slot="reasoning"
           onOpenChange={handleOpenChange}
           open={isOpen}
@@ -175,9 +188,11 @@ const defaultGetThinkingMessage = (isStreaming: boolean, duration?: number) => {
   if (isStreaming || duration === 0) {
     return <Shimmer duration={1}>Thinking...</Shimmer>;
   }
+
   if (duration === undefined) {
     return <p>Thought for a few seconds</p>;
   }
+
   return <p>Thought for {duration} seconds</p>;
 };
 
@@ -192,11 +207,9 @@ export const ReasoningTrigger = memo(
 
     return (
       <CollapsibleTrigger
-        className={cn(
-          "text-muted-foreground hover:text-foreground flex w-full items-center gap-2 text-sm transition-colors",
-          className
-        )}
+        className={cn("flex w-full items-center", className)}
         data-slot="reasoning-trigger"
+        variant="reasoning"
         {...props}
       >
         {children ?? (
@@ -228,11 +241,9 @@ export const ReasoningContent = memo(
   ({ className, children, ...props }: ReasoningContentProps) => (
     <CollapsibleContent
       keepMounted
-      className={cn(
-        "text-muted-foreground mt-4 text-sm outline-none",
-        className
-      )}
+      className={cn("mt-4", className)}
       data-slot="reasoning-content"
+      variant="reasoning"
       {...props}
     >
       <Streamdown plugins={streamdownPlugins}>{children}</Streamdown>
@@ -241,5 +252,7 @@ export const ReasoningContent = memo(
 );
 
 Reasoning.displayName = "Reasoning";
+
 ReasoningTrigger.displayName = "ReasoningTrigger";
+
 ReasoningContent.displayName = "ReasoningContent";

@@ -1,13 +1,30 @@
 import { cn } from "cn";
 import * as React from "react";
 
-function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
+type SkeletonRadius = "default" | "md" | "none" | "sm" | "xl" | "full";
+
+const SKELETON_RADII: Record<SkeletonRadius, string> = {
+  default: "rounded-lg",
+  full: "rounded-full",
+  md: "rounded-md",
+  none: "rounded-none",
+  sm: "rounded-sm",
+  xl: "rounded-xl",
+};
+
+function Skeleton({
+  className,
+  rounding = "default",
+  ...props
+}: React.ComponentProps<"div"> & { rounding?: SkeletonRadius }) {
   return (
     <div
       aria-hidden="true"
       data-slot="skeleton"
+      data-rounding={rounding}
       className={cn(
-        "bg-muted rounded-lg [animation-duration:1.8s] motion-safe:animate-pulse",
+        "bg-muted motion-safe:animate-pulse",
+        SKELETON_RADII[rounding],
         className
       )}
       {...props}

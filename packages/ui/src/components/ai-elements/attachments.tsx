@@ -41,7 +41,7 @@ export const ChatAttachment = ({
   children,
   ...props
 }: ChatAttachmentProps) => {
-  const isImage = attachment.mediaType?.startsWith("image/");
+  const isImage = attachment.mediaType?.startsWith("image/") ?? false;
   const attachmentId = attachment.id ?? attachment.filename ?? "attachment";
 
   return (
@@ -49,7 +49,7 @@ export const ChatAttachment = ({
       {children ?? (
         <>
           <AttachmentMedia variant={isImage ? "image" : "icon"}>
-            {isImage && attachment.url ? (
+            {isImage && attachment.url !== undefined && attachment.url !== "" ? (
               <img
                 alt={attachment.filename ?? "Attachment"}
                 src={attachment.url}
@@ -68,7 +68,7 @@ export const ChatAttachment = ({
             <AttachmentActions>
               <AttachmentAction
                 aria-label={`Remove ${attachment.filename ?? "attachment"}`}
-                onClick={() => onRemove(attachmentId)}
+                onClick={() =>{  onRemove(attachmentId); }}
               >
                 <XIcon />
               </AttachmentAction>

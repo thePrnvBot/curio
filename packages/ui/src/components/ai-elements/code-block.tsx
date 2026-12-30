@@ -30,11 +30,14 @@ import type {
 
 export type { BundledLanguage, ThemedToken, TokenizedCode };
 
-// Shiki uses bitflags for font styles: 1=italic, 2=bold, 4=underline
-const isItalic = (fontStyle: number | undefined) => fontStyle && fontStyle & 1;
-const isBold = (fontStyle: number | undefined) => fontStyle && fontStyle & 2;
+const isItalic = (fontStyle: number | undefined) =>
+  fontStyle !== undefined && (fontStyle & 1) !== 0;
+
+const isBold = (fontStyle: number | undefined) =>
+  fontStyle !== undefined && (fontStyle & 2) !== 0;
+
 const isUnderline = (fontStyle: number | undefined) =>
-  fontStyle && fontStyle & 4;
+  fontStyle !== undefined && (fontStyle & 4) !== 0;
 
 interface KeyedToken {
   token: ThemedToken;
@@ -46,7 +49,20 @@ interface KeyedLine {
   key: string;
 }
 
-const addKeysToTokens = (lines: ThemedToken[][]): KeyedLine[] =>
+interface ShikiTokenStyle extends CSSProperties {
+  readonly "--shiki-token-bg"?: string | undefined;
+  readonly "--shiki-token-color"?: string | undefined;
+  readonly "--shiki-token-font-style": string;
+  readonly "--shiki-token-font-weight": string;
+  readonly "--shiki-token-font-decoration": string;
+}
+
+interface ShikiPreStyle extends CSSProperties {
+  readonly "--shiki-pre-bg": string;
+  readonly "--shiki-pre-fg": string;
+}
+
+const addKeysToTokens = (lines: ThemedToken[][]) =>
   lines.map((line, lineIdx) => ({
     key: `line-${lineIdx}`,
     tokens: line.map((token, tokenIdx) => ({
@@ -55,23 +71,26 @@ const addKeysToTokens = (lines: ThemedToken[][]): KeyedLine[] =>
     })),
   }));
 
-const TokenSpan = ({ token }: { token: ThemedToken }) => (
-  <span
-    className="dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)]"
-    style={
-      {
-        backgroundColor: token.bgColor,
-        color: token.color,
-        fontStyle: isItalic(token.fontStyle) ? "italic" : undefined,
-        fontWeight: isBold(token.fontStyle) ? "bold" : undefined,
-        textDecoration: isUnderline(token.fontStyle) ? "underline" : undefined,
-        ...token.htmlStyle,
-      } as CSSProperties
-    }
-  >
-    {token.content}
-  </span>
-);
+const TokenSpan = ({ token }: { token: ThemedToken }) => {
+  const tokenStyle: ShikiTokenStyle = {
+    "--shiki-token-bg": token.bgColor,
+    "--shiki-token-color": token.color,
+    "--shiki-token-font-decoration": isUnderline(token.fontStyle)
+      ? "underline"
+      : "none",
+    "--shiki-token-font-style": isItalic(token.fontStyle) ? "italic" : "normal",
+    "--shiki-token-font-weight": isBold(token.fontStyle) ? "bold" : "normal",
+  };
+
+  return (
+    <span
+      className="shiki-token shiki-dark-bg shiki-dark-text"
+      style={tokenStyle}
+    >
+      {token.content}
+    </span>
+  );
+};
 
 const LINE_NUMBER_CLASSES = cn(
   "block",
@@ -104,7 +123,7 @@ const LineSpan = ({
 
 type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
   code: string;
-  language: BundledLanguage;
+  language: string;
   showLineNumbers?: boolean;
 };
 
@@ -126,27 +145,24 @@ const CodeBlockBody = memo(
     showLineNumbers: boolean;
     className?: string;
   }) => {
-    const preStyle = useMemo(
-      () => ({
-        backgroundColor: tokenized.bg,
-        color: tokenized.fg,
-      }),
-      [tokenized.bg, tokenized.fg]
-    );
-
     const keyedLines = useMemo(
       () => addKeysToTokens(tokenized.tokens),
       [tokenized.tokens]
     );
 
+    const shikiPreStyle: ShikiPreStyle = {
+      "--shiki-pre-bg": tokenized.bg,
+      "--shiki-pre-fg": tokenized.fg,
+    };
+
     return (
       <pre
         className={cn(
-          "m-0 p-4 text-sm dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)]",
+          "shiki-pre shiki-dark-bg shiki-dark-text m-0 p-4 text-sm",
           className
         )}
         data-slot="code-block-body"
-        style={preStyle}
+        style={shikiPreStyle}
       >
         <code
           className={cn(
@@ -176,21 +192,15 @@ CodeBlockBody.displayName = "CodeBlockBody";
 export const CodeBlockContainer = ({
   className,
   language,
-  style,
   ...props
 }: HTMLAttributes<HTMLDivElement> & { language: string }) => (
   <div
     className={cn(
-      "group bg-background text-foreground relative w-full overflow-hidden border",
+      "code-block-container group bg-background text-foreground relative w-full overflow-hidden border",
       className
     )}
     data-language={language}
     data-slot="code-block"
-    style={{
-      containIntrinsicSize: "auto 200px",
-      contentVisibility: "auto",
-      ...style,
-    }}
     {...props}
   />
 );
@@ -260,46 +270,48 @@ export const CodeBlockContent = ({
   showLineNumbers = false,
 }: {
   code: string;
-  language: BundledLanguage;
+  language: string;
   showLineNumbers?: boolean;
 }) => {
   const safeCode = code ?? "";
   const tokensCacheKey = getTokensCacheKey(safeCode, language);
   const cachedTokens = getCachedTokens(safeCode, language);
   const rawTokens = useMemo(() => createRawTokens(safeCode), [safeCode]);
+
   const [asyncResult, setAsyncResult] = useState<{
     key: string;
     tokenized: TokenizedCode;
   } | null>(null);
 
   useEffect(() => {
-    if (cachedTokens !== undefined || !isHighlightableLanguage(language)) {
-      return;
-    }
-
     let cancelled = false;
-    const applyTokens = (tokenized: TokenizedCode): void => {
-      if (!cancelled) {
-        setAsyncResult({ key: tokensCacheKey, tokenized });
-      }
-    };
-    // Streaming can update a block for every token. Plain text stays readable
-    // while we coalesce those updates into one highlighting pass after a pause.
-    const timeout = window.setTimeout(() => {
-      const cached = highlightCode(safeCode, language, applyTokens);
-      if (cached !== null) {
-        applyTokens(cached);
-      }
-    }, 64);
+    let timeout: number | undefined;
+
+    if (cachedTokens === undefined && isHighlightableLanguage(language)) {
+      const applyTokens = (tokenized: TokenizedCode) => {
+        if (!cancelled) {
+          setAsyncResult({ key: tokensCacheKey, tokenized });
+        }
+      };
+
+      timeout = window.setTimeout(() => {
+        const cached = highlightCode(safeCode, language, applyTokens);
+
+        if (cached !== null) {
+          applyTokens(cached);
+        }
+      }, 64);
+    }
 
     return () => {
       cancelled = true;
-      window.clearTimeout(timeout);
+
+      if (timeout !== undefined) {
+        window.clearTimeout(timeout);
+      }
     };
   }, [cachedTokens, language, safeCode, tokensCacheKey]);
 
-  // A result belongs to exactly one code/language revision. This avoids both
-  // stale highlighting and setState-during-render invalidation on new input.
   const tokenized =
     asyncResult !== null && asyncResult.key === tokensCacheKey
       ? asyncResult.tokenized
@@ -355,8 +367,12 @@ export const CodeBlockCopyButton = ({
   const { code } = useContext(CodeBlockContext);
 
   const copyToClipboard = useCallback(async () => {
-    if (typeof window === "undefined" || !navigator?.clipboard?.writeText) {
+    if (
+      typeof window === "undefined" ||
+      navigator.clipboard?.writeText === undefined
+    ) {
       onError?.(new Error("Clipboard API not available"));
+
       return;
     }
 
@@ -365,13 +381,12 @@ export const CodeBlockCopyButton = ({
         await navigator.clipboard.writeText(code);
         setIsCopied(true);
         onCopy?.();
-        timeoutRef.current = window.setTimeout(
-          () => setIsCopied(false),
-          timeout
-        );
+        timeoutRef.current = window.setTimeout(() => {
+          setIsCopied(false);
+        }, timeout);
       }
     } catch (error) {
-      onError?.(error as Error);
+      onError?.(error instanceof Error ? error : new Error(String(error)));
     }
   }, [code, onCopy, onError, timeout, isCopied]);
 
@@ -388,7 +403,9 @@ export const CodeBlockCopyButton = ({
     <Button
       aria-label={isCopied ? "Copied" : "Copy code"}
       className={cn("shrink-0", className)}
-      onClick={copyToClipboard}
+      onClick={() => {
+        void copyToClipboard();
+      }}
       size="icon"
       variant="ghost"
       {...props}

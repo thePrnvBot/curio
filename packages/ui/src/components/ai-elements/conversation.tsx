@@ -12,23 +12,41 @@ export type ConversationProps = ComponentProps<typeof StickToBottom>;
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
-function subscribeToMotionPreference(onChange: () => void): () => void {
-  if (
-    typeof window === "undefined" ||
-    typeof window.matchMedia !== "function"
-  ) {
-    return () => {};
+function getBrowserWindow() {
+  if (!("window" in globalThis)) {
+    return null;
   }
-  const query = window.matchMedia(REDUCED_MOTION_QUERY);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
+
+  const browserWindow = globalThis.window;
+
+  if (browserWindow.matchMedia === undefined) {
+    return null;
+  }
+
+  return browserWindow;
 }
 
-function reducedMotionSnapshot(): boolean {
+function subscribeToMotionPreference(onChange: () => void) {
+  const browserWindow = getBrowserWindow();
+
+  if (browserWindow === null) {
+    return () => {};
+  }
+
+  const query = browserWindow.matchMedia(REDUCED_MOTION_QUERY);
+  query.addEventListener("change", onChange);
+
+  return () => {
+    query.removeEventListener("change", onChange);
+  };
+}
+
+function reducedMotionSnapshot() {
+  const browserWindow = getBrowserWindow();
+
   return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia(REDUCED_MOTION_QUERY).matches
+    browserWindow !== null &&
+    browserWindow.matchMedia(REDUCED_MOTION_QUERY).matches
   );
 }
 
@@ -94,17 +112,21 @@ export const ConversationEmptyState = ({
   >
     {children ?? (
       <>
-        {icon && (
-          <div className="border-border bg-card text-muted-foreground flex size-11 items-center justify-center rounded-xl border shadow-xs">
-            {icon}
-          </div>
-        )}
+        {icon !== undefined &&
+          icon !== null &&
+          icon !== false &&
+          icon !== "" &&
+          icon !== 0 && (
+            <div className="border-border bg-card text-muted-foreground flex size-11 items-center justify-center rounded-xl border shadow-xs">
+              {icon}
+            </div>
+          )}
         <div className="space-y-1.5">
-          <h3 className="text-[17px] font-medium tracking-[-0.02em] sm:text-lg">
+          <h3 className="text-lg font-medium tracking-tight sm:text-lg">
             {title}
           </h3>
-          {description && (
-            <p className="text-muted-foreground text-[13px] leading-6">
+          {description !== undefined && description !== "" && (
+            <p className="text-muted-foreground text-sm leading-6">
               {description}
             </p>
           )}
@@ -123,17 +145,14 @@ export const ConversationScrollButton = ({
   const { isAtBottom, scrollToBottom } = useStickToBottomContext();
 
   const handleScrollToBottom = useCallback(() => {
-    scrollToBottom();
+    void scrollToBottom();
   }, [scrollToBottom]);
 
   return (
     !isAtBottom && (
       <Button
         aria-label="Scroll to bottom"
-        className={cn(
-          "dark:bg-background dark:hover:bg-muted absolute bottom-4 left-[50%] translate-x-[-50%]",
-          className
-        )}
+        className={cn("absolute bottom-4 left-1/2 -translate-x-1/2", className)}
         onClick={handleScrollToBottom}
         size="icon"
         type="button"
@@ -146,10 +165,9 @@ export const ConversationScrollButton = ({
   );
 };
 
-const getMessageText = (message: UIMessage): string =>
+const getMessageText = (message: UIMessage) =>
   message.parts
-    .filter((part) => part.type === "text")
-    .map((part) => part.text)
+    .flatMap((part) => (part.type === "text" ? [part.text] : []))
     .join("");
 
 export type ConversationDownloadProps = Omit<
@@ -161,9 +179,10 @@ export type ConversationDownloadProps = Omit<
   formatMessage?: (message: UIMessage, index: number) => string;
 };
 
-const defaultFormatMessage = (message: UIMessage): string => {
+const defaultFormatMessage = (message: UIMessage) => {
   const roleLabel =
     message.role.charAt(0).toUpperCase() + message.role.slice(1);
+
   return `**${roleLabel}:** ${getMessageText(message)}`;
 };
 
@@ -173,7 +192,7 @@ const messagesToMarkdown = (
     message: UIMessage,
     index: number
   ) => string = defaultFormatMessage
-): string => messages.map((msg, i) => formatMessage(msg, i)).join("\n\n");
+) => messages.map((msg, i) => formatMessage(msg, i)).join("\n\n");
 
 export const ConversationDownload = ({
   messages,
@@ -198,10 +217,7 @@ export const ConversationDownload = ({
 
   return (
     <Button
-      className={cn(
-        "dark:bg-background dark:hover:bg-muted absolute top-4 right-4",
-        className
-      )}
+      className={cn("absolute top-4 right-4", className)}
       onClick={handleDownload}
       size="icon"
       type="button"

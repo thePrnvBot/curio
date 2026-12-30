@@ -20,25 +20,30 @@ export interface AcceptableFile {
 export function fileMatchesAccept(
   file: AcceptableFile,
   accept: string | undefined
-): boolean {
+) {
   const patterns = (accept ?? "")
     .split(",")
     .map((pattern) => pattern.trim().toLowerCase())
     .filter((pattern) => pattern.length > 0);
+
   if (patterns.length === 0) {
     return true;
   }
+
   const name = file.name.toLowerCase();
   const mediaType = file.type.toLowerCase();
+
   return patterns.some((pattern) => {
     if (pattern.includes("/")) {
       return pattern.endsWith("/*")
         ? mediaType.startsWith(pattern.slice(0, -1))
         : mediaType === pattern;
     }
+
     if (pattern.startsWith(".")) {
       return name.endsWith(pattern);
     }
+
     return name === pattern;
   });
 }

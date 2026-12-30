@@ -2,17 +2,17 @@
 
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 import { cn } from "cn";
-import type { ComponentProps, ReactElement } from "react";
+import type { ComponentProps } from "react";
 
 export function AlertDialog(
   props: ComponentProps<typeof AlertDialogPrimitive.Root>
-): ReactElement {
+) {
   return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
 }
 
 export function AlertDialogTrigger(
   props: ComponentProps<typeof AlertDialogPrimitive.Trigger>
-): ReactElement {
+) {
   return (
     <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />
   );
@@ -21,7 +21,7 @@ export function AlertDialogTrigger(
 export function AlertDialogContent({
   className,
   ...props
-}: ComponentProps<typeof AlertDialogPrimitive.Popup>): ReactElement {
+}: ComponentProps<typeof AlertDialogPrimitive.Popup>) {
   return (
     <AlertDialogPrimitive.Portal>
       <AlertDialogPrimitive.Backdrop
@@ -43,7 +43,7 @@ export function AlertDialogContent({
 export function AlertDialogHeader({
   className,
   ...props
-}: ComponentProps<"div">): ReactElement {
+}: ComponentProps<"div">) {
   return (
     <div
       className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
@@ -56,7 +56,7 @@ export function AlertDialogHeader({
 export function AlertDialogFooter({
   className,
   ...props
-}: ComponentProps<"div">): ReactElement {
+}: ComponentProps<"div">) {
   return (
     <div
       className={cn(
@@ -72,7 +72,7 @@ export function AlertDialogFooter({
 export function AlertDialogTitle({
   className,
   ...props
-}: ComponentProps<typeof AlertDialogPrimitive.Title>): ReactElement {
+}: ComponentProps<typeof AlertDialogPrimitive.Title>) {
   return (
     <AlertDialogPrimitive.Title
       className={cn("text-lg font-semibold", className)}
@@ -85,7 +85,7 @@ export function AlertDialogTitle({
 export function AlertDialogDescription({
   className,
   ...props
-}: ComponentProps<typeof AlertDialogPrimitive.Description>): ReactElement {
+}: ComponentProps<typeof AlertDialogPrimitive.Description>) {
   return (
     <AlertDialogPrimitive.Description
       className={cn("text-muted-foreground text-sm", className)}
@@ -98,7 +98,7 @@ export function AlertDialogDescription({
 export function AlertDialogAction({
   className,
   ...props
-}: ComponentProps<typeof AlertDialogPrimitive.Close>): ReactElement {
+}: ComponentProps<typeof AlertDialogPrimitive.Close>) {
   return (
     <AlertDialogPrimitive.Close
       className={cn(
@@ -114,7 +114,7 @@ export function AlertDialogAction({
 export function AlertDialogCancel({
   className,
   ...props
-}: ComponentProps<typeof AlertDialogPrimitive.Close>): ReactElement {
+}: ComponentProps<typeof AlertDialogPrimitive.Close>) {
   return (
     <AlertDialogPrimitive.Close
       className={cn(

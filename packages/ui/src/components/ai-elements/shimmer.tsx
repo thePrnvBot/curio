@@ -2,6 +2,11 @@
 
 import { cn } from "cn";
 import { memo } from "react";
+import type { CSSProperties } from "react";
+
+interface ShimmerStyle extends CSSProperties {
+  readonly "--shimmer-duration": string;
+}
 
 export interface ShimmerProps {
   children: string;
@@ -16,14 +21,23 @@ const ShimmerComponent = ({
   as: Tag = "p",
   className,
   duration = 2,
-}: ShimmerProps) => (
-  <Tag
-    className={cn("inline-block animate-pulse text-inherit", className)}
-    data-slot="shimmer"
-    style={{ animationDuration: `${duration}s` }}
-  >
-    {children}
-  </Tag>
-);
+}: ShimmerProps) => {
+  const shimmerStyle: ShimmerStyle = {
+    "--shimmer-duration": `${duration}s`,
+  };
+
+  return (
+    <Tag
+      className={cn(
+        "shimmer-animation inline-block animate-pulse text-inherit",
+        className
+      )}
+      data-slot="shimmer"
+      style={shimmerStyle}
+    >
+      {children}
+    </Tag>
+  );
+};
 
 export const Shimmer = memo(ShimmerComponent);

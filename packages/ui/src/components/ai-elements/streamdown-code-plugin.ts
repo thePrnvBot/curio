@@ -1,5 +1,4 @@
-import type { BundledLanguage as ShikiBundledLanguage } from "shiki";
-import type { BundledLanguage, CodeHighlighterPlugin } from "streamdown";
+import type { CodeHighlighterPlugin } from "streamdown";
 
 import {
   HIGHLIGHT_LANGUAGES,
@@ -15,12 +14,12 @@ import {
  */
 export const streamdownCodePlugin: CodeHighlighterPlugin = {
   getSupportedLanguages: () =>
-    [...HIGHLIGHT_LANGUAGES] as unknown as BundledLanguage[],
+    [...HIGHLIGHT_LANGUAGES],
   getThemes: () => ["one-light", "github-dark"],
   highlight: (options, callback) =>
     highlightCode(
       options.code,
-      options.language as ShikiBundledLanguage,
+      options.language,
       callback === undefined
         ? undefined
         : (result) => {

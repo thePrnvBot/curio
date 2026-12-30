@@ -371,3 +371,125 @@
 .cn-toast {
   @apply font-sans;
 }
+
+@utility course-card-dots {
+  background-image: radial-gradient(
+    circle,
+    color-mix(in oklab, var(--muted-foreground) 45%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 18px 18px;
+}
+
+@utility course-card-glow {
+  background-image: radial-gradient(
+    ellipse at 24% 8%,
+    color-mix(in oklab, var(--foreground) 8%, transparent),
+    transparent 58%
+  );
+}
+
+@utility course-card-glow-active {
+  background-image: radial-gradient(
+    ellipse at 24% 8%,
+    color-mix(in oklab, var(--brand) 22%, transparent),
+    transparent 58%
+  );
+}
+
+@utility artifact-frame-height {
+  height: var(--frame-height);
+}
+
+@utility lesson-animation-frame {
+  height: 420px;
+}
+
+@utility chat-gutter-padding {
+  @media (min-width: 64rem) {
+    padding-left: var(--chat-gutter-start);
+    padding-right: var(--chat-gutter-end);
+  }
+}
+
+@utility dock-pill {
+  left: var(--dock-pill-left);
+  width: var(--dock-pill-width);
+}
+
+@utility shimmer-animation {
+  animation-duration: var(--shimmer-duration);
+}
+
+@utility is-user {
+  --message-role: user;
+}
+
+@utility is-assistant {
+  --message-role: assistant;
+}
+
+@utility table-max-height {
+  max-height: var(--table-max-height);
+}
+
+@utility code-block-container {
+  contain-intrinsic-size: auto 200px;
+  content-visibility: auto;
+}
+
+@utility shiki-pre {
+  background-color: var(--shiki-pre-bg);
+  color: var(--shiki-pre-fg);
+}
+
+@utility shiki-token {
+  background-color: var(--shiki-token-bg);
+  color: var(--shiki-token-color);
+  font-style: var(--shiki-token-font-style);
+  font-weight: var(--shiki-token-font-weight);
+  text-decoration: var(--shiki-token-font-decoration);
+}
+
+@utility shiki-dark-bg {
+  &:is(.dark *) {
+    background-color: var(--shiki-dark-bg) !important;
+  }
+}
+
+@utility shiki-dark-text {
+  &:is(.dark *) {
+    color: var(--shiki-dark) !important;
+  }
+}
+
+@utility shiki-palette {
+  background-color: var(--shiki-palette-bg);
+  color: var(--shiki-palette-fg);
+}
+
+@utility guided-line-height {
+  height: var(--guided-line-height);
+}
+
+@utility guided-container-height {
+  height: var(--guided-container-height);
+}
+
+@utility guided-cursor-size {
+  width: 24px;
+  height: 24px;
+}
+
+@utility guided-cursor-shadow {
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.55));
+}
+
+@utility guided-progress-fill {
+  width: var(--guided-progress-width);
+  transition: width 150ms linear;
+}
+
+@utility course-grid-transition {
+  transition: grid-template-columns 200ms ease-out;
+}

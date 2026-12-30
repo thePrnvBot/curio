@@ -59,8 +59,8 @@ export const MessageContent = ({
   <div
     data-slot="message-content"
     className={cn(
-      "flex w-fit max-w-full min-w-0 flex-col gap-2 overflow-hidden text-[15px] leading-7",
-      "group-[.is-user]:bg-secondary group-[.is-user]:text-foreground group-[.is-user]:ml-auto group-[.is-user]:rounded-xl group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[14px] group-[.is-user]:leading-6",
+      "flex w-fit max-w-full min-w-0 flex-col gap-2 overflow-hidden text-base leading-7",
+      "group-[.is-user]:bg-secondary group-[.is-user]:text-foreground group-[.is-user]:ml-auto group-[.is-user]:rounded-xl group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-sm group-[.is-user]:leading-6",
       "group-[.is-assistant]:text-foreground",
       className
     )}
@@ -99,14 +99,17 @@ export const MessageAction = ({
   size = "icon-sm",
   ...props
 }: MessageActionProps) => {
+  const accessibleLabel =
+    label !== undefined && label !== "" ? label : (tooltip ?? "");
+
   const button = (
     <Button size={size} type="button" variant={variant} {...props}>
       {children}
-      <span className="sr-only">{label || tooltip}</span>
+      <span className="sr-only">{accessibleLabel}</span>
     </Button>
   );
 
-  if (tooltip) {
+  if (tooltip !== undefined && tooltip !== "") {
     return (
       <TooltipProvider>
         <Tooltip>
@@ -170,12 +173,14 @@ export const MessageBranch = ({
   const goToPrevious = useCallback(() => {
     const newBranch =
       currentBranch > 0 ? currentBranch - 1 : branches.length - 1;
+
     handleBranchChange(newBranch);
   }, [currentBranch, branches.length, handleBranchChange]);
 
   const goToNext = useCallback(() => {
     const newBranch =
       currentBranch < branches.length - 1 ? currentBranch + 1 : 0;
+
     handleBranchChange(newBranch);
   }, [currentBranch, branches.length, handleBranchChange]);
 
@@ -209,12 +214,9 @@ export function MessageBranchContent({
   ...props
 }: MessageBranchContentProps) {
   const { currentBranch, setBranches, branches } = useMessageBranch();
-  // Children.toArray flattens list children; isValidElement keeps only real
-  // elements, which is what the branch context tracks (keys and indices).
+
   const childrenArray = useMemo(
     () =>
-      // Vendored AI Elements component: Children.toArray is required here to
-      // flatten/inspect the composite branch children used by MessageBranch.
       // eslint-disable-next-line react/no-react-children
       Children.toArray(children).filter(isValidElement),
     [children]
@@ -259,10 +261,7 @@ export const MessageBranchSelector = ({
 
   return (
     <ButtonGroup
-      className={cn(
-        "[&>*:not(:first-child)]:rounded-l-md [&>*:not(:last-child)]:rounded-r-md",
-        className
-      )}
+      className={className}
       orientation="horizontal"
       {...props}
     />
@@ -324,13 +323,7 @@ export const MessageBranchPage = ({
   const { currentBranch, totalBranches } = useMessageBranch();
 
   return (
-    <ButtonGroupText
-      className={cn(
-        "text-muted-foreground border-none bg-transparent shadow-none",
-        className
-      )}
-      {...props}
-    >
+    <ButtonGroupText className={className} {...props}>
       {currentBranch + 1} of {totalBranches}
     </ButtonGroupText>
   );
@@ -348,17 +341,25 @@ const SAFE_IMAGE_PREFIXES = ["data:", "blob:"] as const;
  * any `src` that is not a `data:` or `blob:` URL. The document CSP in
  * `apps/web` is a second layer with `img-src 'self' data: blob:`.
  */
+type SafeMarkdownImageProps = Omit<ComponentProps<"img">, "ref"> & {
+  readonly node?: unknown;
+};
+
 export function SafeMarkdownImage({
   alt,
+  node: _node,
   src,
-}: ComponentProps<"img">): ReactElement | null {
-  if (typeof src !== "string") {
+}: SafeMarkdownImageProps) {
+  if (src === undefined || src === "") {
     return null;
   }
+
   const isSafe = SAFE_IMAGE_PREFIXES.some((prefix) => src.startsWith(prefix));
+
   if (!isSafe) {
     return null;
   }
+
   return (
     <img
       alt={alt ?? ""}
@@ -370,7 +371,7 @@ export function SafeMarkdownImage({
   );
 }
 
-const streamdownComponents = {
+const streamdownComponents: Components = {
   img: SafeMarkdownImage,
   table: MarkdownTable,
 };
@@ -383,9 +384,7 @@ export const MessageResponse = memo(
         "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         className
       )}
-      // Callers can swap individual renderers while the image-safety default
-      // stays in place for everything else.
-      components={{ ...streamdownComponents, ...components } as Components}
+      components={{ ...streamdownComponents, ...components }}
       plugins={streamdownPlugins}
       {...props}
     />

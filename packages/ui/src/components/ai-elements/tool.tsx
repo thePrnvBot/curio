@@ -24,13 +24,7 @@ import { CodeBlock } from "./code-block";
 export type ToolProps = ComponentProps<typeof Collapsible>;
 
 export const Tool = ({ className, ...props }: ToolProps) => (
-  <Collapsible
-    className={cn(
-      "group not-prose bg-card border-border/80 mb-1 w-full overflow-hidden rounded-lg border",
-      className
-    )}
-    {...props}
-  />
+  <Collapsible className={cn("group", className)} variant="tool" {...props} />
 );
 
 export type ToolPart = ToolUIPart | DynamicToolUIPart;
@@ -67,8 +61,8 @@ const statusIcons: Record<ToolPart["state"], ReactNode> = {
   "output-error": <XCircleIcon className="text-destructive size-4" />,
 };
 
-export const getStatusBadge = (status: ToolPart["state"]) => (
-  <Badge className="h-4 gap-1 px-1.5 py-0" variant="secondary">
+const getStatusBadge = (status: ToolPart["state"]) => (
+  <Badge variant="secondary">
     {statusIcons[status]}
     {statusLabels[status]}
   </Badge>
@@ -87,10 +81,8 @@ export const ToolHeader = ({
 
   return (
     <CollapsibleTrigger
-      className={cn(
-        "hover:bg-muted/40 flex w-full items-center justify-between gap-2 px-3 py-2 transition-colors",
-        className
-      )}
+      className={cn("flex w-full items-center justify-between", className)}
+      variant="tool"
       {...props}
     >
       <div className="flex min-w-0 items-center gap-1.5">
@@ -108,16 +100,7 @@ export const ToolHeader = ({
 export type ToolContentProps = ComponentProps<typeof CollapsibleContent>;
 
 export const ToolContent = ({ className, ...props }: ToolContentProps) => (
-  <CollapsibleContent
-    // Deliberately NOT keepMounted: expanded content mounts on demand, so a
-    // streaming tool call never pretty-prints and re-highlights its input
-    // per chunk while the card is collapsed.
-    className={cn(
-      "text-popover-foreground border-border/70 space-y-3 border-t p-3 outline-none",
-      className
-    )}
-    {...props}
-  />
+  <CollapsibleContent className={className} variant="tool" {...props} />
 );
 
 export type ToolErrorDisplayProps = ComponentProps<"div">;
@@ -145,21 +128,21 @@ export type ToolInputProps = ComponentProps<"div"> & {
   summary?: ReactNode;
 };
 
-/** JSON rendering is a last resort for unknown tools; cap it so an
- * artifact-sized input can never flood the transcript. */
 const MAX_TOOL_INPUT_JSON_CHARS = 2048;
 
-/** Pretty-prints an unknown tool's input, capped to a readable preview. */
-function formatToolInputJson(input: unknown): string {
+function formatToolInputJson(input: ToolInputProps["input"]) {
   let printed: string;
+
   try {
     printed = JSON.stringify(input, null, 2) ?? "undefined";
   } catch {
     return "[input could not be displayed]";
   }
+
   if (printed.length <= MAX_TOOL_INPUT_JSON_CHARS) {
     return printed;
   }
+
   return `${printed.slice(0, MAX_TOOL_INPUT_JSON_CHARS)}\n… (${printed.length.toLocaleString()} characters total)`;
 }
 
@@ -194,35 +177,43 @@ export const ToolOutput = ({
   errorText,
   ...props
 }: ToolOutputProps) => {
-  if (!(output || errorText)) {
+  const hasOutput = output !== undefined && output !== null;
+  const hasErrorText = errorText !== undefined && errorText !== "";
+
+  if (!hasOutput && !hasErrorText) {
     return null;
   }
 
-  let outputNode = <div>{output as ReactNode}</div>;
+  const outputTag = Object.prototype.toString.call(output);
+  let outputNode: ReactNode = null;
 
-  if (typeof output === "object" && !isValidElement(output)) {
+  if (isValidElement(output)) {
+    outputNode = output;
+  } else if (outputTag === "[object Object]" || outputTag === "[object Array]") {
     outputNode = (
-      <CodeBlock code={JSON.stringify(output, null, 2)} language="json" />
+      <CodeBlock code={JSON.stringify(output, null, 2) ?? ""} language="json" />
     );
-  } else if (typeof output === "string") {
-    outputNode = <CodeBlock code={output} language="json" />;
+  } else if (outputTag === "[object String]") {
+    outputNode = <CodeBlock code={String(output)} language="json" />;
+  } else if (outputTag === "[object Number]" || outputTag === "[object Boolean]") {
+    outputNode = <div>{String(output)}</div>;
   }
 
   return (
     <div className={cn("space-y-2", className)} {...props}>
       <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-        {errorText ? "Error" : "Result"}
+        {hasErrorText ? "Error" : "Result"}
       </h4>
       <div
         className={cn(
           "overflow-x-auto text-xs [&_table]:w-full",
-          errorText
+          hasErrorText
             ? "bg-destructive/10 ring-destructive/20 text-destructive ring-1"
             : "bg-muted/50 text-foreground"
         )}
       >
-        {errorText && <div className="p-4">{errorText}</div>}
-        {!errorText && outputNode}
+        {hasErrorText && <div className="p-4">{errorText}</div>}
+        {!hasErrorText && outputNode}
       </div>
     </div>
   );
