@@ -13,14 +13,12 @@ export function SettingsTooltip({
 }: {
   children: ReactElement;
   description: string;
-}): ReactElement {
+}) {
   return (
     <TooltipProvider>
       <Tooltip>
         <TooltipTrigger render={children} />
-        <TooltipContent className="max-w-sm text-xs leading-relaxed">
-          {description}
-        </TooltipContent>
+        <TooltipContent className="max-w-sm">{description}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );
@@ -32,7 +30,7 @@ export function SettingsInfoIcon({
 }: {
   description: string;
   label: string;
-}): ReactElement {
+}) {
   return (
     <SettingsTooltip description={description}>
       <button
@@ -52,7 +50,7 @@ export function SettingsHelpTitle({
 }: {
   description: string;
   title: string;
-}): ReactElement {
+}) {
   return (
     <h3 className="text-foreground flex items-center gap-1.5 text-sm font-medium">
       <span>{title}</span>

@@ -76,6 +76,7 @@ import type {
   VoiceModelDownloadState,
   VoicePreferences,
 } from "@/utils/voice/voice-manager";
+import { VOICE_GPU_PREFERENCES } from "@/utils/voice/voice-cache";
 import type { VoiceCatalogEntry } from "@/utils/voice/voice-worker-protocol";
 
 import {
@@ -89,15 +90,12 @@ import { soundToggleReducer } from "./-settings-sound-state";
 
 export const Route = createFileRoute("/_auth/settings")({
   component: SettingsRoute,
-  // Warm the independently loaded sections in parallel so navigating to
-  // Settings shows the page skeleton once instead of two staggered section
-  // skeletons; failures stay handled by each section's retry UI.
   loader: async ({ context }) => {
     await Promise.allSettled([
-      context.queryClient.ensureQueryData(
+      context.queryClient.query(
         context.trpc.modelSettings.get.queryOptions()
       ),
-      context.queryClient.ensureQueryData(
+      context.queryClient.query(
         context.trpc.learningPreferences.get.queryOptions()
       ),
     ]);
@@ -139,9 +137,7 @@ interface ProviderFormState {
   provider: ProviderChoice;
 }
 
-/* ------------------------------- row layout ------------------------------- */
 
-/** One setting per row, with hover help and a single control group. */
 function SettingsRow({
   children,
   description,
@@ -150,7 +146,7 @@ function SettingsRow({
   children: ReactNode;
   description: string;
   title: string;
-}): ReactElement {
+}) {
   return (
     <div className="grid gap-y-3 px-4 py-4 sm:px-5 sm:py-5 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] md:items-start md:gap-x-8">
       <div className="md:pt-1">
@@ -161,7 +157,6 @@ function SettingsRow({
   );
 }
 
-/** A dashboard-style card with a clear section heading and divided rows. */
 function SettingsGroup({
   children,
   id,
@@ -170,7 +165,7 @@ function SettingsGroup({
   children: ReactNode;
   id: string;
   label: string;
-}): ReactElement {
+}) {
   return (
     <section
       aria-labelledby={`settings-${id}-title`}
@@ -213,7 +208,6 @@ const SETTINGS_SECTIONS = [
   },
 ] as const;
 
-/* ----------------------------- shared controls ---------------------------- */
 
 interface SegmentedOption {
   readonly icon?: ReactElement;
@@ -221,8 +215,6 @@ interface SegmentedOption {
   readonly value: string;
 }
 
-/** Flat segmented control: a single hairline border with divider separators.
- * The active segment is tinted; nothing is raised or boxed. */
 function SegmentedControl({
   ariaLabel,
   onSelect,
@@ -233,7 +225,7 @@ function SegmentedControl({
   onSelect: (value: string) => void;
   options: readonly SegmentedOption[];
   value: string;
-}): ReactElement {
+}) {
   return (
     <fieldset
       aria-label={ariaLabel}
@@ -241,6 +233,7 @@ function SegmentedControl({
     >
       {options.map((option) => {
         const isActive = value === option.value;
+
         return (
           <button
             aria-pressed={isActive}
@@ -264,7 +257,6 @@ function SegmentedControl({
   );
 }
 
-/** Minimal switch with a full 44px activation area around the visual track. */
 function SettingSwitch({
   ariaLabel,
   checked,
@@ -275,14 +267,14 @@ function SettingSwitch({
   checked: boolean;
   disabled?: boolean;
   onToggle: () => void;
-}): ReactElement {
+}) {
   return (
     <button
       aria-checked={checked}
       aria-label={ariaLabel}
       className={cn(
         "focus-visible:ring-ring/40 inline-flex size-11 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2",
-        disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+        disabled === true ? "cursor-not-allowed opacity-60" : "cursor-pointer"
       )}
       disabled={disabled}
       onClick={onToggle}
@@ -308,15 +300,13 @@ function SettingSwitch({
 }
 
 const selectClass =
-  "border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/25 dark:bg-white/[0.03] h-8 rounded-md border px-2.5 text-[13px] transition-[border-color,box-shadow] duration-150 outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50";
+  "border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/25 dark:bg-white/[0.03] h-8 rounded-md border px-2.5 text-sm transition-all duration-150 outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50";
 
-/** Native select with Curio chrome: the OS arrow is replaced by a lucide
- * chevron so selects match the inputs instead of the platform. */
 function SettingsSelect({
   children,
   className,
   ...props
-}: ComponentProps<"select">): ReactElement {
+}: ComponentProps<"select">) {
   return (
     <span className={cn("relative inline-flex", className)}>
       <select
@@ -339,14 +329,14 @@ function ProviderField(props: {
   placeholder: string;
   type?: "password" | "text" | "url";
   value: string;
-}): ReactElement {
+}) {
   return (
     <label className="block">
       <span className="section-label mb-1 block leading-4 sm:min-h-8">
         {props.label}
       </span>
       <Input
-        onChange={(inputEvent) => props.onChange(inputEvent.target.value)}
+        onChange={(inputEvent) =>{  props.onChange(inputEvent.target.value); }}
         placeholder={props.placeholder}
         type={props.type ?? "text"}
         value={props.value}
@@ -355,21 +345,24 @@ function ProviderField(props: {
   );
 }
 
-/* --------------------------- model provider row --------------------------- */
 
-function gpuStatusMessage(detection: VoiceGpuDetection | null): string | null {
+function gpuStatusMessage(detection: VoiceGpuDetection | null) {
   if (detection === null) {
     return "Looking for graphics cards…";
   }
+
   if (!detection.webgpuAvailable) {
     return "This browser can't use a graphics card for narration, so Curio will use the CPU instead. Lessons still play, but audio may take longer to start.";
   }
+
   if (detection.namesHidden) {
     return null;
   }
+
   if (detection.adapters.length === 0) {
     return "No graphics card was found for narration, so Curio will use the CPU. Lessons still play, but audio may take longer to start.";
   }
+
   return "These are the graphics cards this browser can use for narration. On Windows, Chrome uses a single card for the whole browser; to prefer your faster card, set Chrome to High performance under Windows Settings → System → Display → Graphics.";
 }
 
@@ -383,7 +376,7 @@ function NarrationGpuOptions({
   enabled: boolean;
   gpuDetection: VoiceGpuDetection | null;
   gpuPreference: VoiceGpuPreference;
-}): ReactElement {
+}) {
   if (!enabled) {
     return (
       <option value={gpuPreference}>Enable narration to choose a GPU</option>
@@ -391,9 +384,11 @@ function NarrationGpuOptions({
   }
 
   const adapters = gpuDetection?.adapters ?? [];
+
   const currentGpuIsListed =
     gpuPreference === "wasm" ||
     adapters.some((adapter) => adapter.id === gpuPreference);
+
   return (
     <>
       {detectionFailed ? (
@@ -417,12 +412,7 @@ function NarrationGpuOptions({
   );
 }
 
-/**
- * One-time Kokoro model download disclosure: nothing is fetched until the
- * learner accepts it here. After consent, the row reports download progress
- * (the background service warms the worker the moment consent lands).
- */
-function acceptVoiceDownload(): void {
+function acceptVoiceDownload() {
   playInteractionCue("toggle", { emphasis: "subtle" });
   grantVoiceDownloadConsent();
   warmVoiceWorker();
@@ -438,7 +428,7 @@ function NarrationModelDownloadDisclosure({
   failure: string | null;
   onAccept: () => void;
   state: VoiceModelDownloadState;
-}): ReactElement | null {
+}) {
   if (!consented) {
     return (
       <div className="border-border/80 mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
@@ -452,6 +442,7 @@ function NarrationModelDownloadDisclosure({
       </div>
     );
   }
+
   if (failure !== null) {
     return (
       <div className="mt-3 flex flex-wrap items-center gap-3" role="alert">
@@ -483,6 +474,7 @@ function NarrationModelDownloadDisclosure({
       </output>
     );
   }
+
   return (
     <output className="text-muted-foreground mt-3 block text-xs">
       {state.kind === "ready"
@@ -492,21 +484,19 @@ function NarrationModelDownloadDisclosure({
   );
 }
 
-function compareVoiceGrades(first: string, second: string): number {
+function compareVoiceGrades(first: string, second: string) {
   if (first === "") {
     return 1;
   }
+
   if (second === "") {
     return -1;
   }
+
   return first.localeCompare(second);
 }
 
-function ActiveModelStatus({
-  activeModel,
-}: {
-  activeModel: string;
-}): ReactElement {
+function ActiveModelStatus({ activeModel }: { activeModel: string }) {
   const formattedModel = activeModel
     .replaceAll("-", " ")
     .replaceAll(/\b[a-z]/gu, (letter) => letter.toUpperCase());
@@ -527,7 +517,7 @@ function ProviderFormFields({
 }: {
   form: ProviderFormState;
   setForm: (next: ProviderFormState) => void;
-}): ReactElement {
+}) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       {form.provider === "openai-compatible" ? (
@@ -586,7 +576,7 @@ function ProviderKeyStatus({
   hasSavedKey: boolean;
   provider: ProviderChoice;
   typedKey: string;
-}): ReactElement | null {
+}) {
   if (provider === "openai-compatible" && hasSavedKey) {
     return (
       <div className="flex flex-wrap items-center gap-2">
@@ -600,16 +590,19 @@ function ProviderKeyStatus({
       </div>
     );
   }
+
   if (clearRequested) {
     return (
       <Badge variant="outline">Key will be removed on save</Badge>
     );
   }
+
   if (hasSavedKey && typedKey.trim() === "") {
     return (
       <Badge variant="outline">Using saved key</Badge>
     );
   }
+
   return null;
 }
 
@@ -631,7 +624,7 @@ function ProviderActions({
   onReset: () => void;
   onSave: () => void;
   saveDisabled: boolean;
-}): ReactElement {
+}) {
   return (
     <div className="flex items-center justify-end gap-2">
       {hasSavedKey && canRemoveKey ? (
@@ -656,12 +649,13 @@ function ProviderActions({
   );
 }
 
-function ModelProviderSection(): ReactElement {
+function ModelProviderSection() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const settingsQuery = useQuery(trpc.modelSettings.get.queryOptions());
+
   const runtimeQuery = useQuery({
-    queryFn: () => getRuntimeSettings(),
+    queryFn: async () => await getRuntimeSettings(),
     queryKey: ["runtime-settings"],
   });
 
@@ -671,64 +665,74 @@ function ModelProviderSection(): ReactElement {
     model: "",
     provider: "openai",
   });
+
   const [formInitialized, setFormInitialized] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [clearRequested, setClearRequested] = useState(false);
 
-  function updateForm(next: ProviderFormState): void {
+  function updateForm(next: ProviderFormState) {
     if (next.apiKey !== form.apiKey || next.provider !== form.provider) {
       setClearRequested(false);
     }
+
     setForm(next);
   }
 
   const providerSettings = settingsQuery.data;
-  // Initialize the form from the server settings once; deriving this from
-  // the query data during render would reset user edits on every render.
-  // The update is scheduled in a rAF so React Compiler does not see it as a
-  // synchronous setState inside the effect.
   useEffect(() => {
-    if (formInitialized || providerSettings === undefined) {
-      return;
-    }
-    const data = providerSettings;
-    const frame = requestAnimationFrame(() => {
-      setFormInitialized(true);
-      if (data === null) {
-        return;
-      }
-      const { baseUrl, model, provider } = data;
-      setForm({
-        apiKey: "",
-        baseUrl: baseUrl ?? "",
-        model,
-        provider,
+    let frame: number | undefined;
+
+    if (!formInitialized && providerSettings !== undefined) {
+      const data = providerSettings;
+
+      frame = requestAnimationFrame(() => {
+        setFormInitialized(true);
+
+        if (data === null) {
+          return;
+        }
+
+        const { baseUrl, model, provider } = data;
+        setForm({
+          apiKey: "",
+          baseUrl: baseUrl ?? "",
+          model,
+          provider,
+        });
       });
-    });
-    return () => cancelAnimationFrame(frame);
+    }
+
+    return () => {
+      if (frame !== undefined) {
+        cancelAnimationFrame(frame);
+      }
+    };
   }, [formInitialized, providerSettings]);
 
   const setSettingsMutation = useMutation(
     trpc.modelSettings.set.mutationOptions()
   );
+
   const clearSettingsMutation = useMutation(
     trpc.modelSettings.clear.mutationOptions()
   );
 
   const isBusy =
     setSettingsMutation.isPending || clearSettingsMutation.isPending;
+
   const hasSavedKey = settingsQuery.data?.hasApiKey ?? false;
 
   function saveProvider({
     clearKey = false,
   }: {
     clearKey?: boolean;
-  } = {}): void {
+  } = {}) {
     const keyUpdate = resolveProviderKeyUpdate({
       clearRequested: clearKey || clearRequested,
       hasSavedKey,
       typedKey: form.apiKey,
     });
+
     setSettingsMutation.mutate(
       {
         apiKey: providerKeyUpdateToInput(keyUpdate),
@@ -752,12 +756,12 @@ function ModelProviderSection(): ReactElement {
     );
   }
 
-  function removeSavedKey(): void {
+  function removeSavedKey() {
     setClearRequested(true);
     saveProvider({ clearKey: true });
   }
 
-  function resetToDefault(): void {
+  function resetToDefault() {
     clearSettingsMutation.mutate(undefined, {
       onError: (mutationError) => {
         toast.error(mutationError.message);
@@ -799,23 +803,24 @@ function ModelProviderSection(): ReactElement {
   }
 
   const { data: savedSettings } = settingsQuery;
+
   const isUsingSavedProvider =
     savedSettings !== null && savedSettings !== undefined;
-  // A custom endpoint needs a key saved for that same provider; the server
-  // rejects anything else. Blank still means "keep" when that key exists.
+
   const needsCustomKey = customProviderNeedsKey({
     hasApiKey: hasSavedKey,
     provider: form.provider,
     savedSettings,
     typedKey: form.apiKey,
   });
+
   const runtimeSettings = runtimeQuery.isError ? undefined : runtimeQuery.data;
 
   const activeModel = isUsingSavedProvider
     ? savedSettings.model
     : (runtimeSettings?.model ?? "—");
 
-  function cancelEditing(): void {
+  function cancelEditing() {
     setClearRequested(false);
     setForm(
       savedSettings === null || savedSettings === undefined
@@ -861,7 +866,10 @@ function ModelProviderSection(): ReactElement {
           <SegmentedControl
             ariaLabel="Provider"
             onSelect={(value) => {
-              updateForm({ ...form, provider: value as ProviderChoice });
+              updateForm({
+                ...form,
+                provider: value === "openai-compatible" ? "openai-compatible" : "openai",
+              });
             }}
             options={[
               { label: "OpenAI", value: "openai" },
@@ -897,34 +905,41 @@ function ModelProviderSection(): ReactElement {
   );
 }
 
-/* --------------------------- learning preferences -------------------------- */
 
-function LearningPreferencesSection(): ReactElement {
+function LearningPreferencesSection() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
+
   const preferencesQuery = useQuery(
     trpc.learningPreferences.get.queryOptions()
   );
+
   const [instructions, setInstructions] = useState("");
+
   const [moduleKinds, setModuleKinds] =
     useState<readonly CourseLessonKind[]>(DEFAULT_MODULE_KINDS);
+
   const [initialized, setInitialized] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
 
-  // Initialize once from the server value; deriving the textarea from query
-  // data during render would overwrite edits on every refetch.
   useEffect(() => {
-    if (initialized || preferencesQuery.data === undefined) {
-      return;
+    let frame: number | undefined;
+
+    if (!initialized && preferencesQuery.data !== undefined) {
+      frame = requestAnimationFrame(() => {
+        setInitialized(true);
+        setInstructions(preferencesQuery.data?.customInstructions ?? "");
+        setModuleKinds(
+          preferencesQuery.data?.moduleKinds ?? DEFAULT_MODULE_KINDS
+        );
+      });
     }
-    const frame = requestAnimationFrame(() => {
-      setInitialized(true);
-      setInstructions(preferencesQuery.data?.customInstructions ?? "");
-      setModuleKinds(
-        preferencesQuery.data?.moduleKinds ?? DEFAULT_MODULE_KINDS
-      );
-    });
-    return () => cancelAnimationFrame(frame);
+
+    return () => {
+      if (frame !== undefined) {
+        cancelAnimationFrame(frame);
+      }
+    };
   }, [initialized, preferencesQuery.data]);
 
   const setMutation = useMutation(
@@ -959,14 +974,17 @@ function LearningPreferencesSection(): ReactElement {
   }
 
   const savedInstructions = preferencesQuery.data?.customInstructions ?? "";
+
   const savedModuleKinds =
     preferencesQuery.data?.moduleKinds ?? DEFAULT_MODULE_KINDS;
+
   const isDirty =
     instructions.trim() !== savedInstructions.trim() ||
     !sameModuleKinds(moduleKinds, savedModuleKinds);
+
   const isTooLong = instructions.length > MAX_CUSTOM_INSTRUCTIONS_LENGTH;
 
-  function savePreferences(): void {
+  function savePreferences() {
     setMutation.mutate(
       { customInstructions: instructions, moduleKinds: [...moduleKinds] },
       {
@@ -988,7 +1006,7 @@ function LearningPreferencesSection(): ReactElement {
     );
   }
 
-  function cancelEditing(): void {
+  function cancelEditing() {
     setInstructions(preferencesQuery.data?.customInstructions ?? "");
     setModuleKinds(
       preferencesQuery.data?.moduleKinds ?? DEFAULT_MODULE_KINDS
@@ -1022,7 +1040,7 @@ function LearningPreferencesSection(): ReactElement {
       </div>
 
       <fieldset className="space-y-2">
-        <legend className="text-foreground flex items-center gap-1 text-[13px] font-medium">
+        <legend className="text-foreground flex items-center gap-1 text-sm font-medium">
           <span>Course modules</span>
           <SettingsInfoIcon
             description="Choose which lesson types the Director can include in a course. Keep at least one enabled."
@@ -1034,6 +1052,7 @@ function LearningPreferencesSection(): ReactElement {
             const detail = COURSE_LESSON_KIND_DETAILS[kind];
             const isEnabled = moduleKinds.includes(kind);
             const isLastEnabled = isEnabled && moduleKinds.length === 1;
+
             return (
               <SettingsTooltip
                 description={
@@ -1060,6 +1079,7 @@ function LearningPreferencesSection(): ReactElement {
                     if (isLastEnabled) {
                       return;
                     }
+
                     setModuleKinds((current) =>
                       withModuleKindToggled(current, kind)
                     );
@@ -1073,7 +1093,7 @@ function LearningPreferencesSection(): ReactElement {
                       isEnabled ? "bg-brand" : "bg-muted-foreground/40"
                     )}
                   />
-                  <span className="min-w-0 flex-1 text-[13px] leading-tight font-medium">
+                  <span className="min-w-0 flex-1 text-sm leading-tight font-medium">
                     {detail.label}
                   </span>
                   <InfoIcon
@@ -1132,133 +1152,142 @@ function LearningPreferencesSection(): ReactElement {
   );
 }
 
-/* ------------------------------ page - rows ------------------------------- */
 
-function SettingsRoute(): ReactElement {
+// oxlint-disable-next-line react-doctor/no-giant-component -- SettingsRoute owns all settings sections, narration controls and sound preferences in one page
+function SettingsRoute() {
   const { session } = Route.useRouteContext();
   const { theme, setTheme } = useTheme();
   const [activeSection, setActiveSection] = useState("account");
+
   const [soundState, dispatchSound] = useReducer(soundToggleReducer, {
     kind: "uninitialized",
   });
+
   const [narrationPreferences, setNarrationPreferences] =
     useState<VoicePreferences>(readVoicePreferences);
+
   const [voiceCatalog, setVoiceCatalog] = useState<
     readonly VoiceCatalogEntry[]
   >(() => getVoiceCatalogSnapshot() ?? []);
+
   const [voiceCatalogState, setVoiceCatalogState] = useState<
     "loading" | "ready" | "error"
   >(() => (getVoiceCatalogSnapshot() === null ? "loading" : "ready"));
+
   const [voiceCatalogAttempt, setVoiceCatalogAttempt] = useState(0);
+
   const [gpuDetection, setGpuDetection] = useState<VoiceGpuDetection | null>(
     null
   );
+
   const [gpuDetectionFailed, setGpuDetectionFailed] = useState(false);
+
   const [voiceDownloadState, setVoiceDownloadState] =
     useState<VoiceModelDownloadState>(getVoiceModelDownloadState);
+
   const [voiceStatus, setVoiceStatus] = useState<VoiceManagerStatus>({
     kind: "idle",
   });
 
-  // Hydration guard + initial sound preference read; these are client-only
-  // values so they must be set after mount. The initial reads are scheduled
-  // in a rAF so React Compiler does not see them as synchronous setState.
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       dispatchSound({ type: "hydrate", enabled: soundSettingEnabled() });
     });
+
     const unsubscribe = subscribeToVoicePreferences(() => {
       setNarrationPreferences(readVoicePreferences());
     });
+
     return () => {
       cancelAnimationFrame(frame);
       unsubscribe();
     };
   }, []);
 
-  // Static catalogs are already ready on first paint; async providers still
-  // resolve after mount and keep the select disabled until then.
   useEffect(() => {
-    if (voiceCatalogAttempt === 0 && getVoiceCatalogSnapshot() !== null) {
-      return;
-    }
     let cancelled = false;
-    async function loadVoiceCatalog(): Promise<void> {
+
+    async function loadVoiceCatalog() {
       try {
         const catalog = await getVoiceCatalog();
+
         if (!cancelled) {
           setVoiceCatalog(catalog);
           setVoiceCatalogState("ready");
         }
       } catch (error: unknown) {
         logger.warn("Failed to load narration voice catalog", error);
+
         if (!cancelled) {
           setVoiceCatalogState("error");
         }
       }
     }
-    void loadVoiceCatalog();
+
+    if (voiceCatalogAttempt !== 0 || getVoiceCatalogSnapshot() === null) {
+      void loadVoiceCatalog();
+    }
+
     return () => {
       cancelled = true;
     };
   }, [voiceCatalogAttempt]);
 
-  // Adapter discovery only powers option labels; the preference is a WebGPU
-  // power hint, not an adapter index (the web API has no such thing). It is
-  // only worth probing (and only worth showing) when narration is on: an
-  // adapter list for a switched-off feature is noise, and the probe cost
-  // every settings visit for nothing.
   useEffect(() => {
-    if (!narrationPreferences.enabled) {
-      return;
-    }
     let cancelled = false;
-    void (async () => {
-      try {
-        const detection = await detectVoiceGpus();
-        if (!cancelled) {
-          setGpuDetection(detection);
-          setGpuDetectionFailed(false);
+
+    if (narrationPreferences.enabled) {
+      void (async () => {
+        try {
+          const detection = await detectVoiceGpus();
+
+          if (!cancelled) {
+            setGpuDetection(detection);
+            setGpuDetectionFailed(false);
+          }
+        } catch (error: unknown) {
+          logger.warn("Failed to detect narration GPUs", error);
+
+          if (!cancelled) {
+            setGpuDetectionFailed(true);
+          }
         }
-      } catch (error: unknown) {
-        logger.warn("Failed to detect narration GPUs", error);
-        if (!cancelled) {
-          setGpuDetectionFailed(true);
-        }
-      }
-    })();
+      })();
+    }
+
     return () => {
       cancelled = true;
     };
   }, [narrationPreferences.enabled]);
 
-  // The narration model downloads only after the learner accepts the
-  // disclosure in this row; the background service warms the worker the
-  // moment consent lands. Progress comes straight from the worker.
   const narrationModelConsented = hasVoiceDownloadConsent();
   useEffect(() => {
     const unsubscribeDownload = subscribeToVoiceModelDownload(
       setVoiceDownloadState
     );
+
     const unsubscribeStatus = subscribeToVoiceStatus(setVoiceStatus);
+
     return () => {
       unsubscribeDownload();
       unsubscribeStatus();
     };
   }, []);
 
-  async function toggleSound(): Promise<void> {
+  async function toggleSound() {
     if (soundState.kind === "enabled") {
       disableInteractionSounds();
       dispatchSound({ type: "request-disable" });
       playInteractionCue("toggle", { emphasis: "subtle" });
+
       return;
     }
+
     dispatchSound({ type: "request-enable" });
+
     try {
-      // Trust the browser's answer over the toggle state: without a
-      // successful unlock nothing will sound.
       const unlocked = await enableInteractionSounds();
+
       if (unlocked) {
         dispatchSound({ type: "enable-succeeded" });
         playInteractionCue("toggle");
@@ -1267,14 +1296,13 @@ function SettingsRoute(): ReactElement {
         toast.error("Audio is unavailable in this browser");
       }
     } catch {
-      // enableInteractionSounds already surfaces failures via its own
-      // error handling; the toggle just needs to reset its busy state.
       dispatchSound({ type: "enable-failed" });
     }
   }
 
   const isNarrationEnabled = narrationPreferences.enabled;
   let gpuStatus: string | null = null;
+
   if (isNarrationEnabled) {
     gpuStatus = gpuDetectionFailed
       ? "Could not inspect graphics cards. The browser's default will be used."
@@ -1328,16 +1356,13 @@ function SettingsRoute(): ReactElement {
                     ariaLabel="Theme"
                     onSelect={(value) => {
                       playInteractionCue("select", { emphasis: "subtle" });
-                      setTheme(value as "dark" | "light" | "system");
+                      setTheme(value);
                     }}
                     options={THEME_OPTIONS.map((themeOption) => ({
                       icon: themeOption.icon,
                       label: themeOption.label,
                       value: themeOption.theme,
                     }))}
-                    // The control reflects the stored preference (the persisted
-                    // choice), not the resolved appearance - otherwise picking
-                    // System while the OS is dark would highlight two chips.
                     value={theme ?? "system"}
                   />
                 )}
@@ -1348,7 +1373,7 @@ function SettingsRoute(): ReactElement {
                 title="Interaction sounds"
               >
                 {soundState.kind === "uninitialized" ? (
-                  <Skeleton className="my-3 h-5 w-9 rounded-full" />
+                  <Skeleton className="my-3 h-5 w-9" rounding="full" />
                 ) : (
                   <SettingSwitch
                     ariaLabel="Interaction sounds"
@@ -1426,9 +1451,11 @@ function SettingsRoute(): ReactElement {
                         const languageVoices = voiceCatalog.filter(
                           (entry) => entry.languageCode === languageCode
                         );
+
                         if (languageVoices.length === 0) {
                           return null;
                         }
+
                         return (
                           <optgroup label={languageCode} key={languageCode}>
                             {languageVoices
@@ -1518,11 +1545,18 @@ function SettingsRoute(): ReactElement {
                     disabled={!isNarrationEnabled || gpuDetection === null}
                     onChange={(changeEvent) => {
                       playInteractionCue("select", { emphasis: "subtle" });
-                      saveVoicePreferences({
-                        ...narrationPreferences,
-                        gpuPreference: changeEvent.target
-                          .value as VoiceGpuPreference,
-                      });
+
+                      const selectedGpuPreference = VOICE_GPU_PREFERENCES.find(
+                        (preference) =>
+                          preference === changeEvent.target.value
+                      );
+
+                      if (selectedGpuPreference !== undefined) {
+                        saveVoicePreferences({
+                          ...narrationPreferences,
+                          gpuPreference: selectedGpuPreference,
+                        });
+                      }
                     }}
                     value={narrationPreferences.gpuPreference}
                   >

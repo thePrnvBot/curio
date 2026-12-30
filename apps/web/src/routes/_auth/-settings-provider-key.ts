@@ -11,7 +11,7 @@ export type ProviderChoice = "openai" | "openai-compatible";
  * action only makes sense for the fixed OpenAI provider. Removing a custom
  * provider goes through "Use default", which deletes the whole settings row.
  */
-export function canRemoveProviderKey(provider: ProviderChoice): boolean {
+export function canRemoveProviderKey(provider: ProviderChoice) {
   return provider === "openai";
 }
 
@@ -31,15 +31,18 @@ export function customProviderNeedsKey({
   provider: ProviderChoice;
   savedSettings: { readonly provider: ProviderChoice } | null | undefined;
   typedKey: string;
-}): boolean {
+}) {
   if (provider !== "openai-compatible") {
     return false;
   }
+
   if (typedKey.trim() !== "") {
     return false;
   }
+
   const hasSavedCompatibleKey =
     hasApiKey && savedSettings?.provider === "openai-compatible";
+
   return !hasSavedCompatibleKey;
 }
 
@@ -56,26 +59,33 @@ export function resolveProviderKeyUpdate({
   clearRequested: boolean;
   hasSavedKey: boolean;
   typedKey: string;
-}): ProviderKeyUpdate {
+}) {
   if (clearRequested) {
-    return { kind: "clear" };
+    return { kind: "clear" } satisfies ProviderKeyUpdate;
   }
+
   const trimmed = typedKey.trim();
+
   if (trimmed !== "") {
-    return { kind: "set", apiKey: trimmed };
+    return { kind: "set", apiKey: trimmed } satisfies ProviderKeyUpdate;
   }
-  return hasSavedKey ? { kind: "keep" } : { kind: "clear" };
+
+  return (
+    hasSavedKey
+      ? { kind: "keep" }
+      : { kind: "clear" }
+  ) satisfies ProviderKeyUpdate;
 }
 
 /** Maps the form intent to the router's tri-state apiKey contract. */
-export function providerKeyUpdateToInput(
-  update: ProviderKeyUpdate
-): string | null | undefined {
-  if (update.kind === "keep") {
-    return undefined;
-  }
+export function providerKeyUpdateToInput(update: ProviderKeyUpdate) {
+  let input: string | null | undefined;
+
   if (update.kind === "clear") {
-    return null;
+    input = null;
+  } else if (update.kind === "set") {
+    input = update.apiKey;
   }
-  return update.apiKey;
+
+  return input;
 }

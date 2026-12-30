@@ -12,11 +12,11 @@ export function ThemeToggle() {
   return (
     <Button
       aria-label={`Switch to ${nextTheme} theme`}
-      className="rounded-full"
       onClick={() => {
         playInteractionCue("toggle", { emphasis: "subtle" });
         setTheme(nextTheme);
       }}
+      rounding="circle"
       size="icon"
       variant="ghost"
     >

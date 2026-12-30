@@ -13,7 +13,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { AtSignIcon } from "lucide-react";
 import { useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import {
@@ -25,12 +25,6 @@ import { resetChatRuntime } from "@/utils/chat-runtime";
 import type { PublicSession } from "@/utils/public-session";
 import { playInteractionCue } from "@/utils/sound";
 
-/**
- * Account management in the settings row idiom: display name, password,
- * sessions and deletion. The row layout mirrors `SettingsRow` from the
- * settings route (kept local so this section does not import the route file
- * back — the route imports this component).
- */
 function AccountRow({
   children,
   description,
@@ -39,12 +33,12 @@ function AccountRow({
   children: ReactNode;
   description?: string;
   title: string;
-}): ReactElement {
+}) {
   return (
     <div className="grid gap-y-3 px-4 py-4 sm:px-5 sm:py-5 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] md:items-start md:gap-x-8">
       <div className="md:pt-1">
         {description === undefined ? (
-          <h3 className="text-foreground text-[13px] font-medium">{title}</h3>
+          <h3 className="text-foreground text-sm font-medium">{title}</h3>
         ) : (
           <SettingsHelpTitle description={description} title={title} />
         )}
@@ -54,23 +48,24 @@ function AccountRow({
   );
 }
 
-/** Friendly copy for the two password-gated flows. */
-function passwordErrorCopy(code: string | undefined): string | null {
+function passwordErrorCopy(code: string | undefined) {
   if (code === "INVALID_PASSWORD") {
     return "That current password is incorrect. Check it and try again.";
   }
+
   if (code === "CREDENTIAL_ACCOUNT_NOT_FOUND") {
     return "This account has no password set, so there is nothing to change.";
   }
+
   return null;
 }
 
-/** Keep pending flags correct even when a request rejects unexpectedly. */
 async function runWhilePending(
   setPending: (pending: boolean) => void,
   action: () => Promise<void>
-): Promise<void> {
+) {
   setPending(true);
+
   try {
     await action();
   } finally {
@@ -78,7 +73,7 @@ async function runWhilePending(
   }
 }
 
-function ProfileRow({ session }: { session: PublicSession }): ReactElement {
+function ProfileRow({ session }: { session: PublicSession }) {
   const [name, setName] = useState(session.user.name);
   const [savedName, setSavedName] = useState(session.user.name);
   const [isEditing, setIsEditing] = useState(false);
@@ -86,17 +81,24 @@ function ProfileRow({ session }: { session: PublicSession }): ReactElement {
 
   const isDirty = name.trim() !== savedName && name.trim() !== "";
 
-  function saveName(): Promise<void> {
-    return runWhilePending(setIsSaving, async () => {
+  async function saveName() {
+    await runWhilePending(setIsSaving, async () => {
       try {
         const { error } = await authClient.updateUser({
           name: name.trim(),
         });
+
         if (error !== null) {
           playInteractionCue("error", { emphasis: "subtle" });
-          toast.error(error.message || error.statusText);
+          toast.error(
+            error.message !== undefined && error.message !== ""
+              ? error.message
+              : (error.statusText ?? "")
+          );
+
           return;
         }
+
         playInteractionCue("success");
         setSavedName(name.trim());
         setIsEditing(false);
@@ -141,6 +143,7 @@ function ProfileRow({ session }: { session: PublicSession }): ReactElement {
             className="flex max-w-sm flex-wrap items-end gap-2"
             onSubmit={(event) => {
               event.preventDefault();
+
               if (isDirty && !isSaving) {
                 void saveName();
               }
@@ -185,7 +188,7 @@ function ProfileRow({ session }: { session: PublicSession }): ReactElement {
   );
 }
 
-function PasswordRow(): ReactElement {
+function PasswordRow() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -195,21 +198,24 @@ function PasswordRow(): ReactElement {
   const passwordsDiffer =
     confirmPassword !== "" && newPassword !== confirmPassword;
 
-  function savePassword(): Promise<void> {
-    return runWhilePending(setIsSaving, async () => {
+  async function savePassword() {
+    await runWhilePending(setIsSaving, async () => {
       try {
         const { error } = await authClient.changePassword({
           currentPassword,
           newPassword,
           revokeOtherSessions: true,
         });
+
         if (error !== null) {
           playInteractionCue("error", { emphasis: "subtle" });
           toast.error(
             passwordErrorCopy(error.code) ?? error.message ?? error.statusText
           );
+
           return;
         }
+
         playInteractionCue("success");
         setCurrentPassword("");
         setNewPassword("");
@@ -239,6 +245,7 @@ function PasswordRow(): ReactElement {
           className="grid max-w-md gap-3 sm:grid-cols-2"
           onSubmit={(event) => {
             event.preventDefault();
+
             if (canSave) {
               void savePassword();
             }
@@ -300,7 +307,6 @@ function PasswordRow(): ReactElement {
               aria-invalid={passwordsDiffer}
               aria-label="Confirm new password"
               autoComplete="new-password"
-              className="aria-invalid:border-destructive aria-invalid:ring-destructive/20"
               id="account-confirm-password"
               onChange={(event) => {
                 setConfirmPassword(event.target.value);
@@ -310,7 +316,7 @@ function PasswordRow(): ReactElement {
             />
             {passwordsDiffer ? (
               <span
-                className="text-destructive mt-1 block text-[11px]"
+                className="text-destructive mt-1 block text-xs"
                 id="account-confirm-password-error"
               >
                 Passwords do not match
@@ -352,19 +358,26 @@ function PasswordRow(): ReactElement {
   );
 }
 
-function SessionsRow(): ReactElement {
+function SessionsRow() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [isSigningOut, setIsSigningOut] = useState(false);
 
-  function signOutEverywhere(): Promise<void> {
-    return runWhilePending(setIsSigningOut, async () => {
+  async function signOutEverywhere() {
+    await runWhilePending(setIsSigningOut, async () => {
       try {
         const { error } = await authClient.revokeSessions();
+
         if (error !== null) {
-          toast.error(error.message || error.statusText);
+          toast.error(
+            error.message !== undefined && error.message !== ""
+              ? error.message
+              : (error.statusText ?? "")
+          );
+
           return;
         }
+
         playInteractionCue("close", { emphasis: "subtle" });
         resetChatRuntime();
         queryClient.clear();
@@ -401,7 +414,7 @@ function DeleteAccountRow({
   session,
 }: {
   session: PublicSession;
-}): ReactElement {
+}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -409,19 +422,22 @@ function DeleteAccountRow({
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  function deleteAccount(): Promise<void> {
-    return runWhilePending(setIsDeleting, async () => {
+  async function deleteAccount() {
+    await runWhilePending(setIsDeleting, async () => {
       try {
         const { error } = await authClient.deleteUser({
           password,
         });
+
         if (error !== null) {
           playInteractionCue("error", { emphasis: "subtle" });
           setDeleteError(
             passwordErrorCopy(error.code) ?? error.message ?? error.statusText
           );
+
           return;
         }
+
         playInteractionCue("close", { emphasis: "subtle" });
         setConfirmOpen(false);
         setPassword("");
@@ -460,7 +476,9 @@ function DeleteAccountRow({
           if (isDeleting) {
             return;
           }
+
           setConfirmOpen(open);
+
           if (!open) {
             setPassword("");
             setDeleteError(null);
@@ -538,7 +556,7 @@ export function SettingsAccountSection({
   session,
 }: {
   session: PublicSession;
-}): ReactElement {
+}) {
   return (
     <>
       <ProfileRow session={session} />
