@@ -8,6 +8,7 @@
     "./lib/*": "./src/lib/*.ts",
     "./components/*": "./src/components/*.tsx",
     "./components/ai-elements/*": "./src/components/ai-elements/*.tsx",
+    "./components/micro/*": "./src/components/micro/*.tsx",
     "./postcss.config": "./postcss.config.mjs"
   },
   "scripts": {

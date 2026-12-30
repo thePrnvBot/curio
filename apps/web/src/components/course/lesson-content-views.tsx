@@ -2,6 +2,7 @@
 import type { LessonContent } from "@curio/api/domain/course";
 import { MessageResponse } from "@curio/ui/components/ai-elements/message";
 import { Button } from "@curio/ui/components/button";
+import { FlipCard } from "@curio/ui/components/micro/flip-card";
 import { CheckIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -421,12 +422,26 @@ export function LessonContentView(props: {
           )}
           <div className="grid gap-4 sm:grid-cols-2">
             {content.cards.map((card) => (
-              <div className="surface-card p-5" key={card.title}>
-                <p className="text-sm font-medium">{card.title}</p>
-                <div className="text-muted-foreground mt-2 text-sm leading-6">
-                  <MessageResponse>{card.body}</MessageResponse>
-                </div>
-              </div>
+              <FlipCard
+                back={
+                  <>
+                    <p className="text-sm font-medium">{card.title}</p>
+                    <div className="text-muted-foreground mt-2 text-sm leading-6">
+                      <MessageResponse>{card.body}</MessageResponse>
+                    </div>
+                  </>
+                }
+                front={
+                  <div className="flex h-full flex-col">
+                    <p className="text-sm font-medium">{card.title}</p>
+                    <p className="text-muted-foreground mt-2 text-xs">
+                      Tap to reveal the explanation
+                    </p>
+                  </div>
+                }
+                key={card.title}
+                label={card.title}
+              />
             ))}
           </div>
         </div>

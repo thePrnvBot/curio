@@ -1,21 +1,14 @@
 "use client";
 
-import { Badge } from "@curio/ui/components/badge";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@curio/ui/components/collapsible";
+import { CallChip } from "@curio/ui/components/micro/call-chip";
 import { cn } from "@curio/ui/lib/utils";
 import type { DynamicToolUIPart, ToolUIPart } from "ai";
-import {
-  CheckCircleIcon,
-  ChevronDownIcon,
-  CircleIcon,
-  ClockIcon,
-  WrenchIcon,
-  XCircleIcon,
-} from "lucide-react";
+import { ChevronDownIcon, WrenchIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { isValidElement } from "react";
 
@@ -41,33 +34,6 @@ export type ToolHeaderProps = {
     }
 );
 
-const statusLabels: Record<ToolPart["state"], string> = {
-  "approval-requested": "Awaiting Approval",
-  "approval-responded": "Responded",
-  "input-available": "Running",
-  "input-streaming": "Pending",
-  "output-available": "Completed",
-  "output-denied": "Denied",
-  "output-error": "Error",
-};
-
-const statusIcons: Record<ToolPart["state"], ReactNode> = {
-  "approval-requested": <ClockIcon className="text-warning size-4" />,
-  "approval-responded": <CheckCircleIcon className="text-info size-4" />,
-  "input-available": <ClockIcon className="size-4 animate-pulse" />,
-  "input-streaming": <CircleIcon className="size-4" />,
-  "output-available": <CheckCircleIcon className="text-success size-4" />,
-  "output-denied": <XCircleIcon className="text-warning size-4" />,
-  "output-error": <XCircleIcon className="text-destructive size-4" />,
-};
-
-const getStatusBadge = (status: ToolPart["state"]) => (
-  <Badge variant="secondary">
-    {statusIcons[status]}
-    {statusLabels[status]}
-  </Badge>
-);
-
 export const ToolHeader = ({
   className,
   title,
@@ -90,7 +56,7 @@ export const ToolHeader = ({
         <span className="text-foreground truncate text-xs font-medium">
           {title ?? derivedName}
         </span>
-        {getStatusBadge(state)}
+        <CallChip state={state} />
       </div>
       <ChevronDownIcon className="text-muted-foreground size-3.5 shrink-0 transition-transform group-data-open:rotate-180" />
     </CollapsibleTrigger>

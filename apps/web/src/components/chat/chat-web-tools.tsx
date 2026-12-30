@@ -6,9 +6,10 @@ import {
   ToolHeader,
   ToolInput,
 } from "@curio/ui/components/ai-elements/tool";
+import { SourceStack } from "@curio/ui/components/micro/source-stack";
 import type { ToolUIPart } from "ai";
 import { Option } from "effect";
-import { ExternalLinkIcon, GlobeIcon, SearchIcon } from "lucide-react";
+import { GlobeIcon, SearchIcon } from "lucide-react";
 import { toolFailureMessage } from "@/utils/chat-error-state";
 import {
   toWebReadToolOutput,
@@ -59,33 +60,9 @@ function WebSearchResults({
   }
 
   return (
-    <ul className="divide-border border-border bg-muted/20 divide-y overflow-hidden rounded-lg border">
-      {output.results
-        .slice(0, WEB_MAX_RESULTS_SHOWN)
-        .map((result, resultIndex) => (
-          <li
-            className="min-w-0 space-y-1 p-3"
-            key={`${result.url}-${resultIndex}`}
-          >
-            <a
-              className="text-foreground flex items-center gap-1.5 text-xs font-medium hover:underline"
-              href={result.url}
-              rel="noreferrer noopener"
-              target="_blank"
-            >
-              <span className="truncate">
-                {result.title.length > 0 ? result.title : result.url}
-              </span>
-              <ExternalLinkIcon className="text-muted-foreground size-3 shrink-0" />
-            </a>
-            {result.snippet.length > 0 && (
-              <p className="text-muted-foreground line-clamp-3 text-xs">
-                {result.snippet}
-              </p>
-            )}
-          </li>
-        ))}
-    </ul>
+    <SourceStack
+      sources={output.results.slice(0, WEB_MAX_RESULTS_SHOWN)}
+    />
   );
 }
 

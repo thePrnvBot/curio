@@ -3,6 +3,8 @@ import type {
   GuidedExplanationStep,
 } from "@curio/api/domain/course";
 import { Button } from "@curio/ui/components/button";
+import { ChapterRail } from "@curio/ui/components/micro/chapter-rail";
+import { SignalOrb } from "@curio/ui/components/micro/signal-orb";
 import {
   ArrowLeftIcon,
   ChevronRightIcon,
@@ -19,7 +21,7 @@ import {
   m,
   useReducedMotion,
 } from "motion/react";
-import type { CSSProperties, ReactElement } from "react";
+import type { ReactElement } from "react";
 import {
   lazy,
   Suspense,
@@ -81,10 +83,6 @@ interface TranscriptModule {
 }
 
 const EMPTY_TRANSCRIPT_MODULE: TranscriptModule = { endStep: 0, startStep: 0 };
-
-interface GuidedProgressStyle extends CSSProperties {
-  readonly "--guided-progress-width": string;
-}
 
 const LazyGuidedCodeStage = lazy(async () => {
   const module = await import("./guided-explanation-stages");
@@ -905,9 +903,36 @@ export function GuidedExplanationPlayer(props: {
     );
   }
 
-  const progressStyle: GuidedProgressStyle = {
-    "--guided-progress-width": `${Math.min(stepProgress, 100)}%`,
-  };
+  const chapterSteps = useMemo(
+    () =>
+      steps.map((step, chapterIndex) => {
+        const narration = step.narration.trim().replaceAll(/\s+/gu, " ");
+
+        const preview =
+          narration.length > 140 ? `${narration.slice(0, 139)}…` : narration;
+
+        const fallback = `Step ${chapterIndex + 1}`;
+
+        return {
+          key: `guided-step-${chapterIndex}`,
+          label: narration === "" ? fallback : preview,
+          preview: narration === "" ? fallback : preview,
+        };
+      }),
+    [steps]
+  );
+
+  let signalState: "idle" | "listening" | "speaking" | "thinking" =
+    "speaking";
+
+  if (!isPlaying) {
+    signalState = "idle";
+  } else if (
+    voiceStatus.kind === "loading-model" ||
+    voiceStatus.kind === "synthesizing"
+  ) {
+    signalState = "thinking";
+  }
 
   const stageAndControls = (
     <div className="flex min-h-0 flex-1 flex-col lg:overflow-hidden">
@@ -940,13 +965,15 @@ export function GuidedExplanationPlayer(props: {
       </div>
 
       <div className="border-border/70 border-t px-6 pt-4 pb-2">
-        <div className="bg-muted mx-auto mb-3 h-1 w-full max-w-5xl overflow-hidden rounded-full">
-          <div
-            className="guided-progress-fill bg-brand h-full rounded-full"
-            style={progressStyle}
+        <div className="mx-auto w-full max-w-5xl">
+          <ChapterRail
+            activeIndex={stepIndex}
+            onSelect={goToStep}
+            progressPercent={stepProgress}
+            steps={chapterSteps}
           />
         </div>
-        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3">
+        <div className="mx-auto mt-3 flex w-full max-w-5xl items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             {playbackControl === "finished" ? (
               <Button
@@ -1005,12 +1032,7 @@ export function GuidedExplanationPlayer(props: {
               <SkipForwardIcon className="size-4" aria-hidden="true" />
             </Button>
             <span className="text-muted-foreground flex items-center gap-1.5 text-xs tabular-nums">
-              {isPlaying && voicePreferences.enabled ? (
-                <span aria-hidden="true" className="relative flex size-2">
-                  <span className="bg-brand absolute inline-flex h-full w-full animate-ping rounded-full opacity-60" />
-                  <span className="bg-brand relative inline-flex size-2 rounded-full" />
-                </span>
-              ) : null}
+              <SignalOrb state={signalState} />
               {playbackStatusLabel(isPlaying, isLastStep)} · {stepIndex + 1}/
               {steps.length}
               {voicePreferences.enabled ? (
