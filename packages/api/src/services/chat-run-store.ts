@@ -1,4 +1,4 @@
-import type { UIMessageChunk } from "ai";
+import type { UIMessage, UIMessageChunk } from "ai";
 import type { Effect, Option } from "effect";
 import { Context } from "effect";
 
@@ -27,11 +27,16 @@ export interface ChatRunChunkRecord {
   readonly chunk: UIMessageChunk;
 }
 
-/** A stale run recovered at boot, with the owner needed for transcript writes. */
-export interface CrashedChatRun {
+/** A stale run candidate, scoped to its owner before recovery begins. */
+export interface StaleChatRun {
   readonly chatId: string;
   readonly id: string;
   readonly userId: string;
+}
+
+export interface RecoverStaleChatRunInput extends StaleChatRun {
+  readonly partialMessage: Pick<UIMessage, "id" | "parts" | "role"> | null;
+  readonly stalenessMs: number;
 }
 
 /**
@@ -61,11 +66,13 @@ export interface ChatRunStoreContract {
     chunks: readonly UIMessageChunk[]
   ) => Effect.Effect<void, ChatOperationFailed>;
 
-  /** Atomically claims one observed stale run for crash recovery. Returns
-   * false when it finished or was refreshed after the caller's last read. */
-  readonly crashRunIfStale: (
-    runId: string,
-    stalenessMs: number
+  /**
+   * Atomically persists the partial transcript and marks a still-stale run
+   * crashed. The chat-row lock serializes this handoff with transcript writes
+   * and new run admission; false means the run finished or was refreshed.
+   */
+  readonly recoverStaleRun: (
+    input: RecoverStaleChatRunInput
   ) => Effect.Effect<boolean, ChatOperationFailed>;
 
   /** Marks the run terminal (`done`, `stopped`, `error` or `crashed`). */
@@ -92,14 +99,10 @@ export interface ChatRunStoreContract {
     afterSeq?: number
   ) => Effect.Effect<readonly ChatRunChunkRecord[], ChatOperationFailed>;
 
-  /**
-   * Runs whose process died mid-generation: running runs untouched for
-   * longer than the staleness window are marked `crashed` and returned so
-   * their committed partial text can be persisted.
-   */
-  readonly crashStaleRuns: (
+  /** Lists stale recovery candidates; each is revalidated by recoverStaleRun. */
+  readonly findStaleRuns: (
     stalenessMs: number
-  ) => Effect.Effect<readonly CrashedChatRun[], ChatOperationFailed>;
+  ) => Effect.Effect<readonly StaleChatRun[], ChatOperationFailed>;
 }
 
 export class ChatRunStore extends Context.Service<

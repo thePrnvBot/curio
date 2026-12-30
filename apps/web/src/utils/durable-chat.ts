@@ -5,6 +5,7 @@ import type {
   ChatRunExitStatus,
   ChatRunRecord,
   ChatRunStoreContract,
+  StaleChatRun,
 } from "@curio/api/services/chat-run-store";
 import { ChatStore } from "@curio/api/services/chat-store";
 import type { UIMessage, UIMessageChunk } from "ai";
@@ -226,25 +227,43 @@ export const persistCommittedPartial = Effect.fnUntraced(
  * Marks a stale run `crashed` (its process is gone) and persists the text it
  * produced so far, so the persisted transcript matches the replay.
  */
-const recoverStaleRun = Effect.fnUntraced(function* markStaleRunCrashed(
-  staleRun: ChatRunRecord,
-  userId: string
-): Effect.fn.Return<
-  void,
-  ChatNotFound | ChatOperationFailed,
-  ChatStore | ChatRunStore
-> {
+const recoverStaleRun = Effect.fnUntraced(function* recoverStaleRun(
+  staleRun: StaleChatRun,
+  stalenessMs: number
+): Effect.fn.Return<boolean, ChatOperationFailed, ChatRunStore> {
   const chatRunStore = yield* ChatRunStore;
-  const { chatId: staleRunChatId, id: runId } = staleRun;
-
-  // Persist first, while the stale run still holds the database admission
-  // slot. Concurrent submitters will either perform the same idempotent
-  // append or keep seeing ChatRunInFlight; none can read a transcript without
-  // the partial and then replace it with a stale snapshot.
-  yield* persistCommittedPartial(runId, staleRunChatId, userId);
-
-  yield* chatRunStore.crashRunIfStale(runId, STALE_RUN_THRESHOLD_MS);
+  const chunks = yield* chatRunStore.listChunks(staleRun.id);
+  const partialMessage = extractPartialAssistantMessage(chunks);
+  return yield* chatRunStore.recoverStaleRun({
+    ...staleRun,
+    partialMessage,
+    stalenessMs,
+  });
 });
+
+/** Boot recovery uses the same atomic handoff as per-chat recovery. */
+export const recoverStaleChatRuns = Effect.fnUntraced(
+  function* recoverStaleChatRuns(
+    stalenessMs: number
+  ): Effect.fn.Return<number, ChatOperationFailed, ChatRunStore> {
+    const chatRunStore = yield* ChatRunStore;
+    const staleRuns = yield* chatRunStore.findStaleRuns(stalenessMs);
+    let recoveredCount = 0;
+    for (const staleRun of staleRuns) {
+      const recovered = yield* recoverStaleRun(staleRun, stalenessMs).pipe(
+        Effect.catch((error) =>
+          Effect.logError("Failed to recover stale chat run", error).pipe(
+            Effect.as(false)
+          )
+        )
+      );
+      if (recovered) {
+        recoveredCount += 1;
+      }
+    }
+    return recoveredCount;
+  }
+);
 
 /**
  * Recovers a run orphaned by a dead process before a new submit tries to
@@ -255,7 +274,7 @@ export const recoverStaleChatRun = Effect.fnUntraced(
   function* recoverStaleRunForChat(
     chatId: string,
     userId: string
-  ): Effect.fn.Return<void, never, ChatRunStore | ChatStore> {
+  ): Effect.fn.Return<void, never, ChatRunStore> {
     const chatRunStore = yield* ChatRunStore;
     const foundOutcome = yield* Effect.result(
       chatRunStore.findRunningRun(chatId, userId)
@@ -275,7 +294,7 @@ export const recoverStaleChatRun = Effect.fnUntraced(
     if (!isStaleRun(run)) {
       return;
     }
-    yield* recoverStaleRun(run, userId).pipe(
+    yield* recoverStaleRun({ ...run, userId }, STALE_RUN_THRESHOLD_MS).pipe(
       Effect.catch((error) =>
         Effect.logError("Failed to recover stale chat run", error)
       )
@@ -524,7 +543,10 @@ export const resumeChatStreamResponse = Effect.fn("durable-chat.resume")(
     }
     const foundRun = foundRunOutcome.success;
     if (Option.isSome(foundRun) && isStaleRun(foundRun.value)) {
-      yield* recoverStaleRun(foundRun.value, userId).pipe(
+      yield* recoverStaleRun(
+        { ...foundRun.value, userId },
+        STALE_RUN_THRESHOLD_MS
+      ).pipe(
         Effect.catch((error) =>
           Effect.logError("Failed to recover stale chat run", error)
         )

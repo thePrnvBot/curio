@@ -1,6 +1,11 @@
 import type { Database } from "@curio/db";
-import { chat, chatRun, chatRunChunk } from "@curio/db/schema/chat";
-import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm";
+import {
+  chat,
+  chatMessage,
+  chatRun,
+  chatRunChunk,
+} from "@curio/db/schema/chat";
+import { and, asc, desc, eq, gt, lt } from "drizzle-orm";
 import { Effect, Option, Predicate } from "effect";
 
 import { ChatOperationFailed, ChatNotFound } from "../domain/chat";
@@ -10,7 +15,7 @@ import type {
   ChatRunRecord,
   ChatRunStatus,
   ChatRunStoreContract,
-  CrashedChatRun,
+  StaleChatRun,
 } from "../services/chat-run-store";
 import { withStoreError } from "./store-errors";
 
@@ -159,6 +164,20 @@ export function createDrizzleChatRunStore(
           }
           const insertBatch = async (baseSeq: number): Promise<void> => {
             await database.transaction(async (transactionDatabase) => {
+              // Claim the run row before appending. Recovery/finalization also
+              // update this row, so a stale writer cannot append after handoff.
+              const activeRunRows = await transactionDatabase
+                .update(chatRun)
+                .set({ updatedAt: new Date() })
+                .where(
+                  and(eq(chatRun.id, runId), eq(chatRun.status, "running"))
+                )
+                .returning({ id: chatRun.id });
+              if (activeRunRows.at(0) === undefined) {
+                throw new Error(
+                  "Cannot append chunks to a non-running chat run"
+                );
+              }
               await transactionDatabase.insert(chatRunChunk).values(
                 chunks.map((chunk, offset) => ({
                   chunk,
@@ -166,11 +185,6 @@ export function createDrizzleChatRunStore(
                   seq: baseSeq + offset,
                 }))
               );
-              // Touch the run so a live writer is never mistaken for a dead one.
-              await transactionDatabase
-                .update(chatRun)
-                .set({ updatedAt: new Date() })
-                .where(eq(chatRun.id, runId));
             });
           };
           try {
@@ -189,30 +203,72 @@ export function createDrizzleChatRunStore(
         })
       ),
 
-    crashRunIfStale: (runId, stalenessMs) =>
-      withChatRunError("crashRunIfStale")(
+    recoverStaleRun: ({
+      chatId,
+      id: runId,
+      partialMessage,
+      stalenessMs,
+      userId,
+    }) =>
+      withChatRunError("recoverStaleRun")(
         Effect.tryPromise(async () => {
           const staleCutoff = new Date(Date.now() - stalenessMs);
-          // The cutoff is checked against the row's current timestamp inside
-          // the atomic UPDATE. This both handles timestamp precision better
-          // than round-tripping a JS Date and lets a concurrent chunk writer
-          // refresh the row before the claim is applied.
-          const claimedRows = await database
-            .update(chatRun)
-            .set({ status: "crashed" })
-            .where(
-              and(
-                eq(chatRun.id, runId),
-                eq(chatRun.status, "running"),
-                lt(chatRun.updatedAt, staleCutoff)
-              )
-            )
-            .returning({ id: chatRun.id });
-          if (claimedRows.at(0) !== undefined) {
+          const recovered = await database.transaction(
+            async (transactionDatabase) => {
+              // Keep lock order consistent with transcript writes and chat
+              // deletion: chat first, then run. This transaction owns the
+              // complete old-run -> persisted-partial handoff.
+              const ownedChatRows = await transactionDatabase
+                .select({ id: chat.id })
+                .from(chat)
+                .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
+                .limit(1)
+                .for("update");
+              if (ownedChatRows.at(0) === undefined) {
+                return false;
+              }
+
+              const crashedRows = await transactionDatabase
+                .update(chatRun)
+                .set({ status: "crashed" })
+                .where(
+                  and(
+                    eq(chatRun.id, runId),
+                    eq(chatRun.chatId, chatId),
+                    eq(chatRun.status, "running"),
+                    lt(chatRun.updatedAt, staleCutoff)
+                  )
+                )
+                .returning({ id: chatRun.id });
+              if (crashedRows.at(0) === undefined) {
+                return false;
+              }
+
+              if (partialMessage !== null) {
+                const highestRows = await transactionDatabase
+                  .select({ seq: chatMessage.seq })
+                  .from(chatMessage)
+                  .where(eq(chatMessage.chatId, chatId))
+                  .orderBy(desc(chatMessage.seq))
+                  .limit(1);
+                await transactionDatabase
+                  .insert(chatMessage)
+                  .values({
+                    chatId,
+                    id: partialMessage.id,
+                    parts: partialMessage.parts,
+                    role: partialMessage.role,
+                    seq: (highestRows.at(0)?.seq ?? -1) + 1,
+                  })
+                  .onConflictDoNothing({ target: chatMessage.id });
+              }
+              return true;
+            }
+          );
+          if (recovered) {
             nextSeqByRunId.delete(runId);
-            return true;
           }
-          return false;
+          return recovered;
         })
       ),
 
@@ -307,45 +363,25 @@ export function createDrizzleChatRunStore(
         )
       ),
 
-    crashStaleRuns: (stalenessMs) =>
-      withChatRunError("crashStaleRuns")(
-        Effect.tryPromise(async (): Promise<CrashedChatRun[]> => {
+    findStaleRuns: (stalenessMs) =>
+      withChatRunError("findStaleRuns")(
+        Effect.tryPromise(async (): Promise<StaleChatRun[]> => {
           const staleCutoff = new Date(Date.now() - stalenessMs);
-          const staleRuns = await database
-            .update(chatRun)
-            .set({ status: "crashed" })
+          return await database
+            .select({
+              chatId: chatRun.chatId,
+              id: chatRun.id,
+              userId: chat.userId,
+            })
+            .from(chat)
+            .innerJoin(chatRun, eq(chatRun.chatId, chat.id))
             .where(
               and(
                 eq(chatRun.status, "running"),
                 lt(chatRun.updatedAt, staleCutoff)
               )
             )
-            .returning({ chatId: chatRun.chatId, id: chatRun.id });
-          // Their writers are gone; the cursors must not outlive them.
-          for (const staleRun of staleRuns) {
-            nextSeqByRunId.delete(staleRun.id);
-          }
-          if (staleRuns.length === 0) {
-            return [];
-          }
-          const owners = await database
-            .select({ chatId: chat.id, userId: chat.userId })
-            .from(chat)
-            .where(
-              inArray(
-                chat.id,
-                staleRuns.map((staleRun) => staleRun.chatId)
-              )
-            );
-          const ownerByChatId = new Map(
-            owners.map((owner) => [owner.chatId, owner.userId])
-          );
-          return staleRuns.flatMap((staleRun) => {
-            const userId = ownerByChatId.get(staleRun.chatId);
-            return userId === undefined
-              ? []
-              : [{ chatId: staleRun.chatId, id: staleRun.id, userId }];
-          });
+            .orderBy(asc(chatRun.updatedAt));
         })
       ),
   };

@@ -1,10 +1,11 @@
 import { Effect } from "effect";
 
 /** Constructor shape shared by every store's operation-failed error. */
-export type OperationErrorConstructor = new (args: {
-  readonly cause: unknown;
-  readonly operation: string;
-}) => Error;
+export type OperationErrorConstructor<Failure extends Error = Error> =
+  new (args: {
+    readonly cause: unknown;
+    readonly operation: string;
+  }) => Failure;
 
 /**
  * The ONE storage error wrapper.
@@ -21,14 +22,14 @@ export type OperationErrorConstructor = new (args: {
  * matching `isPreservedFailure` keep their tag; everything else is wrapped.
  */
 export function withStoreError<
-  OperationError extends OperationErrorConstructor,
+  Failure extends Error,
   Preserved extends Error = never,
 >({
   errorConstructor,
   isPreservedFailure,
   operation,
 }: {
-  readonly errorConstructor: OperationError;
+  readonly errorConstructor: OperationErrorConstructor<Failure>;
   /** Type guard for domain failures that must pass through unwrapped. */
   readonly isPreservedFailure?: (cause: unknown) => cause is Preserved;
   readonly operation: string;
@@ -37,20 +38,17 @@ export function withStoreError<
     isPreservedFailure ?? ((_cause: unknown): _cause is never => false);
   return <Success>(
     effect: Effect.Effect<Success, unknown, never>
-  ): Effect.Effect<Success, InstanceType<OperationError> | Preserved, never> =>
+  ): Effect.Effect<Success, Failure | Preserved, never> =>
     effect.pipe(
       Effect.catchIf(
         preserves,
         (preserved) => Effect.fail(preserved),
         (otherCause) =>
-          // Every caller passes a concrete error class, so the constructed
-          // failure really is an InstanceType<OperationError>; the generic
-          // constraint alone only proves "Error".
           Effect.fail(
             new errorConstructor({
               cause: otherCause,
               operation,
-            }) as InstanceType<OperationError>
+            })
           )
       )
     );

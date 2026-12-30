@@ -26,7 +26,6 @@ import {
 } from "@curio/api/infrastructure/openai-chat-model-provider";
 import { createUserChatModel } from "@curio/api/infrastructure/user-chat-model";
 import { ChatModelProvider } from "@curio/api/services/chat-model-provider";
-import { ChatRunStore } from "@curio/api/services/chat-run-store";
 import { CourseStore } from "@curio/api/services/course-store";
 import { LearningPreferencesStore } from "@curio/api/services/learning-preferences-store";
 import { ModelSettingsStore } from "@curio/api/services/model-settings-store";
@@ -36,7 +35,7 @@ import type { LanguageModel } from "ai";
 import { Effect } from "effect";
 
 import { ENV } from "./env.server";
-import { persistCommittedPartial } from "./utils/durable-chat";
+import { recoverStaleChatRuns } from "./utils/durable-chat";
 import { logger } from "./utils/logger";
 
 export const db = createDb(ENV);
@@ -80,28 +79,12 @@ void (async () => {
   try {
     await curioRuntime.runPromise(
       Effect.gen(function* crashOrphanedRuns() {
-        const chatRunStoreService = yield* ChatRunStore;
-        const crashedRuns = yield* chatRunStoreService.crashStaleRuns(
+        const recoveredRuns = yield* recoverStaleChatRuns(
           STALE_RUN_THRESHOLD_MS
         );
-        for (const crashedRun of crashedRuns) {
-          yield* persistCommittedPartial(
-            crashedRun.id,
-            crashedRun.chatId,
-            crashedRun.userId
-          ).pipe(
-            Effect.catch((recoveryError) =>
-              Effect.logError(
-                "Failed to persist a crashed run's partial message",
-                crashedRun.id,
-                recoveryError
-              )
-            )
-          );
-        }
-        if (crashedRuns.length > 0) {
+        if (recoveredRuns > 0) {
           yield* Effect.logInfo(
-            `Marked ${crashedRuns.length} stale agent run(s) as crashed at boot`
+            `Recovered ${recoveredRuns} stale agent run(s) at boot`
           );
         }
       })
