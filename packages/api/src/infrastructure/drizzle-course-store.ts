@@ -448,7 +448,18 @@ export function createDrizzleCourseStore(
               .orderBy(asc(courseLesson.position))
           );
 
-          const unclaimed = new Set(lessonRows.map((row) => row.id));
+          const lessonsBySectionId = new Map<string, CourseLessonRow[]>();
+          const unsectioned: CourseLessonRow[] = [];
+          for (const lessonRow of lessonRows) {
+            if (lessonRow.sectionId === null) {
+              unsectioned.push(lessonRow);
+              continue;
+            }
+            const sectionLessons =
+              lessonsBySectionId.get(lessonRow.sectionId) ?? [];
+            sectionLessons.push(lessonRow);
+            lessonsBySectionId.set(lessonRow.sectionId, sectionLessons);
+          }
 
           // Mutable while grouping; the readonly CourseSectionDetail shape is
           // satisfied structurally on return.
@@ -456,25 +467,16 @@ export function createDrizzleCourseStore(
             id: string | null;
             lessons: CourseLessonSummary[];
             title: string;
-          }[] = sectionRows.map((sectionRow) => {
-            const members = lessonRows
-              .filter((row) => row.sectionId === sectionRow.id)
-              .map(toLessonSummary);
-            for (const memberRow of members) {
-              unclaimed.delete(memberRow.id);
-            }
-            return {
-              id: sectionRow.id,
-              lessons: members,
-              title: sectionRow.title,
-            };
-          });
+          }[] = sectionRows.map((sectionRow) => ({
+            id: sectionRow.id,
+            lessons: (lessonsBySectionId.get(sectionRow.id) ?? []).map(
+              toLessonSummary
+            ),
+            title: sectionRow.title,
+          }));
 
           // Lessons that predate the sections table (sectionId = null) fold
           // into the first section when one exists.
-          const unsectioned = lessonRows.filter(
-            (row) => row.sectionId === null && unclaimed.has(row.id)
-          );
           if (unsectioned.length > 0) {
             const firstSection = sections.at(0);
             if (firstSection === undefined) {
