@@ -18,10 +18,14 @@ import { cn } from "@curio/ui/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
+  BookOpenIcon,
+  BotIcon,
   ChevronDownIcon,
+  InfoIcon,
   MonitorIcon,
   MoonStarIcon,
   SunIcon,
+  UserIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useReducer, useState } from "react";
@@ -31,6 +35,11 @@ import { toast } from "sonner";
 import { SettingsAccountSection } from "@/components/account/settings-account-section";
 import { PageContainer, PageHeader } from "@/components/page-layout";
 import { AppPageSkeleton } from "@/components/page-skeletons";
+import {
+  SettingsHelpTitle,
+  SettingsInfoIcon,
+  SettingsTooltip,
+} from "@/components/settings-help-title";
 import { getRuntimeSettings } from "@/functions/get-runtime-settings";
 import { logger } from "@/utils/logger";
 import { createRouteHead } from "@/utils/route-head";
@@ -132,8 +141,7 @@ interface ProviderFormState {
 
 /* ------------------------------- row layout ------------------------------- */
 
-/** One setting per row, with persistent help text and a single control group.
- * Hairline dividers keep the page quiet without hiding explanations on hover. */
+/** One setting per row, with hover help and a single control group. */
 function SettingsRow({
   children,
   description,
@@ -144,33 +152,66 @@ function SettingsRow({
   title: string;
 }): ReactElement {
   return (
-    <div className="grid gap-3 py-6 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] md:gap-12">
-      <div>
-        <h3 className="text-foreground text-[13px] font-medium">{title}</h3>
-        <p className="text-muted-foreground mt-1.5 max-w-md text-xs leading-5">
-          {description}
-        </p>
+    <div className="grid gap-y-3 px-4 py-4 sm:px-5 sm:py-5 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] md:items-start md:gap-x-8">
+      <div className="md:pt-1">
+        <SettingsHelpTitle description={description} title={title} />
       </div>
       <div className="min-w-0">{children}</div>
     </div>
   );
 }
 
-/** A band of settings: one micro-label, then hairline-separated rows. */
+/** A dashboard-style card with a clear section heading and divided rows. */
 function SettingsGroup({
   children,
+  id,
   label,
 }: {
   children: ReactNode;
+  id: string;
   label: string;
 }): ReactElement {
   return (
-    <section>
-      <h2 className="section-label mb-1">{label}</h2>
+    <section
+      aria-labelledby={`settings-${id}-title`}
+      className="surface-card scroll-mt-20 overflow-hidden"
+      id={id}
+    >
+      <header className="bg-muted/25 border-border/80 border-b px-5 py-4">
+        <h2
+          className="text-foreground text-sm font-semibold"
+          id={`settings-${id}-title`}
+        >
+          {label}
+        </h2>
+      </header>
       <div className="divide-border divide-y">{children}</div>
     </section>
   );
 }
+
+const SETTINGS_SECTIONS = [
+  {
+    href: "#account",
+    icon: <UserIcon aria-hidden="true" className="size-4 shrink-0" />,
+    label: "Account",
+  },
+  {
+    href: "#appearance",
+    icon: <MonitorIcon aria-hidden="true" className="size-4 shrink-0" />,
+    label: "Appearance",
+  },
+  {
+    href: "#learning",
+    icon: <BookOpenIcon aria-hidden="true" className="size-4 shrink-0" />,
+    label: "Learning",
+  },
+  {
+    href: "#model",
+    icon: <BotIcon aria-hidden="true" className="size-4 shrink-0" />,
+    label: "Model",
+  },
+] as const;
 
 /* ----------------------------- shared controls ---------------------------- */
 
@@ -301,7 +342,9 @@ function ProviderField(props: {
 }): ReactElement {
   return (
     <label className="block">
-      <span className="section-label mb-1.5 block">{props.label}</span>
+      <span className="section-label mb-1 block leading-4 sm:min-h-8">
+        {props.label}
+      </span>
       <Input
         onChange={(inputEvent) => props.onChange(inputEvent.target.value)}
         placeholder={props.placeholder}
@@ -313,16 +356,6 @@ function ProviderField(props: {
 }
 
 /* --------------------------- model provider row --------------------------- */
-
-function providerLabel(provider: ProviderChoice | undefined): string {
-  if (provider === undefined) {
-    return "Server default";
-  }
-  if (provider === "openai") {
-    return "OpenAI";
-  }
-  return "OpenAI-compatible";
-}
 
 function gpuStatusMessage(detection: VoiceGpuDetection | null): string | null {
   if (detection === null) {
@@ -409,13 +442,12 @@ function NarrationModelDownloadDisclosure({
   if (!consented) {
     return (
       <div className="border-border/80 mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-        <p className="text-muted-foreground max-w-sm text-xs leading-5">
-          Narration needs the Kokoro voice model — a one-time download of
-          roughly 80 MB on the CPU engine, up to 330 MB when a graphics card is
-          available. Nothing is downloaded until you agree.
-        </p>
+        <SettingsInfoIcon
+          description="Narration needs the Kokoro voice model — a one-time download of roughly 80 MB on the CPU engine, up to 330 MB when a graphics card is available. Nothing is downloaded until you agree."
+          label="Narration download"
+        />
         <Button onClick={onAccept} size="sm" variant="outline">
-          Download the narration voice
+          Download voice
         </Button>
       </div>
     );
@@ -471,35 +503,20 @@ function compareVoiceGrades(first: string, second: string): number {
 }
 
 function ActiveModelStatus({
-  activeHost,
   activeModel,
-  activeProviderLabel,
-  isUsingSavedProvider,
 }: {
-  activeHost: string | null;
   activeModel: string;
-  activeProviderLabel: string;
-  isUsingSavedProvider: boolean;
 }): ReactElement {
+  const formattedModel = activeModel
+    .replaceAll("-", " ")
+    .replaceAll(/\b[a-z]/gu, (letter) => letter.toUpperCase());
+
   return (
     <div>
       <p className="section-label">Active model</p>
-      <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-4">
-        <div className="flex min-w-0 items-baseline gap-3">
-          <p className="truncate text-[13px] font-medium tracking-[-0.01em]">
-            {activeModel}
-          </p>
-          <p className="text-muted-foreground truncate text-xs">
-            {activeProviderLabel}
-            {activeHost === null ? "" : ` · ${activeHost}`}
-          </p>
-        </div>
-        {isUsingSavedProvider ? (
-          <Badge>Custom</Badge>
-        ) : (
-          <Badge variant="outline">Default</Badge>
-        )}
-      </div>
+      <p className="mt-1 break-words text-sm leading-5 font-medium">
+        {formattedModel}
+      </p>
     </div>
   );
 }
@@ -548,10 +565,12 @@ function ProviderFormFields({
         value={form.apiKey}
       />
       {form.provider === "openai-compatible" ? (
-        <p className="text-muted-foreground text-xs sm:col-span-2">
-          Custom services need your own API key. Curio’s shared key is never
-          sent to a host you choose.
-        </p>
+        <div className="flex justify-end sm:col-span-2">
+          <SettingsInfoIcon
+            description="Custom services need your own API key. Curio’s shared key is never sent to a host you choose."
+            label="Custom API key privacy"
+          />
+        </div>
       ) : null}
     </div>
   );
@@ -570,27 +589,25 @@ function ProviderKeyStatus({
 }): ReactElement | null {
   if (provider === "openai-compatible" && hasSavedKey) {
     return (
-      <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
         {typedKey.trim() === "" ? (
-          <p className="text-muted-foreground text-xs">Using your saved key</p>
+          <Badge variant="outline">Using saved key</Badge>
         ) : null}
-        <p className="text-muted-foreground text-xs">
-          Custom services need an API key. Choose “Use default” to remove this
-          provider and its saved key.
-        </p>
+        <SettingsInfoIcon
+          description="Custom services need an API key. Choose “Use default” to remove this provider and its saved key."
+          label="Saved custom API key"
+        />
       </div>
     );
   }
   if (clearRequested) {
     return (
-      <p className="text-muted-foreground text-xs">
-        Your saved key will be removed when you save.
-      </p>
+      <Badge variant="outline">Key will be removed on save</Badge>
     );
   }
   if (hasSavedKey && typedKey.trim() === "") {
     return (
-      <p className="text-muted-foreground text-xs">Using your saved key</p>
+      <Badge variant="outline">Using saved key</Badge>
     );
   }
   return null;
@@ -655,6 +672,7 @@ function ModelProviderSection(): ReactElement {
     provider: "openai",
   });
   const [formInitialized, setFormInitialized] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
   const [clearRequested, setClearRequested] = useState(false);
 
   function updateForm(next: ProviderFormState): void {
@@ -724,11 +742,9 @@ function ModelProviderSection(): ReactElement {
         },
         onSuccess: (saved) => {
           setClearRequested(false);
+          setIsEditing(false);
           setForm((current) => ({ ...current, apiKey: "" }));
           queryClient.setQueryData(trpc.modelSettings.get.queryKey(), saved);
-          void queryClient.invalidateQueries({
-            queryKey: trpc.modelSettings.get.queryKey(),
-          });
           playInteractionCue("success");
           toast.success("Model provider saved");
         },
@@ -748,6 +764,7 @@ function ModelProviderSection(): ReactElement {
       },
       onSuccess: () => {
         setClearRequested(false);
+        setIsEditing(false);
         setForm({ apiKey: "", baseUrl: "", model: "", provider: "openai" });
         void queryClient.invalidateQueries({
           queryKey: trpc.modelSettings.get.queryKey(),
@@ -797,70 +814,85 @@ function ModelProviderSection(): ReactElement {
   const activeModel = isUsingSavedProvider
     ? savedSettings.model
     : (runtimeSettings?.model ?? "—");
-  const activeProviderLabel = providerLabel(
-    isUsingSavedProvider ? savedSettings.provider : undefined
-  );
-  let activeHost: string | null = null;
-  if (isUsingSavedProvider) {
-    if (
-      savedSettings.provider === "openai-compatible" &&
-      savedSettings.baseUrl !== null
-    ) {
-      try {
-        activeHost = new URL(savedSettings.baseUrl).host;
-      } catch {
-        activeHost = savedSettings.baseUrl;
-      }
-    } else if (savedSettings.provider === "openai") {
-      activeHost = "api.openai.com";
-    }
-  } else if (runtimeSettings !== undefined) {
-    activeHost = runtimeSettings.providerHost;
+
+  function cancelEditing(): void {
+    setClearRequested(false);
+    setForm(
+      savedSettings === null || savedSettings === undefined
+        ? { apiKey: "", baseUrl: "", model: "", provider: "openai" }
+        : {
+            apiKey: "",
+            baseUrl: savedSettings.baseUrl ?? "",
+            model: savedSettings.model,
+            provider: savedSettings.provider,
+          }
+    );
+    setIsEditing(false);
   }
 
   return (
     <div className="space-y-4">
-      {/* Current state: model + origin, stated plainly - no banner. */}
-      <ActiveModelStatus
-        activeHost={activeHost}
-        activeModel={activeModel}
-        activeProviderLabel={activeProviderLabel}
-        isUsingSavedProvider={isUsingSavedProvider}
-      />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <ActiveModelStatus activeModel={activeModel} />
+        {isEditing ? (
+          <Button
+            disabled={isBusy}
+            onClick={cancelEditing}
+            size="sm"
+            variant="ghost"
+          >
+            Cancel
+          </Button>
+        ) : (
+          <Button
+            onClick={() => {
+              setIsEditing(true);
+            }}
+            size="sm"
+            variant="outline"
+          >
+            Edit model
+          </Button>
+        )}
+      </div>
 
-      <SegmentedControl
-        ariaLabel="Provider"
-        onSelect={(value) => {
-          updateForm({ ...form, provider: value as ProviderChoice });
-        }}
-        options={[
-          { label: "OpenAI", value: "openai" },
-          { label: "OpenAI-compatible", value: "openai-compatible" },
-        ]}
-        value={form.provider}
-      />
+      {isEditing ? (
+        <>
+          <SegmentedControl
+            ariaLabel="Provider"
+            onSelect={(value) => {
+              updateForm({ ...form, provider: value as ProviderChoice });
+            }}
+            options={[
+              { label: "OpenAI", value: "openai" },
+              { label: "OpenAI-compatible", value: "openai-compatible" },
+            ]}
+            value={form.provider}
+          />
 
-      <ProviderFormFields form={form} setForm={updateForm} />
+          <ProviderFormFields form={form} setForm={updateForm} />
 
-      <ProviderKeyStatus
-        clearRequested={clearRequested}
-        hasSavedKey={hasSavedKey}
-        provider={form.provider}
-        typedKey={form.apiKey}
-      />
+          <ProviderKeyStatus
+            clearRequested={clearRequested}
+            hasSavedKey={hasSavedKey}
+            provider={form.provider}
+            typedKey={form.apiKey}
+          />
 
-      <ProviderActions
-        canRemoveKey={canRemoveProviderKey(form.provider)}
-        hasSavedKey={hasSavedKey}
-        isBusy={isBusy}
-        isUsingSavedProvider={isUsingSavedProvider}
-        onRemoveKey={removeSavedKey}
-        onReset={resetToDefault}
-        onSave={() => {
-          saveProvider();
-        }}
-        saveDisabled={isBusy || form.model.trim() === "" || needsCustomKey}
-      />
+          <ProviderActions
+            canRemoveKey={canRemoveProviderKey(form.provider)}
+            hasSavedKey={hasSavedKey}
+            isBusy={isBusy}
+            isUsingSavedProvider={isUsingSavedProvider}
+            onRemoveKey={removeSavedKey}
+            onReset={resetToDefault}
+            onSave={() => {
+              saveProvider();
+            }}
+            saveDisabled={isBusy || form.model.trim() === "" || needsCustomKey}
+          />
+        </>
+      ) : null}
     </div>
   );
 }
@@ -877,6 +909,7 @@ function LearningPreferencesSection(): ReactElement {
   const [moduleKinds, setModuleKinds] =
     useState<readonly CourseLessonKind[]>(DEFAULT_MODULE_KINDS);
   const [initialized, setInitialized] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
 
   // Initialize once from the server value; deriving the textarea from query
   // data during render would overwrite edits on every refetch.
@@ -921,6 +954,10 @@ function LearningPreferencesSection(): ReactElement {
     );
   }
 
+  if (!initialized) {
+    return <Skeleton className="h-20 w-full" />;
+  }
+
   const savedInstructions = preferencesQuery.data?.customInstructions ?? "";
   const savedModuleKinds =
     preferencesQuery.data?.moduleKinds ?? DEFAULT_MODULE_KINDS;
@@ -943,6 +980,7 @@ function LearningPreferencesSection(): ReactElement {
           );
           setInstructions(saved.customInstructions);
           setModuleKinds(saved.moduleKinds);
+          setIsEditing(false);
           playInteractionCue("success");
           toast.success("Learning preferences saved");
         },
@@ -950,9 +988,17 @@ function LearningPreferencesSection(): ReactElement {
     );
   }
 
-  return (
-    <div className="space-y-5">
-      <div className="space-y-3">
+  function cancelEditing(): void {
+    setInstructions(preferencesQuery.data?.customInstructions ?? "");
+    setModuleKinds(
+      preferencesQuery.data?.moduleKinds ?? DEFAULT_MODULE_KINDS
+    );
+    setIsEditing(false);
+  }
+
+  return isEditing ? (
+    <div className="space-y-4">
+      <div className="space-y-2.5">
         <Textarea
           aria-label="Learning preferences for the Director"
           className="min-h-28"
@@ -968,73 +1014,88 @@ function LearningPreferencesSection(): ReactElement {
           <span className="font-mono tabular-nums">
             {`${instructions.length}/${MAX_CUSTOM_INSTRUCTIONS_LENGTH}`}
           </span>
-          <span aria-hidden="true">·</span>
-          <span>Applied to every Director chat.</span>
+          <SettingsInfoIcon
+            description="These preferences are used in every Director chat."
+            label="Learning preference scope"
+          />
         </p>
       </div>
 
       <fieldset className="space-y-2">
-        <legend className="text-foreground text-[13px] font-medium">
-          Course modules
+        <legend className="text-foreground flex items-center gap-1 text-[13px] font-medium">
+          <span>Course modules</span>
+          <SettingsInfoIcon
+            description="Choose which lesson types the Director can include in a course. Keep at least one enabled."
+            label="Course modules"
+          />
         </legend>
-        <p className="text-muted-foreground text-xs">
-          The Director can plan a course only with the module kinds you leave
-          on. Keep at least one enabled.
-        </p>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-2.5 sm:grid-cols-2">
           {COURSE_LESSON_KINDS.map((kind) => {
             const detail = COURSE_LESSON_KIND_DETAILS[kind];
             const isEnabled = moduleKinds.includes(kind);
             const isLastEnabled = isEnabled && moduleKinds.length === 1;
             return (
-              <button
-                aria-label={detail.label}
-                aria-pressed={isEnabled}
-                className={cn(
-                  "focus-visible:ring-ring/40 flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-2",
-                  isEnabled
-                    ? "border-border bg-muted/40"
-                    : "border-border/70 hover:bg-muted/20 border-dashed",
+              <SettingsTooltip
+                description={
                   isLastEnabled
-                    ? "cursor-not-allowed opacity-60"
-                    : "cursor-pointer"
-                )}
-                disabled={isLastEnabled}
-                key={kind}
-                onClick={() => {
-                  setModuleKinds((current) =>
-                    withModuleKindToggled(current, kind)
-                  );
-                }}
-                title={
-                  isLastEnabled
-                    ? "Keep at least one course module enabled"
-                    : undefined
+                    ? `${detail.summary} Keep at least one course module enabled.`
+                    : detail.summary
                 }
-                type="button"
+                key={kind}
               >
-                <span
-                  aria-hidden="true"
+                <button
+                  aria-label={detail.label}
+                  aria-pressed={isEnabled}
                   className={cn(
-                    "mt-1.5 size-1.5 shrink-0 rounded-full",
-                    isEnabled ? "bg-brand" : "bg-muted-foreground/40"
+                    "focus-visible:ring-ring/40 flex min-h-11 w-full items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-2",
+                    isEnabled
+                      ? "border-border bg-muted/40"
+                      : "border-border/70 hover:bg-muted/20 border-dashed",
+                    isLastEnabled
+                      ? "cursor-not-allowed opacity-60"
+                      : "cursor-pointer"
                   )}
-                />
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-[13px] leading-tight font-medium">
+                  aria-disabled={isLastEnabled}
+                  onClick={() => {
+                    if (isLastEnabled) {
+                      return;
+                    }
+                    setModuleKinds((current) =>
+                      withModuleKindToggled(current, kind)
+                    );
+                  }}
+                  type="button"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "size-2 shrink-0 rounded-full",
+                      isEnabled ? "bg-brand" : "bg-muted-foreground/40"
+                    )}
+                  />
+                  <span className="min-w-0 flex-1 text-[13px] leading-tight font-medium">
                     {detail.label}
                   </span>
-                  <span className="text-muted-foreground text-[11px] leading-snug">
-                    {detail.summary}
-                  </span>
-                </span>
-              </button>
+                  <InfoIcon
+                    aria-hidden="true"
+                    className="text-muted-foreground/60 size-3.5 shrink-0"
+                  />
+                </button>
+              </SettingsTooltip>
             );
           })}
         </div>
       </fieldset>
 
       <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button
+          disabled={setMutation.isPending}
+          onClick={cancelEditing}
+          size="sm"
+          variant="ghost"
+        >
+          Cancel
+        </Button>
         <Button
           disabled={!isDirty || isTooLong || setMutation.isPending}
           onClick={savePreferences}
@@ -1044,6 +1105,30 @@ function LearningPreferencesSection(): ReactElement {
         </Button>
       </div>
     </div>
+  ) : (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0 flex-1 space-y-2">
+        <p className="text-muted-foreground line-clamp-2 text-sm leading-5">
+          {instructions.trim() === ""
+            ? "No custom instructions"
+            : instructions}
+        </p>
+        <Badge variant="outline">
+          {`${moduleKinds.length} course module${
+            moduleKinds.length === 1 ? "" : "s"
+          }`}
+        </Badge>
+      </div>
+      <Button
+        onClick={() => {
+          setIsEditing(true);
+        }}
+        size="sm"
+        variant="outline"
+      >
+        Edit preferences
+      </Button>
+    </div>
   );
 }
 
@@ -1052,6 +1137,7 @@ function LearningPreferencesSection(): ReactElement {
 function SettingsRoute(): ReactElement {
   const { session } = Route.useRouteContext();
   const { theme, setTheme } = useTheme();
+  const [activeSection, setActiveSection] = useState("account");
   const [soundState, dispatchSound] = useReducer(soundToggleReducer, {
     kind: "uninitialized",
   });
@@ -1197,257 +1283,277 @@ function SettingsRoute(): ReactElement {
 
   return (
     <div className="-mt-14 min-h-0 flex-1 overflow-y-auto overscroll-none">
-      <PageContainer className="pt-20" width="narrow">
-        <PageHeader
-          description="Your profile, appearance, narration, and the model that powers the Director."
-          title="Settings"
-        />
+      <PageContainer className="pt-20" width="default">
+        <PageHeader title="Settings" />
 
-        <div className="space-y-10">
-          <SettingsGroup label="Account">
-            {session === null ? null : (
-              <SettingsAccountSection session={session} />
-            )}
-          </SettingsGroup>
+        <div className="grid items-start gap-5 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-8">
+          <nav
+            aria-label="Settings sections"
+            className="bg-card border-border/80 flex gap-1 overflow-x-auto rounded-lg border p-1.5 lg:sticky lg:top-16 lg:flex-col"
+          >
+            {SETTINGS_SECTIONS.map((section) => (
+              <a
+                aria-current={
+                  activeSection === section.href.slice(1) ? "location" : undefined
+                }
+                className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring flex min-h-10 shrink-0 items-center gap-2 rounded-md px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none aria-[current=location]:bg-muted aria-[current=location]:text-foreground"
+                href={section.href}
+                key={section.href}
+                onClick={() => {
+                  setActiveSection(section.href.slice(1));
+                }}
+              >
+                {section.icon}
+                {section.label}
+              </a>
+            ))}
+          </nav>
 
-          <SettingsGroup label="Appearance">
-            {/* Appearance */}
-            <SettingsRow
-              description="Follow your device's theme, or keep Curio light or dark."
-              title="Appearance"
-            >
-              {soundState.kind === "uninitialized" ? (
-                <Skeleton className="h-8 w-60" />
-              ) : (
-                <SegmentedControl
-                  ariaLabel="Theme"
-                  onSelect={(value) => {
-                    playInteractionCue("select", { emphasis: "subtle" });
-                    setTheme(value as "dark" | "light" | "system");
-                  }}
-                  options={THEME_OPTIONS.map((themeOption) => ({
-                    icon: themeOption.icon,
-                    label: themeOption.label,
-                    value: themeOption.theme,
-                  }))}
-                  // The control reflects the stored preference (the persisted
-                  // choice), not the resolved appearance - otherwise picking
-                  // System while the OS is dark would highlight two chips.
-                  value={theme ?? "system"}
-                />
+          <div className="min-w-0 space-y-5 lg:space-y-6">
+            <SettingsGroup id="account" label="Account">
+              {session === null ? null : (
+                <SettingsAccountSection session={session} />
               )}
-            </SettingsRow>
+            </SettingsGroup>
 
-            {/* Interaction sounds */}
-            <SettingsRow
-              description="Soft sounds as you click, select, and save. Browsers only allow audio after a click, so turning this on is all that's needed."
-              title="Interaction sounds"
-            >
-              {soundState.kind === "uninitialized" ? (
-                <Skeleton className="my-3 h-5 w-9 rounded-full" />
-              ) : (
-                <SettingSwitch
-                  ariaLabel="Interaction sounds"
-                  checked={soundState.kind === "enabled"}
-                  disabled={soundState.kind === "enabling"}
-                  onToggle={() => {
-                    void toggleSound();
-                  }}
-                />
-              )}
-            </SettingsRow>
-          </SettingsGroup>
-
-          <SettingsGroup label="Learning">
-            {/* Learning preferences */}
-            <SettingsRow
-              description="Tell the Director how you learn best. These notes shape every lesson: pace, depth, tone, examples, and study strategies."
-              title="Learning preferences"
-            >
-              <LearningPreferencesSection />
-            </SettingsRow>
-
-            {/* Lesson narration */}
-            <SettingsRow
-              description="Have guided lessons read aloud in the voice and at the speed you choose."
-              title="Lesson narration"
-            >
-              {soundState.kind === "uninitialized" ? (
-                <Skeleton className="h-8 w-full" />
-              ) : (
-                <div className="flex flex-wrap items-center gap-3">
-                  <SettingSwitch
-                    ariaLabel="Lesson narration"
-                    checked={isNarrationEnabled}
-                    onToggle={() => {
-                      playInteractionCue("toggle", { emphasis: "subtle" });
-                      saveVoicePreferences({
-                        ...narrationPreferences,
-                        enabled: !narrationPreferences.enabled,
-                      });
-                    }}
-                  />
-                  <SettingsSelect
-                    aria-label="Narration voice"
-                    className="w-60 max-w-full"
-                    disabled={
-                      !isNarrationEnabled || voiceCatalogState !== "ready"
-                    }
-                    onChange={(changeEvent) => {
+            <SettingsGroup id="appearance" label="Appearance">
+              <SettingsRow
+                description="Follow your device's theme, or keep Curio light or dark."
+                title="Appearance"
+              >
+                {soundState.kind === "uninitialized" ? (
+                  <Skeleton className="h-8 w-60" />
+                ) : (
+                  <SegmentedControl
+                    ariaLabel="Theme"
+                    onSelect={(value) => {
                       playInteractionCue("select", { emphasis: "subtle" });
-                      saveVoicePreferences({
-                        ...narrationPreferences,
-                        voiceId: changeEvent.target.value,
-                      });
+                      setTheme(value as "dark" | "light" | "system");
                     }}
-                    value={narrationPreferences.voiceId}
-                  >
-                    {voiceCatalogState === "loading" && (
-                      <option value="">Loading voices…</option>
-                    )}
-                    {voiceCatalogState === "error" && (
-                      <option value="">Voice catalog unavailable</option>
-                    )}
-                    {(
-                      [
-                        ["en-us", "🇺🇸"],
-                        ["en-gb", "🇬🇧"],
-                        ["ja", "🇯🇵"],
-                        ["zh", "🇨🇳"],
-                        ["es", "🇪🇸"],
-                        ["fr-fr", "🇫🇷"],
-                        ["hi", "🇮🇳"],
-                        ["it", "🇮🇹"],
-                        ["pt-br", "🇧🇷"],
-                      ] as const
-                    ).map(([languageCode, flag]) => {
-                      const languageVoices = voiceCatalog.filter(
-                        (entry) => entry.languageCode === languageCode
-                      );
-                      if (languageVoices.length === 0) {
-                        return null;
-                      }
-                      return (
-                        <optgroup
-                          label={`${flag} ${languageCode}`}
-                          key={languageCode}
-                        >
-                          {languageVoices
-                            .toSorted((first, second) =>
-                              compareVoiceGrades(first.grade, second.grade)
-                            )
-                            .map((entry) => (
-                              <option key={entry.voiceId} value={entry.voiceId}>
-                                {entry.displayName}
-                                {entry.grade === "" ? "" : ` · ${entry.grade}`}
-                              </option>
-                            ))}
-                        </optgroup>
-                      );
-                    })}
-                  </SettingsSelect>
-                  <SettingsSelect
-                    aria-label="Narration speed"
-                    className="w-20"
-                    disabled={!isNarrationEnabled}
-                    onChange={(changeEvent) => {
-                      playInteractionCue("select", { emphasis: "subtle" });
-                      saveVoicePreferences({
-                        ...narrationPreferences,
-                        speed: Number(changeEvent.target.value),
-                      });
-                    }}
-                    value={narrationPreferences.speed}
-                  >
-                    {[0.8, 1, 1.1, 1.25, 1.5].map((speed) => (
-                      <option key={speed} value={speed}>
-                        {`${speed}x`}
-                      </option>
-                    ))}
-                  </SettingsSelect>
-                </div>
-              )}
-              {voiceCatalogState === "error" ? (
-                <div
-                  className="mt-3 flex flex-wrap items-center gap-3"
-                  role="alert"
-                >
-                  <p className="text-destructive text-xs">
-                    Couldn’t load the narration voices.
-                  </p>
-                  <Button
-                    onClick={() => {
-                      setVoiceCatalogState("loading");
-                      setVoiceCatalogAttempt((attempt) => attempt + 1);
-                    }}
-                    size="sm"
-                    variant="outline"
-                  >
-                    Retry voices
-                  </Button>
-                </div>
-              ) : null}
-              {/* Model download disclosure: nothing is fetched until the
-                learner says yes here, once. Rendered post-hydration only —
-                the consent flag lives in localStorage. */}
-              {soundState.kind !== "uninitialized" && isNarrationEnabled ? (
-                <NarrationModelDownloadDisclosure
-                  consented={narrationModelConsented}
-                  failure={
-                    voiceDownloadState.kind !== "ready" &&
-                    voiceStatus.kind === "voice-failed"
-                      ? voiceStatus.message
-                      : null
-                  }
-                  onAccept={acceptVoiceDownload}
-                  state={voiceDownloadState}
-                />
-              ) : null}
-            </SettingsRow>
-
-            {/* Narration GPU */}
-            <SettingsRow
-              description="Choose the graphics card (GPU) that creates narration audio. A faster card gets lessons speaking sooner; the CPU option works everywhere but is slower. Changes apply right away, and audio you've already generated is kept."
-              title="Narration GPU"
-            >
-              <div className="space-y-2">
-                <SettingsSelect
-                  aria-label="Narration GPU"
-                  className="w-full max-w-72"
-                  disabled={!isNarrationEnabled || gpuDetection === null}
-                  onChange={(changeEvent) => {
-                    playInteractionCue("select", { emphasis: "subtle" });
-                    saveVoicePreferences({
-                      ...narrationPreferences,
-                      gpuPreference: changeEvent.target
-                        .value as VoiceGpuPreference,
-                    });
-                  }}
-                  value={narrationPreferences.gpuPreference}
-                >
-                  <NarrationGpuOptions
-                    detectionFailed={gpuDetectionFailed}
-                    enabled={isNarrationEnabled}
-                    gpuDetection={gpuDetection}
-                    gpuPreference={narrationPreferences.gpuPreference}
+                    options={THEME_OPTIONS.map((themeOption) => ({
+                      icon: themeOption.icon,
+                      label: themeOption.label,
+                      value: themeOption.theme,
+                    }))}
+                    // The control reflects the stored preference (the persisted
+                    // choice), not the resolved appearance - otherwise picking
+                    // System while the OS is dark would highlight two chips.
+                    value={theme ?? "system"}
                   />
-                </SettingsSelect>
-                {gpuStatus === null ? null : (
-                  <p className="text-muted-foreground text-xs">{gpuStatus}</p>
                 )}
-              </div>
-            </SettingsRow>
-          </SettingsGroup>
+              </SettingsRow>
 
-          <SettingsGroup label="Model">
-            {/* Model provider */}
-            <SettingsRow
-              description="The AI model that powers the Director. Use OpenAI, or connect any service that supports the same API."
-              title="Model provider"
-            >
-              <ModelProviderSection />
-            </SettingsRow>
-          </SettingsGroup>
+              <SettingsRow
+                description="Soft sounds as you click, select, and save. Browsers only allow audio after a click, so turning this on is all that's needed."
+                title="Interaction sounds"
+              >
+                {soundState.kind === "uninitialized" ? (
+                  <Skeleton className="my-3 h-5 w-9 rounded-full" />
+                ) : (
+                  <SettingSwitch
+                    ariaLabel="Interaction sounds"
+                    checked={soundState.kind === "enabled"}
+                    disabled={soundState.kind === "enabling"}
+                    onToggle={() => {
+                      void toggleSound();
+                    }}
+                  />
+                )}
+              </SettingsRow>
+            </SettingsGroup>
+
+            <SettingsGroup id="learning" label="Learning">
+              <SettingsRow
+                description="Tell the Director how you learn best. These notes shape every lesson: pace, depth, tone, examples, and study strategies."
+                title="Learning preferences"
+              >
+                <LearningPreferencesSection />
+              </SettingsRow>
+
+              <SettingsRow
+                description="Have guided lessons read aloud in the voice and at the speed you choose."
+                title="Lesson narration"
+              >
+                {soundState.kind === "uninitialized" ? (
+                  <Skeleton className="h-8 w-full" />
+                ) : (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <SettingSwitch
+                      ariaLabel="Lesson narration"
+                      checked={isNarrationEnabled}
+                      onToggle={() => {
+                        playInteractionCue("toggle", { emphasis: "subtle" });
+                        saveVoicePreferences({
+                          ...narrationPreferences,
+                          enabled: !narrationPreferences.enabled,
+                        });
+                      }}
+                    />
+                    <SettingsSelect
+                      aria-label="Narration voice"
+                      className="w-60 max-w-full"
+                      disabled={
+                        !isNarrationEnabled || voiceCatalogState !== "ready"
+                      }
+                      onChange={(changeEvent) => {
+                        playInteractionCue("select", { emphasis: "subtle" });
+                        saveVoicePreferences({
+                          ...narrationPreferences,
+                          voiceId: changeEvent.target.value,
+                        });
+                      }}
+                      value={narrationPreferences.voiceId}
+                    >
+                      {voiceCatalogState === "loading" && (
+                        <option value="">Loading voices…</option>
+                      )}
+                      {voiceCatalogState === "error" && (
+                        <option value="">Voice catalog unavailable</option>
+                      )}
+                      {(
+                        [
+                          "en-us",
+                          "en-gb",
+                          "ja",
+                          "zh",
+                          "es",
+                          "fr-fr",
+                          "hi",
+                          "it",
+                          "pt-br",
+                        ] as const
+                      ).map((languageCode) => {
+                        const languageVoices = voiceCatalog.filter(
+                          (entry) => entry.languageCode === languageCode
+                        );
+                        if (languageVoices.length === 0) {
+                          return null;
+                        }
+                        return (
+                          <optgroup label={languageCode} key={languageCode}>
+                            {languageVoices
+                              .toSorted((first, second) =>
+                                compareVoiceGrades(first.grade, second.grade)
+                              )
+                              .map((entry) => (
+                                <option
+                                  key={entry.voiceId}
+                                  value={entry.voiceId}
+                                >
+                                  {entry.displayName}
+                                  {entry.grade === ""
+                                    ? ""
+                                    : ` · ${entry.grade}`}
+                                </option>
+                              ))}
+                          </optgroup>
+                        );
+                      })}
+                    </SettingsSelect>
+                    <SettingsSelect
+                      aria-label="Narration speed"
+                      className="w-20"
+                      disabled={!isNarrationEnabled}
+                      onChange={(changeEvent) => {
+                        playInteractionCue("select", { emphasis: "subtle" });
+                        saveVoicePreferences({
+                          ...narrationPreferences,
+                          speed: Number(changeEvent.target.value),
+                        });
+                      }}
+                      value={narrationPreferences.speed}
+                    >
+                      {[0.8, 1, 1.1, 1.25, 1.5].map((speed) => (
+                        <option key={speed} value={speed}>
+                          {`${speed}x`}
+                        </option>
+                      ))}
+                    </SettingsSelect>
+                  </div>
+                )}
+                {voiceCatalogState === "error" ? (
+                  <div
+                    className="mt-3 flex flex-wrap items-center gap-3"
+                    role="alert"
+                  >
+                    <p className="text-destructive text-xs">
+                      Couldn’t load the narration voices.
+                    </p>
+                    <Button
+                      onClick={() => {
+                        setVoiceCatalogState("loading");
+                        setVoiceCatalogAttempt((attempt) => attempt + 1);
+                      }}
+                      size="sm"
+                      variant="outline"
+                    >
+                      Retry voices
+                    </Button>
+                  </div>
+                ) : null}
+                {soundState.kind !== "uninitialized" &&
+                isNarrationEnabled ? (
+                  <NarrationModelDownloadDisclosure
+                    consented={narrationModelConsented}
+                    failure={
+                      voiceDownloadState.kind !== "ready" &&
+                      voiceStatus.kind === "voice-failed"
+                        ? voiceStatus.message
+                        : null
+                    }
+                    onAccept={acceptVoiceDownload}
+                    state={voiceDownloadState}
+                  />
+                ) : null}
+              </SettingsRow>
+
+              <SettingsRow
+                description="Choose the graphics card (GPU) that creates narration audio. A faster card gets lessons speaking sooner; the CPU option works everywhere but is slower. Changes apply right away, and audio you've already generated is kept."
+                title="Narration GPU"
+              >
+                <div className="space-y-2">
+                  <SettingsSelect
+                    aria-label="Narration GPU"
+                    className="w-full max-w-72"
+                    disabled={!isNarrationEnabled || gpuDetection === null}
+                    onChange={(changeEvent) => {
+                      playInteractionCue("select", { emphasis: "subtle" });
+                      saveVoicePreferences({
+                        ...narrationPreferences,
+                        gpuPreference: changeEvent.target
+                          .value as VoiceGpuPreference,
+                      });
+                    }}
+                    value={narrationPreferences.gpuPreference}
+                  >
+                    <NarrationGpuOptions
+                      detectionFailed={gpuDetectionFailed}
+                      enabled={isNarrationEnabled}
+                      gpuDetection={gpuDetection}
+                      gpuPreference={narrationPreferences.gpuPreference}
+                    />
+                  </SettingsSelect>
+                  {gpuStatus === null ? null : (
+                    <div className="flex justify-end">
+                      <SettingsInfoIcon
+                        description={gpuStatus}
+                        label="Graphics processor status"
+                      />
+                    </div>
+                  )}
+                </div>
+              </SettingsRow>
+            </SettingsGroup>
+
+            <SettingsGroup id="model" label="Model">
+              <SettingsRow
+                description="The AI model that powers the Director. Use OpenAI, or connect any service that supports the same API."
+                title="Model provider"
+              >
+                <ModelProviderSection />
+              </SettingsRow>
+            </SettingsGroup>
+          </div>
         </div>
       </PageContainer>
     </div>

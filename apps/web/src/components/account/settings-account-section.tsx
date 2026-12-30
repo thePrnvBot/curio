@@ -16,6 +16,10 @@ import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { toast } from "sonner";
 
+import {
+  SettingsHelpTitle,
+  SettingsInfoIcon,
+} from "@/components/settings-help-title";
 import { authClient } from "@/lib/auth-client";
 import { resetChatRuntime } from "@/utils/chat-runtime";
 import type { PublicSession } from "@/utils/public-session";
@@ -29,15 +33,21 @@ import { playInteractionCue } from "@/utils/sound";
  */
 function AccountRow({
   children,
+  description,
   title,
 }: {
   children: ReactNode;
+  description?: string;
   title: string;
 }): ReactElement {
   return (
-    <div className="grid gap-3 py-6 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] md:gap-12">
-      <div>
-        <h3 className="text-foreground text-[13px] font-medium">{title}</h3>
+    <div className="grid gap-y-3 px-4 py-4 sm:px-5 sm:py-5 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] md:items-start md:gap-x-8">
+      <div className="md:pt-1">
+        {description === undefined ? (
+          <h3 className="text-foreground text-[13px] font-medium">{title}</h3>
+        ) : (
+          <SettingsHelpTitle description={description} title={title} />
+        )}
       </div>
       <div className="min-w-0">{children}</div>
     </div>
@@ -55,65 +65,121 @@ function passwordErrorCopy(code: string | undefined): string | null {
   return null;
 }
 
+/** Keep pending flags correct even when a request rejects unexpectedly. */
+async function runWhilePending(
+  setPending: (pending: boolean) => void,
+  action: () => Promise<void>
+): Promise<void> {
+  setPending(true);
+  try {
+    await action();
+  } finally {
+    setPending(false);
+  }
+}
+
 function ProfileRow({ session }: { session: PublicSession }): ReactElement {
   const [name, setName] = useState(session.user.name);
+  const [savedName, setSavedName] = useState(session.user.name);
+  const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  const isDirty = name.trim() !== session.user.name && name.trim() !== "";
+  const isDirty = name.trim() !== savedName && name.trim() !== "";
 
-  async function saveName(): Promise<void> {
-    setIsSaving(true);
-    const { error } = await authClient.updateUser({
-      name: name.trim(),
+  function saveName(): Promise<void> {
+    return runWhilePending(setIsSaving, async () => {
+      try {
+        const { error } = await authClient.updateUser({
+          name: name.trim(),
+        });
+        if (error !== null) {
+          playInteractionCue("error", { emphasis: "subtle" });
+          toast.error(error.message || error.statusText);
+          return;
+        }
+        playInteractionCue("success");
+        setSavedName(name.trim());
+        setIsEditing(false);
+        toast.success("Name updated");
+      } catch {
+        playInteractionCue("error", { emphasis: "subtle" });
+        toast.error("Couldn't update your name. Please try again.");
+      }
     });
-    setIsSaving(false);
-    if (error !== null) {
-      playInteractionCue("error", { emphasis: "subtle" });
-      toast.error(error.message || error.statusText);
-      return;
-    }
-    playInteractionCue("success");
-    toast.success("Name updated");
   }
 
   return (
     <AccountRow title="Profile">
       <div className="space-y-3">
-        <div className="flex items-center gap-3">
-          <span className="bg-primary/10 text-primary flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold">
-            {(session.user.name ?? "C").slice(0, 1).toUpperCase()}
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium">{session.user.name}</p>
-            <p className="text-muted-foreground flex items-center gap-1.5 truncate text-xs">
-              <AtSignIcon className="size-3 shrink-0" aria-hidden="true" />
-              {session.user.email}
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="bg-primary/10 text-primary flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold">
+              {(savedName ?? "C").slice(0, 1).toUpperCase()}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">{savedName}</p>
+              <p className="text-muted-foreground flex items-center gap-1.5 truncate text-xs">
+                <AtSignIcon className="size-3 shrink-0" aria-hidden="true" />
+                {session.user.email}
+              </p>
+            </div>
           </div>
-        </div>
-        <div className="flex max-w-sm items-end gap-2">
-          <label className="min-w-0 flex-1" htmlFor="account-display-name">
-            <span className="section-label mb-1.5 block">Display name</span>
-            <Input
-              aria-label="Display name"
-              autoComplete="name"
-              id="account-display-name"
-              onChange={(event) => {
-                setName(event.target.value);
+          {isEditing ? null : (
+            <Button
+              onClick={() => {
+                setIsEditing(true);
               }}
-              value={name}
-            />
-          </label>
-          <Button
-            disabled={!isDirty || isSaving}
-            onClick={() => {
-              void saveName();
-            }}
-            size="sm"
-          >
-            Save name
-          </Button>
+              size="sm"
+              variant="outline"
+            >
+              Edit profile
+            </Button>
+          )}
         </div>
+        {isEditing ? (
+          <form
+            className="flex max-w-sm flex-wrap items-end gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (isDirty && !isSaving) {
+                void saveName();
+              }
+            }}
+          >
+            <label className="min-w-0 flex-1" htmlFor="account-display-name">
+              <span className="section-label mb-1 block">Display name</span>
+              <Input
+                aria-label="Display name"
+                autoComplete="name"
+                autoFocus
+                id="account-display-name"
+                onChange={(event) => {
+                  setName(event.target.value);
+                }}
+                value={name}
+              />
+            </label>
+            <Button
+              disabled={!isDirty || isSaving}
+              size="sm"
+              type="submit"
+            >
+              Save name
+            </Button>
+            <Button
+              disabled={isSaving}
+              onClick={() => {
+                setName(savedName);
+                setIsEditing(false);
+              }}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              Cancel
+            </Button>
+          </form>
+        ) : null}
       </div>
     </AccountRow>
   );
@@ -123,31 +189,38 @@ function PasswordRow(): ReactElement {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   const passwordsDiffer =
     confirmPassword !== "" && newPassword !== confirmPassword;
 
-  async function savePassword(): Promise<void> {
-    setIsSaving(true);
-    const { error } = await authClient.changePassword({
-      currentPassword,
-      newPassword,
-      revokeOtherSessions: true,
+  function savePassword(): Promise<void> {
+    return runWhilePending(setIsSaving, async () => {
+      try {
+        const { error } = await authClient.changePassword({
+          currentPassword,
+          newPassword,
+          revokeOtherSessions: true,
+        });
+        if (error !== null) {
+          playInteractionCue("error", { emphasis: "subtle" });
+          toast.error(
+            passwordErrorCopy(error.code) ?? error.message ?? error.statusText
+          );
+          return;
+        }
+        playInteractionCue("success");
+        setCurrentPassword("");
+        setNewPassword("");
+        setConfirmPassword("");
+        setIsEditing(false);
+        toast.success("Password updated. Other devices were signed out.");
+      } catch {
+        playInteractionCue("error", { emphasis: "subtle" });
+        toast.error("Couldn't update your password. Please try again.");
+      }
     });
-    setIsSaving(false);
-    if (error !== null) {
-      playInteractionCue("error", { emphasis: "subtle" });
-      toast.error(
-        passwordErrorCopy(error.code) ?? error.message ?? error.statusText
-      );
-      return;
-    }
-    playInteractionCue("success");
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-    toast.success("Password updated. Other devices were signed out.");
   }
 
   const canSave =
@@ -157,86 +230,124 @@ function PasswordRow(): ReactElement {
     !isSaving;
 
   return (
-    <AccountRow title="Password">
-      <form
-        className="grid max-w-md gap-3 sm:grid-cols-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (canSave) {
-            void savePassword();
-          }
-        }}
-      >
-        <p className="text-muted-foreground text-xs sm:col-span-2">
-          Every other signed-in device is signed out when the password changes.
-        </p>
-        <label className="sm:col-span-2" htmlFor="account-current-password">
-          <span className="section-label mb-1.5 block">Current password</span>
-          <Input
-            aria-label="Current password"
-            autoComplete="current-password"
-            id="account-current-password"
-            onChange={(event) => {
-              setCurrentPassword(event.target.value);
-            }}
-            type="password"
-            value={currentPassword}
-          />
-        </label>
-        <label htmlFor="account-new-password">
-          <span className="section-label mb-1.5 block">New password</span>
-          <Input
-            aria-describedby="account-new-password-hint"
-            aria-label="New password"
-            autoComplete="new-password"
-            id="account-new-password"
-            onChange={(event) => {
-              setNewPassword(event.target.value);
-            }}
-            type="password"
-            value={newPassword}
-          />
-          <span
-            className="text-muted-foreground mt-1 block text-[11px]"
-            id="account-new-password-hint"
-          >
-            At least 8 characters
-          </span>
-        </label>
-        <label htmlFor="account-confirm-password">
-          <span className="section-label mb-1.5 block">
-            Confirm new password
-          </span>
-          <Input
-            aria-describedby={
-              passwordsDiffer ? "account-confirm-password-error" : undefined
+    <AccountRow
+      description="Every other signed-in device is signed out when the password changes."
+      title="Password"
+    >
+      {isEditing ? (
+        <form
+          className="grid max-w-md gap-3 sm:grid-cols-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (canSave) {
+              void savePassword();
             }
-            aria-invalid={passwordsDiffer}
-            aria-label="Confirm new password"
-            autoComplete="new-password"
-            className="aria-invalid:border-destructive aria-invalid:ring-destructive/20"
-            id="account-confirm-password"
-            onChange={(event) => {
-              setConfirmPassword(event.target.value);
-            }}
-            type="password"
-            value={confirmPassword}
-          />
-          {passwordsDiffer ? (
+          }}
+        >
+          <label className="sm:col-span-2" htmlFor="account-current-password">
+            <span className="section-label mb-1 block">Current password</span>
+            <Input
+              aria-label="Current password"
+              autoComplete="current-password"
+              autoFocus
+              id="account-current-password"
+              onChange={(event) => {
+                setCurrentPassword(event.target.value);
+              }}
+              type="password"
+              value={currentPassword}
+            />
+          </label>
+          <div>
+            <div className="mb-1 flex h-4 items-center gap-1">
+              <label
+                className="section-label"
+                htmlFor="account-new-password"
+              >
+                New password
+              </label>
+              <SettingsInfoIcon
+                description="Use at least 8 characters."
+                label="New password"
+              />
+            </div>
+            <Input
+              aria-describedby="account-new-password-hint"
+              aria-label="New password"
+              autoComplete="new-password"
+              id="account-new-password"
+              onChange={(event) => {
+                setNewPassword(event.target.value);
+              }}
+              type="password"
+              value={newPassword}
+            />
             <span
-              className="text-destructive mt-1 block text-[11px]"
-              id="account-confirm-password-error"
+              className="sr-only"
+              id="account-new-password-hint"
             >
-              Passwords do not match
+              At least 8 characters
             </span>
-          ) : null}
-        </label>
-        <div className="flex items-center justify-end sm:col-span-2">
-          <Button disabled={!canSave} size="sm" type="submit">
-            {isSaving ? "Updating password…" : "Update password"}
-          </Button>
-        </div>
-      </form>
+          </div>
+          <label htmlFor="account-confirm-password">
+            <span className="section-label mb-1 block">
+              Confirm new password
+            </span>
+            <Input
+              aria-describedby={
+                passwordsDiffer ? "account-confirm-password-error" : undefined
+              }
+              aria-invalid={passwordsDiffer}
+              aria-label="Confirm new password"
+              autoComplete="new-password"
+              className="aria-invalid:border-destructive aria-invalid:ring-destructive/20"
+              id="account-confirm-password"
+              onChange={(event) => {
+                setConfirmPassword(event.target.value);
+              }}
+              type="password"
+              value={confirmPassword}
+            />
+            {passwordsDiffer ? (
+              <span
+                className="text-destructive mt-1 block text-[11px]"
+                id="account-confirm-password-error"
+              >
+                Passwords do not match
+              </span>
+            ) : null}
+          </label>
+          <div className="flex flex-wrap items-center justify-end gap-2 sm:col-span-2">
+            <Button
+              disabled={isSaving}
+              onClick={() => {
+                setCurrentPassword("");
+                setNewPassword("");
+                setConfirmPassword("");
+                setIsEditing(false);
+              }}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              Cancel
+            </Button>
+            <Button disabled={!canSave} size="sm" type="submit">
+              {isSaving ? "Updating password…" : "Update password"}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <Button
+          onClick={() => {
+            setIsEditing(true);
+          }}
+          size="sm"
+          variant="outline"
+        >
+          Change password
+        </Button>
+      )}
     </AccountRow>
   );
 }
@@ -246,28 +357,31 @@ function SessionsRow(): ReactElement {
   const queryClient = useQueryClient();
   const [isSigningOut, setIsSigningOut] = useState(false);
 
-  async function signOutEverywhere(): Promise<void> {
-    setIsSigningOut(true);
-    const { error } = await authClient.revokeSessions();
-    setIsSigningOut(false);
-    if (error !== null) {
-      toast.error(error.message || error.statusText);
-      return;
-    }
-    playInteractionCue("close", { emphasis: "subtle" });
-    resetChatRuntime();
-    queryClient.clear();
-    void navigate({ to: "/" });
-    toast.success("Signed out on every device");
+  function signOutEverywhere(): Promise<void> {
+    return runWhilePending(setIsSigningOut, async () => {
+      try {
+        const { error } = await authClient.revokeSessions();
+        if (error !== null) {
+          toast.error(error.message || error.statusText);
+          return;
+        }
+        playInteractionCue("close", { emphasis: "subtle" });
+        resetChatRuntime();
+        queryClient.clear();
+        void navigate({ to: "/" });
+        toast.success("Signed out on every device");
+      } catch {
+        toast.error("Couldn't sign out on every device. Please try again.");
+      }
+    });
   }
 
   return (
-    <AccountRow title="Sessions">
-      <div className="flex max-w-md flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-muted-foreground text-xs">
-          Ends the session on every device, including this one — useful after
-          using a shared computer.
-        </p>
+    <AccountRow
+      description="Ends the session on every device, including this one — useful after using a shared computer."
+      title="Sessions"
+    >
+      <div className="flex items-center">
         <Button
           disabled={isSigningOut}
           onClick={() => {
@@ -295,35 +409,39 @@ function DeleteAccountRow({
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  async function deleteAccount(): Promise<void> {
-    setIsDeleting(true);
-    const { error } = await authClient.deleteUser({
-      password,
+  function deleteAccount(): Promise<void> {
+    return runWhilePending(setIsDeleting, async () => {
+      try {
+        const { error } = await authClient.deleteUser({
+          password,
+        });
+        if (error !== null) {
+          playInteractionCue("error", { emphasis: "subtle" });
+          setDeleteError(
+            passwordErrorCopy(error.code) ?? error.message ?? error.statusText
+          );
+          return;
+        }
+        playInteractionCue("close", { emphasis: "subtle" });
+        setConfirmOpen(false);
+        setPassword("");
+        resetChatRuntime();
+        queryClient.clear();
+        void navigate({ to: "/" });
+        toast.success("Account deleted");
+      } catch {
+        playInteractionCue("error", { emphasis: "subtle" });
+        setDeleteError("Couldn't delete your account. Please try again.");
+      }
     });
-    setIsDeleting(false);
-    if (error !== null) {
-      playInteractionCue("error", { emphasis: "subtle" });
-      setDeleteError(
-        passwordErrorCopy(error.code) ?? error.message ?? error.statusText
-      );
-      return;
-    }
-    playInteractionCue("close", { emphasis: "subtle" });
-    setConfirmOpen(false);
-    setPassword("");
-    resetChatRuntime();
-    queryClient.clear();
-    void navigate({ to: "/" });
-    toast.success("Account deleted");
   }
 
   return (
-    <AccountRow title="Delete account">
-      <div className="flex max-w-md flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-muted-foreground text-xs">
-          Deleting your account removes your chats and courses permanently. This
-          cannot be undone.
-        </p>
+    <AccountRow
+      description="Deleting your account removes your chats and courses permanently. This cannot be undone."
+      title="Delete account"
+    >
+      <div className="flex items-center">
         <Button
           onClick={() => {
             playInteractionCue("tap", { emphasis: "subtle" });
