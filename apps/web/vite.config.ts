@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import type { Plugin } from "vite";
 
 // ONNX Runtime only uses multiple WASM threads when `SharedArrayBuffer` is
 // available, which requires cross-origin isolation. Production sends the
@@ -12,16 +13,26 @@ import { defineConfig } from "vite";
 // isolation locally if a third-party embed needs it.
 const crossOriginIsolation = process.env.CURIO_CROSS_ORIGIN_ISOLATION !== "0";
 
+function crossOriginIsolationHeaders(): Plugin {
+  return {
+    name: "curio-cross-origin-isolation-headers",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const pathname = request.url ?? "/";
+        if (crossOriginIsolation && !pathname.startsWith("/api/")) {
+          response.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
+          response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+        }
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig({
   server: {
     // Listen on all interfaces so other devices on the local network can
     // reach the dev server (e.g. phone/tablet testing via the LAN IP).
-    headers: crossOriginIsolation
-      ? {
-          "Cross-Origin-Embedder-Policy": "credentialless",
-          "Cross-Origin-Opener-Policy": "same-origin",
-        }
-      : {},
     host: true,
     port: 3001,
   },
@@ -51,5 +62,10 @@ export default defineConfig({
       },
     },
   },
-  plugins: [tailwindcss(), tanstackStart(), viteReact()],
+  plugins: [
+    crossOriginIsolationHeaders(),
+    tailwindcss(),
+    tanstackStart(),
+    viteReact(),
+  ],
 });

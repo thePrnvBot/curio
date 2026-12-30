@@ -644,9 +644,14 @@ function safeResponseHeaders(
   // origin together with credentials is spec-invalid ("*" never pairs with
   // them), and a reflected foreign origin would let any site read the
   // learner's credentialed proxy responses.
-  if (options.request.headers.get("origin") === options.parentOrigin) {
+  const requestOrigin = options.request.headers.get("origin");
+  if (requestOrigin === options.parentOrigin) {
     headers.set("access-control-allow-origin", options.parentOrigin);
     headers.set("access-control-allow-credentials", "true");
+  } else if (requestOrigin === "null") {
+    // Opaque-origin sandboxes (non-loopback deployments) send Origin: null.
+    // Allow credentialless module scripts and fetches through the proxy.
+    headers.set("access-control-allow-origin", "*");
   }
   headers.set("access-control-expose-headers", "*");
   // Keep the browser's Referer inside the proxy origin so the route can
@@ -659,9 +664,14 @@ function safeResponseHeaders(
 
 function corsPreflight(request: Request, parentOrigin: string): Response {
   const headers = new Headers();
-  if (request.headers.get("origin") === parentOrigin) {
-    headers.set("access-control-allow-origin", parentOrigin);
-    headers.set("access-control-allow-credentials", "true");
+  const origin = request.headers.get("origin");
+  if (origin === parentOrigin || origin === "null") {
+    if (origin === parentOrigin) {
+      headers.set("access-control-allow-origin", parentOrigin);
+      headers.set("access-control-allow-credentials", "true");
+    } else {
+      headers.set("access-control-allow-origin", "*");
+    }
     headers.set(
       "access-control-allow-headers",
       request.headers.get("access-control-request-headers") ?? "*"

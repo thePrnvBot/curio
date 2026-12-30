@@ -27,6 +27,7 @@ import {
   ArrowRightIcon,
   BookOpenIcon,
   EyeOffIcon,
+  GlobeIcon,
   HighlighterIcon,
   Loader2Icon,
   Maximize2Icon,
@@ -56,6 +57,16 @@ interface EndPayload {
 
 type Phase = "loading" | "live" | "ending" | "wrapup" | "error";
 
+function chromeStatusLabel(phase: Phase): string {
+  if (phase === "loading") {
+    return "Opening Rabbit Hole…";
+  }
+  if (phase === "wrapup") {
+    return "Session recap";
+  }
+  return "Rabbit Hole";
+}
+
 interface NavigationState {
   readonly index: number;
   readonly urls: readonly string[];
@@ -84,6 +95,32 @@ interface TrackerMessage {
 }
 
 const MAX_NAVIGATION_ENTRIES = 50;
+const SANDBOX_BASE =
+  "allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock";
+
+/**
+ * Proxied pages need a real same-origin document so cookies, storage, module
+ * scripts and fetch behave like a normal tab. On loopback we get that without
+ * exposing Curio's origin by loading the proxy from the other loopback
+ * hostname (localhost <-> 127.0.0.1), which is a separate origin.
+ */
+function loopbackFrameOrigin(): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  const { hostname, port, protocol } = window.location;
+  if (hostname !== "localhost" && hostname !== "127.0.0.1") {
+    return null;
+  }
+  const alternateHost = hostname === "localhost" ? "127.0.0.1" : "localhost";
+  return `${protocol}//${alternateHost}${port === "" ? "" : `:${port}`}`;
+}
+
+/** Absolute frame URL when the proxy can safely use a distinct loopback origin. */
+function toFrameUrl(proxyUrl: string): string {
+  const origin = loopbackFrameOrigin();
+  return origin === null ? proxyUrl : `${origin}${proxyUrl}`;
+}
 
 function postJson(url: string, body?: unknown): Promise<Response> {
   return fetch(url, {
@@ -189,6 +226,7 @@ export function RabbitHoleWindow({
   const [isConfirmingEnd, setIsConfirmingEnd] = useState(false);
   // Set when the SSE stream gave up (readyState CLOSED) rather than retrying.
   const [liveUpdatesPaused, setLiveUpdatesPaused] = useState(false);
+  const [isDiscarding, setIsDiscarding] = useState(false);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -392,7 +430,7 @@ export function RabbitHoleWindow({
         }
         if (!navigatedDuringLoad && payload.state.url !== "") {
           const base = proxyBasePath(sessionId, payload.state.proxyToken);
-          setIframeUrl(buildProxyUrl(base, payload.state.url));
+          setIframeUrl(toFrameUrl(buildProxyUrl(base, payload.state.url)));
           setNavigation({ index: 0, urls: [payload.state.url] });
         }
         setPhase("live");
@@ -622,7 +660,7 @@ export function RabbitHoleWindow({
         return;
       }
       setFrameReady(false);
-      setIframeUrl(buildProxyUrl(basePath, url));
+      setIframeUrl(toFrameUrl(buildProxyUrl(basePath, url)));
       setAddressDraft(null);
       setBrowser((current) =>
         current === null ? current : { ...current, loading: true, url }
@@ -642,7 +680,7 @@ export function RabbitHoleWindow({
     }
     setNavigation({ ...navigation, index });
     setFrameReady(false);
-    setIframeUrl(buildProxyUrl(basePath, url));
+    setIframeUrl(toFrameUrl(buildProxyUrl(basePath, url)));
   }, [basePath, navigation]);
 
   const goForward = useCallback(() => {
@@ -656,7 +694,7 @@ export function RabbitHoleWindow({
     }
     setNavigation({ ...navigation, index });
     setFrameReady(false);
-    setIframeUrl(buildProxyUrl(basePath, url));
+    setIframeUrl(toFrameUrl(buildProxyUrl(basePath, url)));
   }, [basePath, navigation]);
 
   const reload = useCallback(() => {
@@ -789,11 +827,26 @@ export function RabbitHoleWindow({
   };
 
   const discard = useCallback(async () => {
-    await postQuietly(
-      `/api/rabbit-hole/${encodeURIComponent(sessionId)}/discard`
-    );
-    onClose();
-  }, [onClose, sessionId]);
+    if (isDiscarding) {
+      return;
+    }
+    setIsDiscarding(true);
+    try {
+      const response = await postJson(
+        `/api/rabbit-hole/${encodeURIComponent(sessionId)}/discard`
+      );
+      if (!response.ok) {
+        setIsDiscarding(false);
+        toast.error("Couldn't discard the session. Please try again.");
+        return;
+      }
+      setIsDiscarding(false);
+      onClose();
+    } catch {
+      setIsDiscarding(false);
+      toast.error("Couldn't reach the session. Please try again.");
+    }
+  }, [isDiscarding, onClose, sessionId]);
 
   const chooseTarget = (target: "recap" | "course"): void => {
     if (endPayload === null) {
@@ -829,135 +882,152 @@ export function RabbitHoleWindow({
         ref={dialogRef}
         tabIndex={-1}
       >
-        {/* Top bar */}
-        <header className="border-border/70 flex shrink-0 items-center gap-2 border-b px-3.5 py-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="bg-muted text-foreground flex size-7 shrink-0 items-center justify-center rounded-lg">
-              <RabbitIcon className="size-4" />
-            </span>
-            <div className="hidden min-w-0 sm:block">
-              <p className="text-[13px] leading-tight font-medium">
-                Rabbit Hole
-              </p>
-              <p className="text-muted-foreground max-w-[220px] truncate text-[11px] leading-tight">
-                {browser?.topic ?? "Open exploration"}
-              </p>
+        {/* Browser chrome: tab strip + navigation toolbar */}
+        <header className="bg-muted/50 border-border/70 flex shrink-0 flex-col border-b">
+          <div className="flex items-end gap-2 px-3 pt-2.5">
+            <div
+              aria-hidden="true"
+              className="hidden items-center gap-1.5 pb-2.5 sm:flex"
+            >
+              <span className="size-3 rounded-full bg-[#ff5f57]" />
+              <span className="size-3 rounded-full bg-[#febc2e]" />
+              <span className="size-3 rounded-full bg-[#28c840]" />
             </div>
-          </div>
+            <div className="bg-background border-border/70 flex max-w-[440px] min-w-0 flex-1 items-center gap-2 rounded-t-xl border border-b-0 px-3 py-2">
+              <RabbitIcon className="text-foreground size-3.5 shrink-0" />
+              <span className="text-foreground truncate text-xs font-medium">
+                {browser?.title !== undefined && browser.title !== ""
+                  ? browser.title
+                  : (browser?.topic ?? "Rabbit Hole")}
+              </span>
+              {browser?.loading === true && (
+                <Loader2Icon className="text-muted-foreground ml-auto size-3 shrink-0 animate-spin" />
+              )}
+            </div>
 
-          {phase === "live" ? (
-            <div className="flex min-w-0 flex-1 items-center gap-1">
+            <div className="ml-auto flex shrink-0 items-center gap-1 pb-2">
+              <span className="text-muted-foreground hidden items-center gap-1 pr-1 text-[10px] md:flex">
+                <SparklesIcon className="size-3" />
+                {visits.length} pages
+              </span>
+              {phase === "live" ? (
+                <Button
+                  aria-label="Hide Rabbit Hole window"
+                  onClick={hideWindow}
+                  size="icon-sm"
+                  title="Hide window — the session keeps running in chat"
+                  variant="ghost"
+                >
+                  <EyeOffIcon aria-hidden="true" />
+                </Button>
+              ) : null}
               <Button
-                aria-label="Back"
-                disabled={navigation.index <= 0}
-                onClick={goBack}
-                size="icon-sm"
-                variant="ghost"
-              >
-                <ArrowLeftIcon />
-              </Button>
-              <Button
-                aria-label="Forward"
-                disabled={navigation.index >= navigation.urls.length - 1}
-                onClick={goForward}
-                size="icon-sm"
-                variant="ghost"
-              >
-                <ArrowRightIcon />
-              </Button>
-              <Button
-                aria-label="Reload"
-                onClick={reload}
-                size="icon-sm"
-                variant="ghost"
-              >
-                <RotateCwIcon
-                  className={
-                    browser?.loading === true ? "animate-spin" : undefined
-                  }
-                />
-              </Button>
-              <form className="min-w-0 flex-1" onSubmit={submitAddress}>
-                <Input
-                  aria-label="Address"
-                  className="bg-muted/40 h-8 w-full font-mono text-[11px]"
-                  onBlur={() => {
-                    setAddressDraft(null);
-                  }}
-                  onChange={(event) => {
-                    setAddressDraft(event.target.value);
-                  }}
-                  placeholder="Search or enter a URL"
-                  ref={addressInputRef}
-                  spellCheck={false}
-                  value={address}
-                />
-              </form>
-              <Button
-                aria-label="Highlight selection"
+                aria-label={expanded ? "Restore window size" : "Expand window"}
                 onClick={() => {
-                  void captureHighlight();
+                  setExpanded((current) => !current);
                 }}
                 size="icon-sm"
                 variant="ghost"
               >
-                <HighlighterIcon />
+                {expanded ? <Minimize2Icon /> : <Maximize2Icon />}
               </Button>
-            </div>
-          ) : (
-            <div className="flex-1" />
-          )}
-
-          <div className="flex shrink-0 items-center gap-1">
-            <span className="text-muted-foreground hidden items-center gap-1 text-[10px] md:flex">
-              <SparklesIcon className="size-3" />
-              {visits.length} pages
-            </span>
-            {phase === "live" ? (
               <Button
-                aria-label="Hide Rabbit Hole window"
-                onClick={hideWindow}
+                aria-label={
+                  phase === "wrapup" || phase === "error"
+                    ? "Close"
+                    : "End session"
+                }
+                onClick={() => {
+                  if (phase === "wrapup" || phase === "error") {
+                    onClose();
+                    return;
+                  }
+                  if (phase === "ending") {
+                    // The digest is already running; there is nothing to undo.
+                    return;
+                  }
+                  // Ending digests and freezes the session — ask first.
+                  setIsConfirmingEnd((current) => !current);
+                }}
+                ref={endSessionRef}
                 size="icon-sm"
-                title="Hide window — the session keeps running in chat"
                 variant="ghost"
               >
-                <EyeOffIcon aria-hidden="true" />
+                <XIcon />
               </Button>
-            ) : null}
-            <Button
-              aria-label={expanded ? "Restore window size" : "Expand window"}
-              onClick={() => {
-                setExpanded((current) => !current);
-              }}
-              size="icon-sm"
-              variant="ghost"
-            >
-              {expanded ? <Minimize2Icon /> : <Maximize2Icon />}
-            </Button>
-            <Button
-              aria-label={
-                phase === "wrapup" || phase === "error"
-                  ? "Close"
-                  : "End session"
-              }
-              onClick={() => {
-                if (phase === "wrapup" || phase === "error") {
-                  onClose();
-                  return;
-                }
-                if (phase === "ending") {
-                  // The digest is already running; there is nothing to undo.
-                  return;
-                }
-                // Ending digests and freezes the session — ask first.
-                setIsConfirmingEnd((current) => !current);
-              }}
-              ref={endSessionRef}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <XIcon />
-            </Button>
+            </div>
+          </div>
+
+          <div className="bg-background border-border/70 flex min-h-11 items-center gap-1.5 border-t px-3 py-1.5">
+            {phase === "live" ? (
+              <>
+                <Button
+                  aria-label="Back"
+                  disabled={navigation.index <= 0}
+                  onClick={goBack}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <ArrowLeftIcon />
+                </Button>
+                <Button
+                  aria-label="Forward"
+                  disabled={navigation.index >= navigation.urls.length - 1}
+                  onClick={goForward}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <ArrowRightIcon />
+                </Button>
+                <Button
+                  aria-label="Reload"
+                  onClick={reload}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <RotateCwIcon
+                    className={
+                      browser?.loading === true ? "animate-spin" : undefined
+                    }
+                  />
+                </Button>
+                <form
+                  className="relative min-w-0 flex-1"
+                  onSubmit={submitAddress}
+                >
+                  <GlobeIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2" />
+                  <Input
+                    aria-label="Address"
+                    className="bg-muted/40 h-8 w-full rounded-full pr-3 pl-8 text-xs"
+                    onBlur={() => {
+                      setAddressDraft(null);
+                    }}
+                    onChange={(event) => {
+                      setAddressDraft(event.target.value);
+                    }}
+                    placeholder="Search or enter a URL"
+                    ref={addressInputRef}
+                    spellCheck={false}
+                    value={address}
+                  />
+                </form>
+                <Button
+                  aria-label="Highlight selection"
+                  onClick={() => {
+                    void captureHighlight();
+                  }}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <HighlighterIcon />
+                </Button>
+              </>
+            ) : (
+              <div className="text-muted-foreground flex items-center gap-2 text-[11px]">
+                <RabbitIcon className="size-3.5" />
+                <span>{chromeStatusLabel(phase)}</span>
+              </div>
+            )}
           </div>
         </header>
 
@@ -981,7 +1051,7 @@ export function RabbitHoleWindow({
                   <RabbitIcon className="size-3.5" />
                   Session digested
                 </p>
-                <h2 className="text-[24px] leading-tight font-semibold tracking-[-0.025em]">
+                <h2 className="text-[24px] leading-tight font-semibold">
                   {endedState}
                 </h2>
                 {stats !== undefined && (
@@ -1033,12 +1103,13 @@ export function RabbitHoleWindow({
                 </Button>
                 <Button
                   className="ml-auto"
+                  disabled={isDiscarding}
                   onClick={() => {
                     void discard();
                   }}
                   variant="ghost"
                 >
-                  Discard session
+                  {isDiscarding ? "Discarding…" : "Discard session"}
                 </Button>
               </div>
             </div>
@@ -1078,7 +1149,11 @@ export function RabbitHoleWindow({
                   className="h-full w-full border-0 bg-white"
                   ref={iframeRef}
                   referrerPolicy="same-origin"
-                  sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock"
+                  sandbox={
+                    loopbackFrameOrigin() === null
+                      ? SANDBOX_BASE
+                      : `allow-same-origin ${SANDBOX_BASE}`
+                  }
                   src={iframeUrl}
                   title="Rabbit Hole browser"
                 />
@@ -1126,13 +1201,14 @@ export function RabbitHoleWindow({
                       Try again
                     </Button>
                     <Button
+                      disabled={isDiscarding}
                       onClick={() => {
                         void discard();
                       }}
                       size="sm"
                       variant="ghost"
                     >
-                      Close
+                      {isDiscarding ? "Discarding…" : "Close"}
                     </Button>
                   </div>
                 </div>

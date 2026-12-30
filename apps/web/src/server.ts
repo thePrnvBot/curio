@@ -15,9 +15,21 @@ import { withCrossOriginIsolationHeaders } from "./utils/security-headers";
  */
 const handleRequest = createStartHandler(defaultStreamHandler);
 
+function isApiRequest(request: Request): boolean {
+  try {
+    return new URL(request.url).pathname.startsWith("/api/");
+  } catch {
+    return false;
+  }
+}
+
 export default createServerEntry({
-  fetch: async (request, requestOpts) =>
-    withCrossOriginIsolationHeaders(
-      await handleRequest(request, requestOpts)
-    ),
+  fetch: async (request, requestOpts) => {
+    const response = await handleRequest(request, requestOpts);
+    // API routes keep their own headers; proxied Rabbit Hole documents in
+    // particular must not inherit Curio's cross-origin isolation policy.
+    return isApiRequest(request)
+      ? response
+      : withCrossOriginIsolationHeaders(response);
+  },
 });

@@ -46,7 +46,9 @@ export function buildTrackerScript(options: TrackerOptions): string {
       payload || {}
     );
     try {
-      window.parent.postMessage(message, PARENT_ORIGIN || "*");
+      // The overlay validates event.source, session and token; targeting "*"
+      // also supports the distinct loopback frame origin.
+      window.parent.postMessage(message, "*");
     } catch (_) {
       // The parent may already be gone.
     }
@@ -458,6 +460,41 @@ export function buildTrackerScript(options: TrackerOptions): string {
         Object.defineProperty(window, "sessionStorage", { configurable: true, get: () => shim });
       } catch (_) {
         // Some engines make these properties non-configurable.
+      }
+    }
+
+    try {
+      void document.cookie;
+    } catch (_) {
+      const cookieStore = new Map();
+      try {
+        Object.defineProperty(document, "cookie", {
+          configurable: true,
+          get() {
+            return Array.from(cookieStore.keys())
+              .map((name) => name + "=" + cookieStore.get(name))
+              .join("; ");
+          },
+          set(value) {
+            const text = String(value);
+            const pair = (text.split(";")[0] || "").trim();
+            const eq = pair.indexOf("=");
+            if (eq <= 0) return;
+            const name = pair.slice(0, eq).trim();
+            const cookieValue = pair.slice(eq + 1).trim();
+            const lower = text.toLowerCase();
+            if (
+              lower.indexOf("max-age=0") !== -1 ||
+              lower.indexOf("expires=thu, 01 jan 1970") !== -1
+            ) {
+              cookieStore.delete(name);
+            } else {
+              cookieStore.set(name, cookieValue);
+            }
+          },
+        });
+      } catch (_) {
+        // Some engines make document.cookie non-configurable.
       }
     }
 
