@@ -56,7 +56,7 @@ function RequestResetForm({
         <span className="border-border bg-card text-foreground mb-1 flex size-10 items-center justify-center rounded-xl border shadow-xs">
           <MailIcon aria-hidden="true" className="size-4" />
         </span>
-        <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.025em]">
+        <h1 className="text-[22px] leading-tight font-semibold">
           Reset your password
         </h1>
         <p className="text-muted-foreground text-[13px]">
@@ -211,7 +211,7 @@ function SetNewPasswordForm({
         <span className="border-border bg-card text-foreground mb-1 flex size-10 items-center justify-center rounded-xl border shadow-xs">
           <KeyRoundIcon aria-hidden="true" className="size-4" />
         </span>
-        <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.025em]">
+        <h1 className="text-[22px] leading-tight font-semibold">
           Choose a new password
         </h1>
         <p className="text-muted-foreground text-[13px]">

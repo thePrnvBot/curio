@@ -34,7 +34,7 @@ function FallbackCard(props: {
         <span className="border-border bg-card text-muted-foreground mx-auto flex size-11 items-center justify-center rounded-xl border shadow-xs">
           <CompassIcon aria-hidden="true" className="size-5" />
         </span>
-        <h1 className="mt-5 text-[20px] font-semibold tracking-[-0.025em]">
+        <h1 className="mt-5 text-[20px] font-semibold">
           {props.heading}
         </h1>
         <p className="text-muted-foreground mt-2 text-[13px] leading-6">

@@ -181,8 +181,9 @@
     text-rendering: optimizeLegibility;
   }
   body {
-    @apply bg-background text-foreground font-sans text-sm leading-relaxed;
-    font-feature-settings: "cv11", "ss01";
+    @apply bg-background text-foreground font-sans;
+    font-size: 15px;
+    line-height: 1.65;
     overscroll-behavior: none;
   }
   ::selection {
@@ -214,19 +215,19 @@
 @layer components {
   /* One shared page frame: Courses, Settings and every future page. */
   .page-container {
-    @apply mx-auto w-full max-w-5xl flex-1 px-6 pt-10 pb-24;
+    @apply mx-auto w-full max-w-5xl flex-1 px-4 pt-8 pb-20 sm:px-6 sm:pt-10 sm:pb-24;
   }
   .page-container-narrow {
-    @apply mx-auto w-full max-w-4xl flex-1 px-6 pt-10 pb-24;
+    @apply mx-auto w-full max-w-4xl flex-1 px-4 pt-8 pb-20 sm:px-6 sm:pt-10 sm:pb-24;
   }
   .page-title {
-    @apply text-[26px] leading-[1.15] font-semibold tracking-[-0.025em] text-balance sm:text-[28px];
+    @apply text-[24px] leading-[1.2] font-semibold text-balance sm:text-[28px];
   }
   .page-description {
-    @apply text-muted-foreground mt-2 max-w-xl text-[13.5px] leading-6 text-pretty;
+    @apply text-muted-foreground mt-2 max-w-xl text-sm leading-6 text-pretty;
   }
   .section-label {
-    @apply text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase;
+    @apply text-muted-foreground text-xs font-medium tracking-[0.04em] uppercase;
   }
   .surface-card {
     @apply bg-card border-border/80 rounded-xl border shadow-xs shadow-black/[0.02] dark:shadow-none;

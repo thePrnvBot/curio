@@ -6,6 +6,7 @@ import {
   ExternalLinkIcon,
   FileIcon,
   FilmIcon,
+  FolderOpenIcon,
   ImageIcon,
   LinkIcon,
   MusicIcon,
@@ -638,7 +639,7 @@ export default function ChatSessionPanel({
   return (
     <>
       {isCollapsed && (
-        <aside className="bg-sidebar border-border/70 hidden w-11 shrink-0 flex-col items-center border-l py-2 lg:flex">
+        <aside className="bg-sidebar border-border/70 hidden h-full w-11 shrink-0 flex-col items-center border-l py-2 lg:flex">
           {collapseToggle}
         </aside>
       )}
@@ -655,7 +656,7 @@ export default function ChatSessionPanel({
       <aside
         aria-label="Session files"
         aria-modal={mobileOpen ? true : undefined}
-        className={`bg-sidebar border-border/70 w-64 shrink-0 flex-col border-l max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-50 max-lg:shadow-xl max-lg:transition-[transform,visibility] max-lg:duration-300 max-lg:ease-[cubic-bezier(0.32,0.72,0,1)] ${panelVisibilityClass} ${
+        className={`bg-sidebar border-border/70 h-full w-64 shrink-0 flex-col border-l max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-50 max-lg:shadow-xl max-lg:transition-[transform,visibility] max-lg:duration-300 max-lg:ease-[cubic-bezier(0.32,0.72,0,1)] ${panelVisibilityClass} ${
           mobileOpen
             ? "max-lg:visible max-lg:translate-x-0"
             : "max-lg:pointer-events-none max-lg:invisible max-lg:translate-x-full"
@@ -712,13 +713,15 @@ export default function ChatSessionPanel({
             );
           })}
           {visibleEntries.length === 0 && (
-            <div className="mt-4 px-4 text-center">
-              <span className="border-border bg-background text-muted-foreground mx-auto flex size-8 items-center justify-center rounded-lg border">
-                <FileIcon className="size-4" aria-hidden="true" />
-              </span>
-              <p className="text-muted-foreground mt-3 text-xs leading-5">
-                Artifacts, files, audio, video, and links from this session
-                appear here.
+            <div className="border-border/80 bg-background/60 mx-2 mt-4 flex flex-col items-center rounded-lg border border-dashed px-4 py-7 text-center">
+              <FolderOpenIcon
+                aria-hidden="true"
+                className="text-muted-foreground/70 size-5"
+              />
+              <p className="text-muted-foreground mt-2 text-xs">
+                {selectedKind === null
+                  ? "No session files yet"
+                  : `No ${ENTRY_KIND_LABELS[selectedKind].toLowerCase()} yet`}
               </p>
             </div>
           )}

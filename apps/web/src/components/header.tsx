@@ -265,7 +265,13 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
  * an absolutely-positioned pill: the pill needed measured offsets inside a
  * portalled, animating popup, and when that measurement failed the active
  * label was left in primary-foreground on the card colour — invisible. */
-function MobileDock({ onOpenCommand }: { onOpenCommand: () => void }) {
+function MobileDock({
+  onMenuOpenChange,
+  onOpenCommand,
+}: {
+  onMenuOpenChange: (open: boolean) => void;
+  onOpenCommand: () => void;
+}) {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
@@ -275,6 +281,7 @@ function MobileDock({ onOpenCommand }: { onOpenCommand: () => void }) {
     <nav className="border-border bg-card/85 pointer-events-auto flex w-28 items-center gap-1 rounded-full border p-1 shadow-xs shadow-black/[0.03] backdrop-blur-xl sm:hidden">
       <DropdownMenu
         onOpenChange={(open) => {
+          onMenuOpenChange(open);
           if (open) {
             playInteractionCue("toggle", { emphasis: "subtle" });
           }
@@ -349,7 +356,103 @@ function MobileDock({ onOpenCommand }: { onOpenCommand: () => void }) {
  * fighting for a ~320px viewport.
  */
 export default function Header() {
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
   const [isCommandOpen, setIsCommandOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [hiddenPathname, setHiddenPathname] = useState<string | null>(null);
+  const [revealedChatPathname, setRevealedChatPathname] = useState<
+    string | null
+  >(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const isDirectorChat =
+    pathname === "/chat" || pathname.startsWith("/chat/");
+  const isChatHeaderRevealed = revealedChatPathname === pathname;
+  const isHeaderHidden = hiddenPathname === pathname;
+
+  useEffect(() => {
+    const previousPositions = new WeakMap<EventTarget, number>();
+
+    function handleScroll(event: Event): void {
+      if (isDirectorChat) {
+        return;
+      }
+      const source =
+        event.target instanceof Document ||
+        event.target instanceof HTMLElement
+          ? event.target
+          : document;
+      const currentPosition =
+        source instanceof Document
+          ? (source.scrollingElement?.scrollTop ?? window.scrollY)
+          : source.scrollTop;
+      const previousPosition = previousPositions.get(source);
+      previousPositions.set(source, currentPosition);
+
+      if (
+        headerRef.current?.contains(document.activeElement) ||
+        isMobileMenuOpen ||
+        isCommandOpen
+      ) {
+        setHiddenPathname(null);
+        return;
+      }
+      if (currentPosition <= 24) {
+        setHiddenPathname(null);
+        return;
+      }
+      if (previousPosition === undefined) {
+        return;
+      }
+
+      const scrollDelta = currentPosition - previousPosition;
+      if (scrollDelta > 4) {
+        setHiddenPathname(pathname);
+      } else if (scrollDelta < -4) {
+        setHiddenPathname(null);
+      }
+    }
+
+    document.addEventListener("scroll", handleScroll, {
+      capture: true,
+      passive: true,
+    });
+
+    function handlePointerMove(event: PointerEvent): void {
+      if (!isDirectorChat || event.pointerType !== "mouse") {
+        return;
+      }
+      if (
+        event.clientY <= 24 ||
+        headerRef.current?.contains(document.activeElement) ||
+        isMobileMenuOpen ||
+        isCommandOpen
+      ) {
+        setRevealedChatPathname(pathname);
+      } else if (event.clientY > 96) {
+        setRevealedChatPathname(null);
+      }
+    }
+
+    function handlePointerDown(event: PointerEvent): void {
+      if (isDirectorChat && event.clientY <= 48) {
+        setRevealedChatPathname(pathname);
+      }
+    }
+
+    document.addEventListener("pointermove", handlePointerMove, {
+      passive: true,
+    });
+    document.addEventListener("pointerdown", handlePointerDown, {
+      passive: true,
+    });
+    return () => {
+      document.removeEventListener("scroll", handleScroll, true);
+      document.removeEventListener("pointermove", handlePointerMove);
+      document.removeEventListener("pointerdown", handlePointerDown);
+    };
+  }, [isCommandOpen, isDirectorChat, isMobileMenuOpen, pathname]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -364,13 +467,27 @@ export default function Header() {
   }, []);
 
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-2.5 z-50 flex justify-center px-3">
+    <header
+      className={`pointer-events-none fixed inset-x-0 top-2.5 z-50 flex justify-center px-3 transition-transform duration-300 ease-out motion-reduce:transition-none ${
+        (isDirectorChat
+          ? !isChatHeaderRevealed && !isMobileMenuOpen && !isCommandOpen
+          : isHeaderHidden)
+          ? "-translate-y-[calc(100%+1rem)]"
+          : "translate-y-0"
+      }`}
+      onFocusCapture={() => {
+        setHiddenPathname(null);
+        setRevealedChatPathname(pathname);
+      }}
+      ref={headerRef}
+    >
       <DesktopDock
         onOpenCommand={() => {
           setIsCommandOpen(true);
         }}
       />
       <MobileDock
+        onMenuOpenChange={setIsMobileMenuOpen}
         onOpenCommand={() => {
           setIsCommandOpen(true);
         }}

@@ -7,6 +7,7 @@ import {
   Outlet,
   Scripts,
   createRootRouteWithContext,
+  useRouterState,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 import type { TRPCOptionsProxy } from "@trpc/tanstack-react-query";
@@ -148,6 +149,12 @@ const themeProviderProps: ThemeProviderProps = {
 };
 
 function RootDocument() {
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  const isDirectorChat =
+    pathname === "/chat" || pathname.startsWith("/chat/");
+
   // Once for the document: delegated data-cue bindings + the saved sound
   // preference. bindInteractionSounds returns the unbind cleanup.
   useEffect(() => bindInteractionSounds(), []);
@@ -167,11 +174,13 @@ function RootDocument() {
         </a>
         <ThemeProvider {...themeProviderProps}>
           <div className="flex h-svh flex-col">
-            {/* Floating nav dock: fixed, so the content column owns the
-              full viewport height and clears the dock with pt-14. */}
+            {/* Chat uses the full viewport; its dock overlays content and
+              reveals only when the pointer reaches the top edge. */}
             <Header />
             <main
-              className="flex min-h-0 flex-1 flex-col pt-14"
+              className={`flex min-h-0 flex-1 flex-col ${
+                isDirectorChat ? "" : "pt-14"
+              }`}
               id="main-content"
             >
               <Outlet />

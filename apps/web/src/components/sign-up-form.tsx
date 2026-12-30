@@ -81,7 +81,7 @@ export default function SignUpForm({
         <span className="border-border bg-card text-foreground mb-1 flex size-10 items-center justify-center rounded-xl border shadow-xs">
           <SparklesIcon aria-hidden="true" className="size-4" />
         </span>
-        <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.025em]">
+        <h1 className="text-[22px] leading-tight font-semibold">
           Create your account
         </h1>
         <p className="text-muted-foreground text-[13px]">

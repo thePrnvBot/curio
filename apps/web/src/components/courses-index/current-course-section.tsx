@@ -33,7 +33,7 @@ function CurrentCourseCard({
               className="text-muted-foreground group-hover:text-foreground size-4 transition-colors"
             />
           </div>
-          <span className="mt-2.5 block truncate text-[17px] font-medium tracking-[-0.02em]">
+          <span className="mt-2.5 block truncate text-[17px] font-medium">
             {activeCourse.title}
           </span>
           <p className="text-muted-foreground mt-1 text-xs">

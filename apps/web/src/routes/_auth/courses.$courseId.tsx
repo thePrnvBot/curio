@@ -259,7 +259,7 @@ function CourseSidebar({
           </Button>
         </div>
         <div>
-          <h1 className="text-[16px] leading-snug font-semibold tracking-[-0.015em]">
+          <h1 className="text-[16px] leading-snug font-semibold">
             {course.title}
           </h1>
           <div className="text-muted-foreground mt-1.5 flex items-baseline justify-between gap-3 text-xs">
@@ -418,7 +418,7 @@ function LessonMainContent({
           <p className="section-label mb-2.5">
             {lessonKindLabel(lessonData.kind)} · Lesson {lessonData.position}
           </p>
-          <h2 className="text-[30px] leading-[1.15] font-semibold tracking-[-0.03em] text-balance">
+          <h2 className="text-[30px] leading-[1.15] font-semibold text-balance">
             {lessonData.title}
           </h2>
         </header>

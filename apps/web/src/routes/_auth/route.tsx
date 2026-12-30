@@ -1,13 +1,18 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 
 import { AppPageSkeleton } from "@/components/page-skeletons";
-import { VoiceBackgroundService } from "@/components/voice-background-service";
 import { getUser } from "@/functions/get-user";
 import { subscribeToChatFinish } from "@/utils/chat-runtime";
 import { createRouteHead } from "@/utils/route-head";
 import { useTRPC } from "@/utils/trpc";
+
+const VoiceBackgroundService = lazy(() =>
+  import("@/components/voice-background-service").then((module) => ({
+    default: module.VoiceBackgroundService,
+  }))
+);
 
 export const Route = createFileRoute("/_auth")({
   component: AuthLayout,
@@ -69,7 +74,9 @@ function AuthLayout() {
 
   return (
     <>
-      <VoiceBackgroundService />
+      <Suspense fallback={null}>
+        <VoiceBackgroundService />
+      </Suspense>
       <Outlet />
     </>
   );

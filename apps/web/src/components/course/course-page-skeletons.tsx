@@ -58,7 +58,7 @@ export function MissingCourseNotice(props: {
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center px-6">
       <div className="max-w-md text-center">
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em]">
+        <h1 className="text-[22px] font-semibold">
           {props.title}
         </h1>
         <p className="text-muted-foreground mt-2 text-sm">

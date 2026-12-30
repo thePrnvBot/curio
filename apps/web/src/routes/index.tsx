@@ -94,7 +94,7 @@ function HeroPromptForm({
   return (
     <form
       aria-label="Start learning with a prompt"
-      className="group border-border bg-card hover:border-foreground/20 focus-within:border-ring focus-within:ring-ring/15 flex items-center gap-3 rounded-xl border p-1 pl-3.5 text-left shadow-xs shadow-black/[0.03] transition-[border-color,box-shadow] duration-200 focus-within:ring-2"
+      className="group border-border bg-card hover:border-foreground/20 focus-within:border-ring focus-within:ring-ring/15 flex min-h-12 items-center gap-3 rounded-xl border p-1 pl-3.5 text-left shadow-xs shadow-black/[0.03] transition-[border-color,box-shadow] duration-200 focus-within:ring-2"
       data-cue="navigate"
       onSubmit={(event) => {
         event.preventDefault();
@@ -105,18 +105,18 @@ function HeroPromptForm({
       <input
         aria-label="What do you want to learn?"
         autoComplete="off"
-        className="text-foreground placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+        className="text-foreground placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-sm outline-none"
         enterKeyHint="go"
         maxLength={2000}
         onChange={(event) => {
           setPrompt(event.target.value);
         }}
-        placeholder="What do you want to learn?"
+        placeholder="Try a question, skill, or topic"
         type="text"
         value={prompt}
       />
       <button
-        className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring focus-visible:ring-offset-background flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+        className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring focus-visible:ring-offset-background flex h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-4 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
         type="submit"
       >
         Start
@@ -157,15 +157,14 @@ function HomeComponent() {
 
         <div className="relative z-10 flex w-full max-w-3xl flex-col items-center text-center">
           <Reveal enter>
-            <h1 className="text-[clamp(2.75rem,7vw,5.25rem)] leading-[0.98] font-semibold tracking-[-0.045em] text-balance">
+            <h1 className="text-[clamp(2.5rem,6.5vw,4.75rem)] leading-[1.12] font-semibold text-balance">
               Learn anything, <span className="text-brand">your way.</span>
             </h1>
           </Reveal>
           <Reveal enter delayMs={100} className="mt-6 max-w-xl">
             <p className="text-muted-foreground text-[15px] leading-7 text-balance">
-              Curio creates courses on anything you want to learn - with guided
-              teaching, exercises on the go, and progress that keeps track of
-              itself.
+              Start with a question or skill. Curio builds a clear path with
+              guided lessons, practice, and progress saved as you go.
             </p>
           </Reveal>
 
@@ -191,7 +190,7 @@ function HomeComponent() {
         <div className="mx-auto max-w-5xl px-6 py-20 sm:py-24">
           <div className="grid gap-10 md:grid-cols-[240px_minmax(0,1fr)] md:gap-16">
             <Reveal>
-              <h2 className="text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-balance sm:text-[28px]">
+              <h2 className="text-[26px] leading-[1.15] font-semibold text-balance sm:text-[28px]">
                 From a prompt to a plan.
               </h2>
               <p className="text-muted-foreground mt-4 max-w-[220px] text-[13px] leading-6">
@@ -209,7 +208,7 @@ function HomeComponent() {
                   <span className="text-muted-foreground/70 font-mono text-[11px] tracking-[0.14em] tabular-nums">
                     {String(index + 1).padStart(2, "0")}
                   </span>
-                  <h3 className="mt-5 text-sm font-medium tracking-[-0.01em]">
+                  <h3 className="mt-5 text-sm font-medium">
                     {step.title}
                   </h3>
                   <p className="text-muted-foreground mt-2 text-[13px] leading-6">
@@ -225,7 +224,7 @@ function HomeComponent() {
       {/* Editorial statement */}
       <section className="mx-auto max-w-4xl px-6 py-24 sm:py-28">
         <Reveal>
-          <p className="text-[26px] leading-[1.45] font-medium tracking-[-0.025em] text-balance sm:text-[32px]">
+          <p className="text-[26px] leading-[1.45] font-medium text-balance sm:text-[32px]">
             You choose what to learn and how; Curio does the rest - guided
             teaching, exercises that meet you where you are, and recaps that
             greet you when you come back.
@@ -241,7 +240,7 @@ function HomeComponent() {
       {/* Features */}
       <section className="mx-auto max-w-5xl px-6 pb-24">
         <Reveal>
-          <h2 className="mb-10 text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-balance sm:text-[28px]">
+          <h2 className="mb-10 text-[26px] leading-[1.15] font-semibold text-balance sm:text-[28px]">
             Built around how you learn.
           </h2>
         </Reveal>
@@ -254,7 +253,7 @@ function HomeComponent() {
                   <span className="border-border bg-card text-foreground flex size-8 shrink-0 items-center justify-center rounded-lg border">
                     <FeatureIcon aria-hidden="true" className="size-4" />
                   </span>
-                  <h3 className="text-sm font-medium tracking-[-0.01em]">
+                  <h3 className="text-sm font-medium">
                     {title}
                   </h3>
                 </div>
@@ -271,7 +270,7 @@ function HomeComponent() {
       <section className="border-y">
         <div className="mx-auto max-w-5xl px-6 py-20 sm:py-24">
           <Reveal className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <h2 className="text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-balance sm:text-[28px]">
+            <h2 className="text-[26px] leading-[1.15] font-semibold text-balance sm:text-[28px]">
               Start with a question. Leave with a course.
             </h2>
             <Link
@@ -299,7 +298,7 @@ function HomeComponent() {
                   <span className="text-muted-foreground/70 font-mono text-[11px] tracking-[0.14em] tabular-nums">
                     {String(index + 1).padStart(2, "0")}
                   </span>
-                  <span className="flex-1 text-[14px] font-medium tracking-[-0.01em]">
+                  <span className="flex-1 text-sm font-medium">
                     {course}
                   </span>
                   <ArrowUpRightIcon
@@ -317,7 +316,7 @@ function HomeComponent() {
       <section className="relative overflow-hidden px-6 py-28 sm:py-36">
         <LandingBackground variant="cta" />
         <Reveal className="relative z-10 mx-auto max-w-2xl text-center">
-          <h2 className="text-[32px] leading-[1.12] font-semibold tracking-[-0.035em] text-balance sm:text-[40px]">
+          <h2 className="text-[32px] leading-[1.12] font-semibold text-balance sm:text-[40px]">
             Your next skill is one prompt away.
           </h2>
           <p className="text-muted-foreground mx-auto mt-5 max-w-md text-[13px] leading-6 text-balance">

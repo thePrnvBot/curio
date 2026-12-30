@@ -189,7 +189,7 @@ function CourseCard({
         </div>
         <div className="p-4">
           <div className="flex items-start justify-between gap-3">
-            <span className="block truncate text-[13px] font-medium tracking-[-0.01em]">
+            <span className="block truncate text-[13px] font-medium">
               {course.title}
             </span>
             {isActive ? <Badge variant="brand">In progress</Badge> : null}
