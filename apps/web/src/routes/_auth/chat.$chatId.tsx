@@ -2,6 +2,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { isTRPCClientError } from "@trpc/client";
 
 import Chat, { ChatSkeleton } from "@/components/chat";
+import { forgetDeletedChat, startEmptyChat } from "@/utils/chat-runtime";
 import { createRouteHead } from "@/utils/route-head";
 
 export const Route = createFileRoute("/_auth/chat/$chatId")({
@@ -18,6 +19,8 @@ export const Route = createFileRoute("/_auth/chat/$chatId")({
       // browser, so a missing chat surfaces as a client error, not the server
       // `TRPCError` class.
       if (isTRPCClientError(error) && error.data?.code === "NOT_FOUND") {
+        forgetDeletedChat(params.chatId);
+        startEmptyChat();
         throw redirect({ to: "/chat" });
       }
       throw error;

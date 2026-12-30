@@ -27,8 +27,11 @@ import { toast } from "sonner";
 
 import { useChatSidebarLayout } from "@/components/chat-sidebar-layout";
 import {
+  forgetDeletedChat,
   getStreamingChatsSnapshot,
+  isViewingChat,
   requestNewChat,
+  startEmptyChat,
   subscribeToChatActivity,
 } from "@/utils/chat-runtime";
 import { playInteractionCue } from "@/utils/sound";
@@ -241,8 +244,17 @@ export default function ChatSidebar() {
       onSuccess: async (_data, variables) => {
         playInteractionCue("close", { emphasis: "strong" });
         toast.success("Chat deleted");
-        if (window.location.pathname === `/chat/${variables.chatId}`) {
-          await navigate({ to: "/chat" });
+        const { pathname } = window.location;
+        const wasViewing = isViewingChat(variables.chatId);
+        forgetDeletedChat(variables.chatId);
+        if (wasViewing) {
+          if (pathname === "/chat") {
+            // The unsaved route is already mounted; rotate its state too.
+            requestNewChat();
+          } else {
+            startEmptyChat();
+            await navigate({ to: "/chat" });
+          }
         }
       },
       onSettled: async () => {

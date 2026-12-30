@@ -34,11 +34,14 @@ import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
 import {
+  forgetDeletedChat,
   getChatInstance,
   getStreamingChatsSnapshot,
+  isViewingChat,
   markChatStopped,
   resetChatRuntime,
   requestNewChat,
+  startEmptyChat,
   subscribeToChatActivity,
 } from "@/utils/chat-runtime";
 import {
@@ -47,6 +50,7 @@ import {
   paletteGroupOrder,
 } from "@/utils/command-palette";
 import type { PaletteGroup } from "@/utils/command-palette";
+import { logger } from "@/utils/logger";
 import { playInteractionCue } from "@/utils/sound";
 import { useTRPC, useTRPCClient } from "@/utils/trpc";
 import { hasVoiceDownloadConsent } from "@/utils/voice-download-consent";
@@ -90,13 +94,24 @@ function Kbd({ children }: { children: ReactNode }): ReactElement {
 
 async function settleAbortedRun(chatId: string): Promise<void> {
   try {
-    await fetch(`/api/chat/${encodeURIComponent(chatId)}/abort`, {
-      credentials: "include",
-      method: "POST",
-    });
+    const response = await fetch(
+      `/api/chat/${encodeURIComponent(chatId)}/abort`,
+      {
+        credentials: "include",
+        method: "POST",
+      }
+    );
+    if (!response.ok && response.status !== 404) {
+      logger.error(
+        "Detached chat abort endpoint failed",
+        chatId,
+        response.status
+      );
+    }
   } catch {
-    // The local stream is already stopped; a failed settle only means the
-    // run finishes on its own and persists normally.
+    // The local stream is already stopped; a failed settle leaves the
+    // durable run to finish or be recovered by the stale-run sweep.
+    logger.warn("Could not settle detached chat run", chatId);
   }
 }
 
@@ -523,16 +538,19 @@ export function CommandPalette({
     }
   }
 
-  function signOut(): void {
-    authClient.signOut({
-      fetchOptions: {
-        onSuccess: () => {
-          resetChatRuntime();
-          queryClient.clear();
-          void navigate({ to: "/" });
-        },
-      },
-    });
+  async function signOut(): Promise<void> {
+    try {
+      const { error } = await authClient.signOut();
+      if (error !== null) {
+        toast.error(error.message || error.statusText || "Couldn't sign out.");
+        return;
+      }
+      resetChatRuntime();
+      queryClient.clear();
+      await navigate({ to: "/" });
+    } catch {
+      toast.error("Couldn't sign out. Check your connection and try again.");
+    }
   }
 
   async function deleteChat(chatId: string): Promise<void> {
@@ -554,8 +572,17 @@ export function CommandPalette({
     void queryClient.invalidateQueries({
       queryKey: trpc.chats.list.queryKey(),
     });
-    if (currentChatId(pathname) === chatId) {
-      void navigate({ to: "/chat" });
+    const wasViewing = isViewingChat(chatId);
+    const onUnsavedChatRoute =
+      typeof window !== "undefined" && window.location.pathname === "/chat";
+    forgetDeletedChat(chatId);
+    if (wasViewing) {
+      if (onUnsavedChatRoute) {
+        requestNewChat();
+      } else {
+        startEmptyChat();
+        void navigate({ to: "/chat" });
+      }
     }
     toast.success("Chat deleted");
   }

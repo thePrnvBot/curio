@@ -36,9 +36,7 @@ function emitChatStreamErrorChange(): void {
   }
 }
 
-export function subscribeToChatStreamError(
-  listener: () => void
-): () => void {
+export function subscribeToChatStreamError(listener: () => void): () => void {
   chatStreamErrorListeners.add(listener);
   return () => {
     chatStreamErrorListeners.delete(listener);
@@ -263,6 +261,50 @@ export function getUnsavedChatId(): string {
 export function rotateUnsavedChatId(): string {
   unsavedChatId = crypto.randomUUID();
   return unsavedChatId;
+}
+
+/**
+ * Drops every runtime trace of a chat that was deleted on the server. If the
+ * deleted chat was the cached unsaved conversation, rotate that identity so a
+ * later /chat visit cannot resurrect it.
+ */
+export function forgetDeletedChat(chatId: string): void {
+  clearResumeTimer(chatId);
+  stoppedChatIds.delete(chatId);
+  resumeAttempts.delete(chatId);
+  instances.delete(chatId);
+  const hadError = chatStreamErrors.delete(chatId);
+  const hadActivity = activity.delete(chatId);
+  if (unsavedChatId === chatId) {
+    unsavedChatId = crypto.randomUUID();
+  }
+  if (hadActivity) {
+    emitActivityChange();
+  }
+  if (hadError) {
+    emitChatStreamErrorChange();
+  }
+}
+
+/** Guarantees the next /chat mount is a fresh, empty conversation. */
+export function startEmptyChat(): void {
+  unsavedChatId = crypto.randomUUID();
+}
+
+/**
+ * True when the given chat is the one currently on screen. On the `/chat`
+ * route a brand-new conversation keeps its client-side unsaved id even after
+ * the server persists it, so that route matches by unsaved id too.
+ */
+export function isViewingChat(chatId: string): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  const { pathname } = window.location;
+  if (pathname === "/chat") {
+    return getUnsavedChatId() === chatId;
+  }
+  return pathname === `/chat/${chatId}`;
 }
 
 const MAX_CACHED_CHAT_INSTANCES = 20;
