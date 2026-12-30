@@ -4,7 +4,6 @@ import { Label } from "@curio/ui/components/label";
 import { useForm } from "@tanstack/react-form";
 import { KeyRoundIcon, MailIcon } from "lucide-react";
 import { useState } from "react";
-import type { ReactElement } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -17,7 +16,7 @@ function RequestResetForm({
 }: {
   onBackToSignIn: () => void;
   redirectTo: string | null;
-}): ReactElement {
+}) {
   const [requestedEmail, setRequestedEmail] = useState<string | null>(null);
 
   const form = useForm({
@@ -25,22 +24,28 @@ function RequestResetForm({
       email: "",
     },
     onSubmit: async ({ value }) => {
-      // The reset link lands back on this page with the token in hand.
       const callback =
         redirectTo === null
           ? "/login?mode=reset"
           : `/login?mode=reset&redirect=${encodeURIComponent(redirectTo)}`;
+
       const { error } = await authClient.requestPasswordReset({
         email: value.email,
         redirectTo: callback,
       });
+
       if (error !== null) {
         playInteractionCue("error", { emphasis: "subtle" });
-        toast.error(error.message || error.statusText);
+        toast.error(
+          error.message !== undefined && error.message !== ""
+            ? error.message
+            : (error.statusText ?? "")
+        );
+
         return;
       }
+
       playInteractionCue("success", { emphasis: "subtle" });
-      // Deliberately identical for known and unknown addresses.
       setRequestedEmail(value.email);
     },
     validators: {
@@ -56,10 +61,10 @@ function RequestResetForm({
         <span className="border-border bg-card text-foreground mb-1 flex size-10 items-center justify-center rounded-xl border shadow-xs">
           <MailIcon aria-hidden="true" className="size-4" />
         </span>
-        <h1 className="text-[22px] leading-tight font-semibold">
+        <h1 className="text-2xl leading-tight font-semibold">
           Reset your password
         </h1>
-        <p className="text-muted-foreground text-[13px]">
+        <p className="text-muted-foreground text-sm">
           Enter your account email and Curio creates a reset link.
         </p>
       </div>
@@ -71,7 +76,7 @@ function RequestResetForm({
             onSubmit={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              form.handleSubmit();
+              void form.handleSubmit();
             }}
           >
             <div>
@@ -90,8 +95,8 @@ function RequestResetForm({
                       id={field.name}
                       name={field.name}
                       onBlur={field.handleBlur}
-                      onChange={(event) =>
-                        field.handleChange(event.target.value)
+                      onChange={(event) =>{
+                        field.handleChange(event.target.value); }
                       }
                       type="email"
                       value={field.state.value}
@@ -128,14 +133,14 @@ function RequestResetForm({
           </form>
         ) : (
           <div className="space-y-3 text-center">
-            <p className="text-[13px] leading-6">
+            <p className="text-sm leading-6">
               If an account exists for{" "}
               <span className="text-foreground font-medium">
                 {requestedEmail}
               </span>
               , a reset link has been created. It expires in one hour.
             </p>
-            <p className="text-muted-foreground text-[13px] leading-6">
+            <p className="text-muted-foreground text-sm leading-6">
               This Curio server delivers reset links through the server log by
               default. Ask the operator who runs this deployment for the link,
               or request a new one after they add email delivery.
@@ -166,7 +171,7 @@ function SetNewPasswordForm({
 }: {
   onBackToSignIn: () => void;
   token: string;
-}): ReactElement {
+}) {
   const form = useForm({
     defaultValues: {
       confirmPassword: "",
@@ -177,15 +182,23 @@ function SetNewPasswordForm({
         newPassword: value.newPassword,
         token,
       });
+
       if (error !== null) {
         playInteractionCue("error", { emphasis: "subtle" });
-        toast.error(
-          error.code === "INVALID_TOKEN"
-            ? "This reset link has expired. Request a new one and try again."
-            : error.message || error.statusText
-        );
+        let errorMessage = error.statusText ?? "";
+
+        if (error.code === "INVALID_TOKEN") {
+          errorMessage =
+            "This reset link has expired. Request a new one and try again.";
+        } else if (error.message !== undefined && error.message !== "") {
+          errorMessage = error.message;
+        }
+
+        toast.error(errorMessage);
+
         return;
       }
+
       playInteractionCue("success", { emphasis: "subtle" });
       toast.success("Password updated. Sign in with your new password.");
       onBackToSignIn();
@@ -211,10 +224,10 @@ function SetNewPasswordForm({
         <span className="border-border bg-card text-foreground mb-1 flex size-10 items-center justify-center rounded-xl border shadow-xs">
           <KeyRoundIcon aria-hidden="true" className="size-4" />
         </span>
-        <h1 className="text-[22px] leading-tight font-semibold">
+        <h1 className="text-2xl leading-tight font-semibold">
           Choose a new password
         </h1>
-        <p className="text-muted-foreground text-[13px]">
+        <p className="text-muted-foreground text-sm">
           Your reset link is valid — pick something you will remember.
         </p>
       </div>
@@ -225,7 +238,7 @@ function SetNewPasswordForm({
           onSubmit={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            form.handleSubmit();
+            void form.handleSubmit();
           }}
         >
           <div>
@@ -244,7 +257,7 @@ function SetNewPasswordForm({
                     id={field.name}
                     name={field.name}
                     onBlur={field.handleBlur}
-                    onChange={(event) => field.handleChange(event.target.value)}
+                    onChange={(event) =>{  field.handleChange(event.target.value); }}
                     type="password"
                     value={field.state.value}
                   />
@@ -278,7 +291,7 @@ function SetNewPasswordForm({
                     id={field.name}
                     name={field.name}
                     onBlur={field.handleBlur}
-                    onChange={(event) => field.handleChange(event.target.value)}
+                    onChange={(event) =>{  field.handleChange(event.target.value); }}
                     type="password"
                     value={field.state.value}
                   />
@@ -350,7 +363,7 @@ export default function ForgotPasswordForm({
   redirectTo: string | null;
   /** Present when the reset link redirected back with a valid token. */
   token?: string | undefined;
-}): ReactElement {
+}) {
   if (token === undefined || token === "") {
     return (
       <RequestResetForm
@@ -359,5 +372,6 @@ export default function ForgotPasswordForm({
       />
     );
   }
+
   return <SetNewPasswordForm onBackToSignIn={onBackToSignIn} token={token} />;
 }

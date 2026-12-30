@@ -52,13 +52,16 @@ export default function SignUpForm({
         {
           onError: (error) => {
             playInteractionCue("error", { emphasis: "subtle" });
-            toast.error(error.error.message || error.error.statusText);
+            toast.error(
+              error.error.message !== undefined &&
+                error.error.message !== ""
+                ? error.error.message
+                : (error.error.statusText ?? "")
+            );
           },
           onSuccess: () => {
             playInteractionCue("success", { emphasis: "subtle" });
-            // Deep links survive the detour: land where the learner was
-            // headed instead of always resetting to /chat.
-            navigate({
+            void navigate({
               href: redirectTo ?? "/chat",
             });
             toast.success("Account created");
@@ -81,10 +84,10 @@ export default function SignUpForm({
         <span className="border-border bg-card text-foreground mb-1 flex size-10 items-center justify-center rounded-xl border shadow-xs">
           <SparklesIcon aria-hidden="true" className="size-4" />
         </span>
-        <h1 className="text-[22px] leading-tight font-semibold">
+        <h1 className="text-2xl leading-tight font-semibold">
           Create your account
         </h1>
-        <p className="text-muted-foreground text-[13px]">
+        <p className="text-muted-foreground text-sm">
           Start learning anything, your way.
         </p>
       </div>
@@ -95,7 +98,7 @@ export default function SignUpForm({
           onSubmit={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            form.handleSubmit();
+            void form.handleSubmit();
           }}
         >
           <div>
@@ -114,7 +117,7 @@ export default function SignUpForm({
                     id={field.name}
                     name={field.name}
                     onBlur={field.handleBlur}
-                    onChange={(event) => field.handleChange(event.target.value)}
+                    onChange={(event) =>{  field.handleChange(event.target.value); }}
                     value={field.state.value}
                   />
                   {field.state.meta.errors.map((error, errorIndex) => (
@@ -147,7 +150,7 @@ export default function SignUpForm({
                     id={field.name}
                     name={field.name}
                     onBlur={field.handleBlur}
-                    onChange={(event) => field.handleChange(event.target.value)}
+                    onChange={(event) =>{  field.handleChange(event.target.value); }}
                     type="email"
                     value={field.state.value}
                   />
@@ -181,7 +184,7 @@ export default function SignUpForm({
                     id={field.name}
                     name={field.name}
                     onBlur={field.handleBlur}
-                    onChange={(event) => field.handleChange(event.target.value)}
+                    onChange={(event) =>{  field.handleChange(event.target.value); }}
                     type="password"
                     value={field.state.value}
                   />
@@ -215,7 +218,7 @@ export default function SignUpForm({
                     id={field.name}
                     name={field.name}
                     onBlur={field.handleBlur}
-                    onChange={(event) => field.handleChange(event.target.value)}
+                    onChange={(event) =>{  field.handleChange(event.target.value); }}
                     type="password"
                     value={field.state.value}
                   />

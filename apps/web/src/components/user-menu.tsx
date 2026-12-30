@@ -11,7 +11,6 @@ import { Skeleton } from "@curio/ui/components/skeleton";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { LogInIcon } from "lucide-react";
-import type { ReactElement } from "react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -24,16 +23,24 @@ function AccountMenuContent({
   session,
 }: {
   session: { user: { email: string; name?: string | null } };
-}): ReactElement {
+}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [isSigningOut, setIsSigningOut] = useState(false);
-  const displayName = session.user.name?.trim() || session.user.email;
+  const trimmedName = session.user.name?.trim();
 
-  async function signOut(): Promise<void> {
+  const displayName =
+    trimmedName !== undefined && trimmedName !== ""
+      ? trimmedName
+      : session.user.email;
+
+
+  async function signOut() {
     setIsSigningOut(true);
+
     try {
       const { error } = await authClient.signOut();
+
       if (error === null) {
         playInteractionCue("close", { emphasis: "subtle" });
         resetChatRuntime();
@@ -41,25 +48,29 @@ function AccountMenuContent({
         await navigate({ to: "/" });
       } else {
         logger.warn("Sign out request failed", error);
+        let errorMessage = error.statusText ?? "";
+
+        if (error.message !== undefined && error.message !== "") {
+          errorMessage = error.message;
+        }
+
         toast.error(
-          error.message || error.statusText || "Couldn't sign out. Try again."
+          errorMessage === "" ? "Couldn't sign out. Try again." : errorMessage
         );
       }
     } catch (error: unknown) {
       logger.warn("Sign out failed unexpectedly", error);
       toast.error("Couldn't sign out. Check your connection and try again.");
     }
+
     setIsSigningOut(false);
   }
 
   return (
-    <DropdownMenuContent className="bg-card">
+    <DropdownMenuContent>
       <DropdownMenuGroup>
-        {/* Signed-in identity: inert text, not a menu item pretending to be
-          one. Menu items announce themselves as actionable; the email is
-          informational. */}
         <div className="px-2 pt-1.5 pb-1 text-left">
-          <p className="text-foreground truncate text-[13px] font-medium">
+          <p className="text-foreground truncate text-sm font-medium">
             {displayName}
           </p>
           <p className="text-muted-foreground truncate text-xs">
@@ -94,23 +105,19 @@ export default function UserMenu({
 
   if (isPending) {
     return compact ? (
-      <Skeleton className="size-7 rounded-full" />
+      <Skeleton className="size-7" rounding="full" />
     ) : (
-      <Skeleton className="h-7 w-24 rounded-full" />
+      <Skeleton className="h-7 w-24" rounding="full" />
     );
   }
 
   if (!session) {
     if (compact) {
-      // Fixed footprint (size-7) like every other dock element, so the
-      // dock's width stays deterministic regardless of auth state. The
-      // render prop puts button styling on the link itself instead of
-      // nesting a button inside an anchor.
       return (
         <Button
           aria-label="Sign in"
-          className="rounded-full"
           render={<Link to="/login" />}
+          rounding="circle"
           size="icon"
           variant="outline"
         >
@@ -118,10 +125,11 @@ export default function UserMenu({
         </Button>
       );
     }
+
     return (
       <Button
-        className="rounded-full"
         render={<Link to="/login" />}
+        rounding="circle"
         variant="outline"
       >
         Sign In
@@ -129,22 +137,23 @@ export default function UserMenu({
     );
   }
 
-  const displayName = session.user.name?.trim() || session.user.email;
+  const userTrimmedName = session.user.name?.trim();
+
+  const displayName =
+    userTrimmedName !== undefined && userTrimmedName !== ""
+      ? userTrimmedName
+      : session.user.email;
 
   if (compact) {
-    // A 1.75rem circle with the name's initial: same fixed footprint as the
-    // dock's other elements. Its dropdown is anchored to the circle and
-    // keeps the library's own min-width floor for the email content.
-    const initial = (session.user.name?.trim() || session.user.email)
-      .slice(0, 1)
-      .toUpperCase();
+    const initial = displayName.slice(0, 1).toUpperCase();
+
     return (
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
             <Button
               aria-label="Open account menu"
-              className="rounded-full font-semibold"
+              rounding="circle"
               size="icon"
               variant="outline"
             >
@@ -163,7 +172,8 @@ export default function UserMenu({
         render={
           <Button
             aria-label="Open account menu"
-            className="max-w-40 min-w-32 truncate rounded-full"
+            className="max-w-40 min-w-32"
+            rounding="circle"
             variant="outline"
           />
         }

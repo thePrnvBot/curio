@@ -40,13 +40,16 @@ export default function SignInForm({
         {
           onError: (error) => {
             playInteractionCue("error", { emphasis: "subtle" });
-            toast.error(error.error.message || error.error.statusText);
+            toast.error(
+              error.error.message !== undefined &&
+                error.error.message !== ""
+                ? error.error.message
+                : (error.error.statusText ?? "")
+            );
           },
           onSuccess: () => {
             playInteractionCue("success", { emphasis: "subtle" });
-            // Deep links survive the detour: land where the learner was
-            // headed instead of always resetting to /chat.
-            navigate({
+            void navigate({
               href: redirectTo ?? "/chat",
             });
             toast.success("Sign in successful");
@@ -72,10 +75,8 @@ export default function SignInForm({
         <span className="border-border bg-card text-foreground mb-1 flex size-10 items-center justify-center rounded-xl border shadow-xs">
           <SparklesIcon aria-hidden="true" className="size-4" />
         </span>
-        <h1 className="text-[22px] leading-tight font-semibold">
-          Welcome back
-        </h1>
-        <p className="text-muted-foreground text-[13px]">
+        <h1 className="text-2xl leading-tight font-semibold">Welcome back</h1>
+        <p className="text-muted-foreground text-sm">
           Sign in to keep learning.
         </p>
       </div>
@@ -86,7 +87,7 @@ export default function SignInForm({
           onSubmit={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            form.handleSubmit();
+            void form.handleSubmit();
           }}
         >
           <div>
@@ -105,7 +106,7 @@ export default function SignInForm({
                     id={field.name}
                     name={field.name}
                     onBlur={field.handleBlur}
-                    onChange={(event) => field.handleChange(event.target.value)}
+                    onChange={(event) =>{  field.handleChange(event.target.value); }}
                     type="email"
                     value={field.state.value}
                   />
@@ -130,7 +131,6 @@ export default function SignInForm({
                   <div className="flex items-center justify-between">
                     <Label htmlFor={field.name}>Password</Label>
                     <Button
-                      className="text-muted-foreground hover:text-foreground h-auto px-0 text-xs underline-offset-2 hover:underline"
                       onClick={() => {
                         playInteractionCue("tap", { emphasis: "subtle" });
                         onForgotPassword();
@@ -153,7 +153,7 @@ export default function SignInForm({
                     id={field.name}
                     name={field.name}
                     onBlur={field.handleBlur}
-                    onChange={(event) => field.handleChange(event.target.value)}
+                    onChange={(event) =>{  field.handleChange(event.target.value); }}
                     type="password"
                     value={field.state.value}
                   />

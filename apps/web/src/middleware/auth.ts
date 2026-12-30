@@ -7,7 +7,8 @@ export const authMiddleware = createMiddleware().server(
     const session = await auth.api.getSession({
       headers: request.headers,
     });
-    return next({
+
+    return await next({
       context: { session },
     });
   }
