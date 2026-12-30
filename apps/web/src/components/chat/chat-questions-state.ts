@@ -41,9 +41,7 @@ export function extractPendingQuestions(messages: readonly UIMessage[]) {
     if (
       isToolUIPart(part) &&
       part.type === `tool-${ASK_USER_TOOL_NAME}` &&
-      part.state !== "output-available" &&
-      part.state !== "output-error" &&
-      part.state !== "output-denied"
+      part.state === "input-available"
     ) {
       return toPendingQuestions(part.input);
     }
