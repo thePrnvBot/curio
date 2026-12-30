@@ -3,7 +3,6 @@ import { Button } from "@curio/ui/components/button";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { useReducer } from "react";
-import type { ReactElement } from "react";
 import { toast } from "sonner";
 
 import { logger } from "@/utils/logger";
@@ -22,7 +21,7 @@ export function LessonCompletionControls(props: {
   /** How far the block sits below the content above it; the article layout
    * uses the loose default, the player passes a tight one. */
   className?: string;
-}): ReactElement {
+}) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const [state, dispatch] = useReducer(completionReducer, { kind: "idle" });
@@ -31,31 +30,37 @@ export function LessonCompletionControls(props: {
     trpc.courses.completeLesson.mutationOptions()
   );
 
-  async function completeAndContinue(): Promise<void> {
+  async function completeAndContinue() {
     if (props.completed) {
       props.onGoToLesson(props.nextLessonId);
+
       return;
     }
 
     dispatch({ type: "start" });
+
     try {
       const result = await completeLesson.mutateAsync({
         courseId: props.courseId,
         lessonId: props.lessonId,
       });
+
       void queryClient.invalidateQueries({
         queryKey: trpc.courses.pathKey(),
       });
+
       const badgeLabel =
         result.badge !== undefined && result.badge !== null
           ? result.badge.label
           : null;
+
       if (badgeLabel === null) {
         playInteractionCue("success", { emphasis: "subtle" });
       } else {
         playInteractionCue("success", { emphasis: "strong" });
         toast.success(`New badge: ${badgeLabel}`);
       }
+
       dispatch({ type: "success", badgeLabel });
       props.onGoToLesson(props.nextLessonId);
     } catch (completionError: unknown) {
@@ -69,6 +74,7 @@ export function LessonCompletionControls(props: {
   const isBusy = state.kind === "completing" || completeLesson.isPending;
 
   let statusText: string;
+
   if (props.completed) {
     statusText = "Lesson completed";
   } else if (props.nextLessonTitle === null) {
@@ -78,6 +84,7 @@ export function LessonCompletionControls(props: {
   }
 
   let buttonText: string;
+
   if (props.completed) {
     buttonText = props.nextLessonId === null ? "Back to courses" : "Continue";
   } else {
@@ -92,7 +99,7 @@ export function LessonCompletionControls(props: {
       {earnedBadgeLabel !== null && (
         <div className="border-brand/25 bg-brand/5 mb-4 flex items-center gap-2 rounded-lg border px-4 py-3">
           <Badge variant="brand">New badge</Badge>
-          <p className="text-[13px] font-medium">{earnedBadgeLabel}</p>
+          <p className="text-sm font-medium">{earnedBadgeLabel}</p>
         </div>
       )}
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -106,7 +113,7 @@ export function LessonCompletionControls(props: {
                 <CheckIcon className="size-3" />
               </span>
             ) : null}
-            <p className="text-[13px] font-medium">{statusText}</p>
+            <p className="text-sm font-medium">{statusText}</p>
           </div>
           <p className="text-muted-foreground mt-0.5 text-xs wrap-anywhere">
             {props.nextLessonTitle ??
@@ -117,7 +124,7 @@ export function LessonCompletionControls(props: {
         </div>
         <Button
           aria-busy={isBusy}
-          className="shrink-0 gap-1"
+          className="shrink-0"
           disabled={isBusy}
           onClick={() => {
             void completeAndContinue();

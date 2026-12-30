@@ -8,7 +8,7 @@ export interface SpeakStepOptions {
   readonly firstSentenceIndex: number;
   readonly isCancelled: () => boolean;
   readonly onSentenceFinished: (nextGlobalSentenceIndex: number) => void;
-  readonly onPlaybackError?: ((error: unknown) => void) | undefined;
+  readonly onPlaybackError?: ((error: Error) => void) | undefined;
   readonly onProgress: (percent: number) => void;
   readonly onSentenceLit: (globalSentenceIndex: number) => void;
   readonly onUtteranceReady: (
@@ -28,20 +28,20 @@ export interface SpeakStepOptions {
  * line ends (or immediately once cancelled). Only the first line can wait on
  * synthesis: the next line starts rendering while the current one plays, and
  * every line is cached afterwards. */
-// oxlint-disable-next-line promise(avoid-new) -- none used; annotation anchor
-export async function speakStepLines(options: SpeakStepOptions): Promise<void> {
-  // Hold the foreground lane for the whole step (synthesis + playback) so the
-  // site-wide prefetch sweep yields between lines instead of competing for the
-  // single synthesis engine.
+// oxlint-disable-next-line complexity, promise(avoid-new) -- the narration loop tracks cancellation, lookahead, progress frames and playback in one place
+export async function speakStepLines(options: SpeakStepOptions) {
   const releaseNarration = beginForegroundNarration();
+
   const startSentenceIndex = Math.max(
     0,
     Math.min(options.startSentenceIndex ?? 0, options.sentences.length)
   );
+
   const progress = { completedLines: startSentenceIndex };
   const totalLines = Math.max(options.sentences.length, 1);
   let lookahead: Promise<VoiceUtterance | null> | null = null;
   let progressFrame: number | null = null;
+
   try {
     for (
       let index = startSentenceIndex;
@@ -51,31 +51,32 @@ export async function speakStepLines(options: SpeakStepOptions): Promise<void> {
       if (options.isCancelled()) {
         return;
       }
+
       const globalSentenceIndex = options.firstSentenceIndex + index;
       options.onSentenceLit(globalSentenceIndex);
-      // Lines are spoken in order; parallelizing would overlap the voices.
-      // The lookahead only synthesizes the NEXT line while the current one
-      // plays, so there is no silence between sentences of one step.
+
       // oxlint-disable-next-line no-await-in-loop
       const utterance = await (lookahead ??
         options.synthesize(options.sentences[index] ?? ""));
+
       lookahead = null;
+
       if (options.isCancelled()) {
         return;
       }
+
       if (utterance !== null) {
         options.onUtteranceReady(globalSentenceIndex, utterance.durationMs);
       }
+
       const nextSentence =
         options.sentences[index + 1] ??
         (index === options.sentences.length - 1
           ? options.nextStepSentence
           : undefined);
+
       if (nextSentence !== undefined && !options.isCancelled()) {
-        // Rejections surface on the next await (the manager resolves null on
-        // failure); catching here so an early cancel cannot raise an unhandled
-        // rejection for a request we no longer need.
-        lookahead = (async (): Promise<VoiceUtterance | null> => {
+        lookahead = (async () => {
           try {
             return await options.synthesize(nextSentence);
           } catch {
@@ -83,24 +84,31 @@ export async function speakStepLines(options: SpeakStepOptions): Promise<void> {
           }
         })();
       }
+
       const spokenMs = utterance?.durationMs ?? options.speakFallbackMs;
       const sentenceStartedAt = performance.now();
+
       // oxlint-disable-next-line no-loop-func -- one animation callback per active sentence
       const tick = (): void => {
         if (options.isCancelled()) {
           progressFrame = null;
+
           return;
         }
+
         const lineFraction = Math.min(
           (performance.now() - sentenceStartedAt) / spokenMs,
           1
         );
+
         options.onProgress(
           ((progress.completedLines + lineFraction) / totalLines) * 100
         );
         progressFrame = requestAnimationFrame(tick);
       };
+
       progressFrame = requestAnimationFrame(tick);
+
       if (utterance === null) {
         narrationLog(
           `sentence ${globalSentenceIndex + 1}: synthesis failed, holding estimated window`
@@ -113,24 +121,30 @@ export async function speakStepLines(options: SpeakStepOptions): Promise<void> {
           `bytes=${utterance.wav.byteLength}`,
           `durationMs=${utterance.durationMs}`
         );
+
         try {
           // oxlint-disable-next-line no-await-in-loop
           await options.play(utterance);
-        } catch (error: unknown) {
-          options.onPlaybackError?.(error);
-          // Keep the visual/transcript timeline usable if the browser refuses
-          // playback (for example, the audio context was suspended).
+        } catch (playbackError: unknown) {
+          options.onPlaybackError?.(
+            playbackError instanceof Error
+              ? playbackError
+              : new Error(String(playbackError))
+          );
           // oxlint-disable-next-line no-await-in-loop
           await sleep(spokenMs);
         }
       }
+
       if (progressFrame !== null) {
         cancelAnimationFrame(progressFrame);
         progressFrame = null;
       }
+
       if (options.isCancelled()) {
         return;
       }
+
       progress.completedLines += 1;
       options.onSentenceFinished(globalSentenceIndex + 1);
       options.onProgress((progress.completedLines / totalLines) * 100);
@@ -141,6 +155,7 @@ export async function speakStepLines(options: SpeakStepOptions): Promise<void> {
     if (progressFrame !== null) {
       cancelAnimationFrame(progressFrame);
     }
+
     releaseNarration();
   }
 }

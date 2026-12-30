@@ -1,4 +1,5 @@
 import { isTRPCClientError } from "@trpc/client";
+import { z } from "zod";
 
 /** A course with no lessons is still being filled, just like a course with
  * lesson skeletons. Only a non-empty, fully filled course can stop polling. */
@@ -9,13 +10,13 @@ export function courseNeedsContentPolling(detail: {
       readonly hasContent: boolean;
     }[];
   }[];
-}): boolean {
+}) {
   const lessons = detail.sections.flatMap((section) => section.lessons);
+
   if (lessons.length === 0) {
     return true;
   }
-  // A lesson whose background generation failed is no longer "about to
-  // land": the reader gets a retry action instead of a stalled spinner.
+
   return lessons.some(
     (lesson) => !lesson.hasContent && !lesson.generationFailed
   );
@@ -23,6 +24,23 @@ export function courseNeedsContentPolling(detail: {
 
 /** Only an API NOT_FOUND proves that the course is missing. Network failures
  * and other tRPC failures remain retryable query errors. */
-export function isCourseNotFoundError(error: unknown): boolean {
-  return isTRPCClientError(error) && error.data?.code === "NOT_FOUND";
+export interface CourseQueryFailure {
+  readonly message: string;
+}
+
+export function isCourseNotFoundError(error: CourseQueryFailure | null) {
+  if (error === null) {
+    return false;
+  }
+
+  const errorPayload = isTRPCClientError(error)
+    ? z
+        .object({ data: z.object({ code: z.string() }) })
+        .safeParse(error)
+    : null;
+
+  return (
+    errorPayload?.success === true &&
+    errorPayload.data.data.code === "NOT_FOUND"
+  );
 }

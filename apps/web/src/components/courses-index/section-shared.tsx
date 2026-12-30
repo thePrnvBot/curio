@@ -1,8 +1,5 @@
-/** Shared types and header for the Courses tab sections. */
 
 import type { CourseStatus } from "@curio/api/domain/course";
-
-export { SectionHeader } from "@/components/page-layout";
 
 export interface CourseSummaryView {
   readonly completedLessonCount: number;
@@ -17,12 +14,14 @@ export interface CourseBadgeView {
   readonly label: string;
 }
 
-export function progressPercent(course: CourseSummaryView): number {
+export function progressPercent(course: CourseSummaryView) {
   if (course.lessonCount === 0) {
     return 0;
   }
+
   const percent = Math.round(
     (course.completedLessonCount / course.lessonCount) * 100
   );
+
   return Math.min(percent, 100);
 }

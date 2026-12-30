@@ -12,8 +12,14 @@ import {
   SkipBackIcon,
   SkipForwardIcon,
 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import type { ReactElement } from "react";
+import {
+  AnimatePresence,
+  LazyMotion,
+  domAnimation,
+  m,
+  useReducedMotion,
+} from "motion/react";
+import type { CSSProperties, ReactElement } from "react";
 import {
   lazy,
   Suspense,
@@ -69,29 +75,30 @@ import {
 import { GuidedMarkdownStage } from "./guided-markdown-stage";
 import { LessonCompletionControls } from "./lesson-completion-controls";
 
-/** A contiguous group of steps kept short enough that the transcript never
- * grows tall enough to need heavy wheel scrolling. */
 interface TranscriptModule {
   readonly endStep: number;
   readonly startStep: number;
 }
 
-/** Stable fallback for lessons whose step list is empty, so module lookups
- * stay total without inventing a module on every render. */
 const EMPTY_TRANSCRIPT_MODULE: TranscriptModule = { endStep: 0, startStep: 0 };
 
-const LazyGuidedCodeStage = lazy(() =>
-  import("./guided-explanation-stages").then((module) => ({
-    default: module.GuidedCodeStage,
-  }))
-);
-const LazyGuidedFigureStage = lazy(() =>
-  import("./guided-figure-stage").then((module) => ({
-    default: module.GuidedFigureStage,
-  }))
-);
+interface GuidedProgressStyle extends CSSProperties {
+  readonly "--guided-progress-width": string;
+}
 
-function GuidedStageLoadingFallback(): ReactElement {
+const LazyGuidedCodeStage = lazy(async () => {
+  const module = await import("./guided-explanation-stages");
+
+  return { default: module.GuidedCodeStage };
+});
+
+const LazyGuidedFigureStage = lazy(async () => {
+  const module = await import("./guided-figure-stage");
+
+  return { default: module.GuidedFigureStage };
+});
+
+function GuidedStageLoadingFallback() {
   return (
     <div
       aria-busy="true"
@@ -102,46 +109,37 @@ function GuidedStageLoadingFallback(): ReactElement {
   );
 }
 
-/** One spoken sentence of the transcript, with its words addressable so the
- * reading position can land on the word being narrated. */
 interface TranscriptSentence {
-  /** Global index of the sentence's first word in transcript reading order. */
   readonly startWordIndex: number;
   readonly stepIndex: number;
   readonly text: string;
   readonly words: readonly string[];
 }
 
-/** Transcript sentence coloring past/current/upcoming reading position. */
-function transcriptSentenceClass(isPast: boolean, isActive: boolean): string {
+function transcriptSentenceClass(isPast: boolean, isActive: boolean) {
   if (isActive) {
     return "text-foreground cursor-pointer [box-decoration-break:clone] transition-colors duration-200";
   }
+
   return isPast
     ? "text-foreground/70 cursor-pointer [box-decoration-break:clone] transition-colors duration-200 hover:text-foreground/90"
     : "text-foreground/45 cursor-pointer [box-decoration-break:clone] transition-colors duration-200 hover:text-foreground/70";
 }
 
-/** The single word the voice is on right now. */
 const ACTIVE_TRANSCRIPT_WORD_CLASS =
   "bg-brand/10 text-foreground -mx-0.5 rounded-sm px-0.5 font-medium [box-decoration-break:clone] transition-colors duration-200";
 
-/** Splits a sentence into the text before the spoken word, the word itself and
- * the text after it, so only one span needs styling per render and the spaces
- * between words are preserved. */
 function splitAroundActiveWord(
   sentence: TranscriptSentence,
   activeWordIndex: number | null
-): {
-  readonly active: string | null;
-  readonly after: string;
-  readonly before: string;
-} {
+) {
   const indexInSentence =
     activeWordIndex === null ? -1 : activeWordIndex - sentence.startWordIndex;
+
   if (indexInSentence < 0 || indexInSentence >= sentence.words.length) {
     return { active: null, after: "", before: sentence.text };
   }
+
   return {
     active: sentence.words[indexInSentence] ?? null,
     after: sentence.words.slice(indexInSentence + 1).join(" "),
@@ -149,31 +147,31 @@ function splitAroundActiveWord(
   };
 }
 
-/** Short playback label shown beside the seek buttons. */
-function playbackStatusLabel(isPlaying: boolean, isLastStep: boolean): string {
+function playbackStatusLabel(isPlaying: boolean, isLastStep: boolean) {
   if (isPlaying) {
     return "Playing";
   }
+
   if (isLastStep) {
     return "Complete";
   }
+
   return "Paused";
 }
 
-/** Model/synthesis progress appended to the playback label while voice runs. */
-function narrationStatusSuffix(voiceStatus: VoiceManagerStatus): string {
+function narrationStatusSuffix(voiceStatus: VoiceManagerStatus) {
   if (voiceStatus.kind === "loading-model") {
     return ` · narration model ${voiceStatus.percent}%`;
   }
+
   if (voiceStatus.kind === "synthesizing") {
     return " · narrating…";
   }
+
   return "";
 }
 
-// The narration state machine spans several effects; splitting it further
-// scattered related state without making any piece simpler.
-// oxlint-disable-next-line complexity
+// oxlint-disable-next-line complexity, react-doctor/no-giant-component -- the guided explanation player owns playback, narration, transcript and stage controls in one lifecycle.
 export function GuidedExplanationPlayer(props: {
   content: GuidedExplanationLessonContent;
   completed: boolean;
@@ -182,15 +180,12 @@ export function GuidedExplanationPlayer(props: {
   nextLessonId: string | null;
   nextLessonTitle: string | null;
   onGoToLesson: (lessonId: string | null) => void;
-}): ReactElement {
+}) {
   const { steps } = props.content;
   const [stepIndex, setStepIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [stepProgress, setStepProgress] = useState(0);
-  const prefersReducedMotion = useReducedMotion();
-  // Direction of the last step change: the stage slides with the narration.
-  // The comparison must happen during render — the transition variants need
-  // the direction in the same commit the step changes, before any effect runs.
+  const prefersReducedMotion = useReducedMotion() ?? false;
   const previousStepIndexRef = useRef(stepIndex);
   // oxlint-disable-next-line react/refs
   const stepDirection = stepIndex >= previousStepIndexRef.current ? 1 : -1;
@@ -198,13 +193,13 @@ export function GuidedExplanationPlayer(props: {
     previousStepIndexRef.current = stepIndex;
   }, [stepIndex]);
 
-  // Narration: preferences arrive from the manager (localStorage-backed),
-  // and sentence audio is synthesized per active sentence and cached.
   const [voicePreferences, setVoicePreferences] =
     useState<VoicePreferences>(readVoicePreferences);
+
   const [voiceStatus, setVoiceStatus] = useState<VoiceManagerStatus>({
     kind: "idle",
   });
+
   useEffect(
     () =>
       subscribeToVoicePreferences(() => {
@@ -213,8 +208,6 @@ export function GuidedExplanationPlayer(props: {
     []
   );
   useEffect(() => subscribeToVoiceStatus(setVoiceStatus), []);
-  // Voice failures were previously silent (console-only): surface them so a
-  // model-download/runtime error is visible instead of "no audio, no signs".
   const lastVoiceErrorRef = useRef<string | null>(null);
   useEffect(() => {
     if (
@@ -225,84 +218,68 @@ export function GuidedExplanationPlayer(props: {
       lastVoiceErrorRef.current = voiceStatus.message;
       toast.error(`Narration unavailable: ${voiceStatus.message}`);
     }
+
     if (voiceStatus.kind === "idle" || voiceStatus.kind === "synthesizing") {
       lastVoiceErrorRef.current = null;
     }
   }, [voiceStatus, voicePreferences.enabled]);
 
-  // One sentence's narration channel + which sentence the voice is on.
   const narrationChannelRef = useRef<NarrationChannel | null>(null);
+
   const [narratedSentenceIndex, setNarratedSentenceIndex] = useState<
     number | null
   >(null);
+
   const nextSentenceToSpeakRef = useRef<number | null>(null);
-  // How many of this lesson's sentences have stored audio — shown as
-  // "N/M lines" next to Playing/Paused. Re-probed as steps advance and when
-  // background sweeps finish writing lines (cache subscription).
   const [voiceLineCounts, setVoiceLineCounts] = useState<number | null>(null);
   const cacheGeneration = useRef(0);
-  // Global sentence index -> synthesized audio duration (diagnostics + the
-  // prefetch's skip guard).
   const sentenceDurationsRef = useRef<Map<number, number>>(new Map());
-  // Generation counter for the narration loop: bumped on every cancel so a
-  // superseded loop's async steps abort instead of speaking over the new one.
   const narrationGenerationRef = useRef(0);
 
-  const getNarrationChannel = useCallback((): NarrationChannel => {
-    if (narrationChannelRef.current === null) {
-      narrationChannelRef.current = createNarrationChannel();
-    }
-    return narrationChannelRef.current;
+  const getNarrationChannel = useCallback(() => {
+    const existing = narrationChannelRef.current;
+    const channel = existing ?? createNarrationChannel();
+    narrationChannelRef.current = channel;
+
+    return channel;
   }, []);
 
   const stopActiveNarration = useCallback(
-    (reason: string): void => {
+    (reason: string) => {
       narrationLog("stop narration:", reason);
       getNarrationChannel().stop();
     },
     [getNarrationChannel]
   );
 
-  // Restart the explanation when a different guided lesson is opened.
-  useEffect(() => {
-    narrationLog("lesson changed -> restart at step 0");
-    // oxlint-disable-next-line react/set-state-in-effect -- resetting the playback state machine on lesson change is the point of this effect
-    setStepIndex(0);
-    setStepProgress(0);
-    setIsPlaying(true);
-    setNarratedSentenceIndex(null);
-    nextSentenceToSpeakRef.current = 0;
-    stopActiveNarration("lesson restarted");
-    sentenceDurationsRef.current = new Map();
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- lessonId exists to trigger the restart; it is never read inside
-  }, [props.lessonId, stopActiveNarration]);
-
   const isLastStep = stepIndex === steps.length - 1;
 
-  // Global index of each step's first sentence (the narration loop and the
-  // seek handler translate step indexes into transcript line indexes).
   const stepSentenceOffsets = useMemo(() => {
     const offsets: number[] = [];
     let offset = 0;
+
     for (const step of steps) {
       offsets.push(offset);
       offset += narrationSentences(step.narration).length;
     }
+
     return offsets;
   }, [steps]);
 
   const goToStep = useCallback(
-    (nextStepIndex: number): void => {
+    (nextStepIndex: number) => {
       const boundedIndex = Math.max(
         0,
         Math.min(nextStepIndex, steps.length - 1)
       );
+
       if (boundedIndex !== stepIndex) {
         playInteractionCue("select", {
           direction: boundedIndex > stepIndex ? "forward" : "back",
           emphasis: "subtle",
         });
       }
+
       narrationLog("go to step", boundedIndex);
       stopActiveNarration("step seek");
       const firstSentenceIndex = stepSentenceOffsets[boundedIndex] ?? 0;
@@ -314,30 +291,27 @@ export function GuidedExplanationPlayer(props: {
     [stepIndex, steps.length, stepSentenceOffsets, stopActiveNarration]
   );
 
-  // Finished state: the main control restarts the explanation from the top
-  // instead of sitting disabled at the last step.
-  const replayFromStart = useCallback((): void => {
+  const replayFromStart = useCallback(() => {
     narrationLog("replay from step 0");
     goToStep(0);
     setIsPlaying(true);
   }, [goToStep]);
 
-  // A narrated lesson easily outlasts the OS idle timer: hold the screen awake
-  // while playback runs. The keeper re-acquires the lock when the tab returns
-  // and releases it on pause, completion and unmount.
   useEffect(() => {
-    if (!isPlaying) {
-      return;
+    let release: (() => void) | undefined;
+
+    if (isPlaying) {
+      release = holdScreenAwake(browserWakeLockSource());
     }
-    return holdScreenAwake(browserWakeLockSource());
+
+    return () => {
+      release?.();
+    };
   }, [isPlaying]);
 
-  // Keyboard: space toggles playback, arrows step (institute-style). The
-  // listener is scoped to the player/body and never steals keys from inputs,
-  // buttons, links or contenteditable regions.
   const playerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    function handleKeyDown(keyboardEvent: KeyboardEvent): void {
+    function handleKeyDown(keyboardEvent: KeyboardEvent) {
       if (
         keyboardEvent.metaKey ||
         keyboardEvent.ctrlKey ||
@@ -345,9 +319,12 @@ export function GuidedExplanationPlayer(props: {
       ) {
         return;
       }
+
       const eventTarget = keyboardEvent.target;
+
       if (eventTarget instanceof HTMLElement) {
         const player = playerRef.current;
+
         if (
           eventTarget !== document.body &&
           player !== null &&
@@ -355,6 +332,7 @@ export function GuidedExplanationPlayer(props: {
         ) {
           return;
         }
+
         if (
           eventTarget.isContentEditable ||
           eventTarget.closest(
@@ -364,45 +342,53 @@ export function GuidedExplanationPlayer(props: {
           return;
         }
       }
+
       if (keyboardEvent.code === "Space") {
         keyboardEvent.preventDefault();
+
         if (!isPlaying && stepIndex === steps.length - 1) {
           narrationLog("spacebar -> replay");
           playInteractionCue("toggle");
           replayFromStart();
+
           return;
         }
+
         narrationLog("spacebar ->", isPlaying ? "pausing" : "playing");
         playInteractionCue("toggle");
         setIsPlaying((currentlyPlaying) => !currentlyPlaying);
+
         return;
       }
+
       if (keyboardEvent.code === "ArrowRight") {
         keyboardEvent.preventDefault();
         goToStep(stepIndex + 1);
+
         return;
       }
+
       if (keyboardEvent.code === "ArrowLeft") {
         keyboardEvent.preventDefault();
         goToStep(stepIndex - 1);
       }
     }
+
     window.addEventListener("keydown", handleKeyDown);
+
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [goToStep, isPlaying, replayFromStart, stepIndex, steps.length]);
 
-  // Transcript: the narration reads as one continuous paragraph; the word
-  // currently being narrated lights up. Sentences are flattened step by step
-  // so the reading position tracks playback across step boundaries, and every
-  // sentence keeps its words so the highlight can travel word by word.
   const transcriptModel = useMemo(() => {
     const sentences: TranscriptSentence[] = [];
     const wordsByStep: (readonly (readonly string[])[])[] = [];
     let wordCount = 0;
+
     for (const [stepRefIndex, step] of steps.entries()) {
       const stepWords: (readonly string[])[] = [];
+
       for (const sentence of narrationSentences(step.narration)) {
         const words = narrationWords(sentence);
         stepWords.push(words);
@@ -414,96 +400,115 @@ export function GuidedExplanationPlayer(props: {
         });
         wordCount += words.length;
       }
+
       wordsByStep.push(stepWords);
     }
+
     return { sentences, wordsByStep };
   }, [steps]);
+
   const transcriptSentences = transcriptModel.sentences;
   const transcriptSentenceCount = transcriptSentences.length;
 
-  // "N/M lines ready": count this lesson's sentences with cached audio and
-  // refresh on cache writes (playback misses, background sweeps) so the
-  // status stays truthful while narration lines generate.
   useEffect(() => {
-    if (!voicePreferences.enabled) {
-      // oxlint-disable-next-line react/set-state-in-effect -- a disabled voice must reset the cached-line counter
-      setVoiceLineCounts(null);
-      return;
-    }
-    cacheGeneration.current += 1;
-    const generation = cacheGeneration.current;
-    const totalLines = transcriptSentences.length;
-    void (async () => {
-      const cachedCount = await countCachedUtterances(
-        transcriptSentences.map((sentence) => sentence.text),
-        voicePreferences
-      );
-      if (cacheGeneration.current === generation) {
-        narrationLog(`voice lines ready: ${cachedCount}/${totalLines}`);
-        setVoiceLineCounts(cachedCount);
-      }
-    })();
-    return subscribeToVoiceCacheWrites(() => {
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+
+    if (voicePreferences.enabled) {
       cacheGeneration.current += 1;
-      const latestGeneration = cacheGeneration.current;
+      const generation = cacheGeneration.current;
+      const totalLines = transcriptSentences.length;
+      const sentences = transcriptSentences.map((sentence) => sentence.text);
+
       void (async () => {
         const cachedCount = await countCachedUtterances(
-          transcriptSentences.map((sentence) => sentence.text),
+          sentences,
           voicePreferences
         );
-        if (cacheGeneration.current === latestGeneration) {
-          setVoiceLineCounts(cachedCount);
+
+        if (cancelled || cacheGeneration.current !== generation) {
+          return;
         }
+
+        narrationLog(`voice lines ready: ${cachedCount}/${totalLines}`);
+        setVoiceLineCounts(cachedCount);
       })();
-    });
+
+      unsubscribe = subscribeToVoiceCacheWrites(() => {
+        cacheGeneration.current += 1;
+        const latestGeneration = cacheGeneration.current;
+        void (async () => {
+          const cachedCount = await countCachedUtterances(
+            sentences,
+            voicePreferences
+          );
+
+          if (cancelled || cacheGeneration.current !== latestGeneration) {
+            return;
+          }
+
+          setVoiceLineCounts(cachedCount);
+        })();
+      });
+    } else {
+      // oxlint-disable-next-line react/set-state-in-effect -- a disabled voice must reset the cached-line counter
+      setVoiceLineCounts(null);
+    }
+
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
   }, [transcriptSentences, voicePreferences]);
 
-  // rAF-driven step clock: drives the per-step progress bar and advances to
-  // the next step when the current step's duration elapses. Only used when
-  // narration is OFF — with the voice on, the audio-driven loop below owns
-  // pacing (the estimate clock would cut sentences off mid-word).
   useEffect(() => {
-    if (!isPlaying || voicePreferences.enabled) {
-      return;
-    }
-    const activeStep = steps[stepIndex];
-    if (activeStep === undefined) {
-      return;
-    }
-    // oxlint-disable-next-line react/set-state-in-effect -- each step restarts its progress bar from zero on the step change
-    setStepProgress(0);
-    const stepDurationMs = guidedStepDurationMs(activeStep);
-    const startedAt = performance.now();
     let rafId = 0;
-    const tick = (): void => {
-      const percent = Math.min(
-        ((performance.now() - startedAt) / stepDurationMs) * 100,
-        100
-      );
-      setStepProgress(percent);
-      if (percent < 100) {
-        rafId = requestAnimationFrame(tick);
-      }
-    };
-    rafId = requestAnimationFrame(tick);
-    const advanceTimer = window.setTimeout(() => {
-      if (isLastStep) {
-        setIsPlaying(false);
-        return;
-      }
-      setStepIndex((currentStepIndex) => currentStepIndex + 1);
-    }, stepDurationMs);
+    let advanceTimer: number | undefined;
+    const activeStep = steps[stepIndex];
+
+    if (isPlaying && !voicePreferences.enabled && activeStep !== undefined) {
+      // oxlint-disable-next-line react/set-state-in-effect -- each step restarts its progress bar from zero on the step change
+      setStepProgress(0);
+      const stepDurationMs = guidedStepDurationMs(activeStep);
+      const startedAt = performance.now();
+
+      const tick = () => {
+        const percent = Math.min(
+          ((performance.now() - startedAt) / stepDurationMs) * 100,
+          100
+        );
+
+        setStepProgress(percent);
+
+        if (percent < 100) {
+          rafId = requestAnimationFrame(tick);
+        }
+      };
+
+      rafId = requestAnimationFrame(tick);
+
+      advanceTimer = window.setTimeout(() => {
+        if (isLastStep) {
+          setIsPlaying(false);
+
+          return;
+        }
+
+        setStepIndex((currentStepIndex) => currentStepIndex + 1);
+      }, stepDurationMs);
+    }
+
     return () => {
       cancelAnimationFrame(rafId);
-      window.clearTimeout(advanceTimer);
+
+      if (advanceTimer !== undefined) {
+        window.clearTimeout(advanceTimer);
+      }
     };
   }, [isPlaying, stepIndex, isLastStep, steps, voicePreferences.enabled]);
 
-  // The voice loop lights the sentence it has started speaking; the word
-  // inside that sentence comes from how far its audio has played, so the
-  // reading position travels through the words instead of jumping sentence to
-  // sentence. Without voice, the estimate clock drives the same fraction.
   const stepSentenceOffset = stepSentenceOffsets[stepIndex] ?? 0;
+
   const activePosition = activeNarrationPosition({
     progressPercent: stepProgress,
     sentences: transcriptModel.wordsByStep[stepIndex] ?? [],
@@ -512,122 +517,132 @@ export function GuidedExplanationPlayer(props: {
         ? narratedSentenceIndex - stepSentenceOffset
         : null,
   });
+
   const activeSentenceIndex = Math.min(
     stepSentenceOffset + (activePosition?.sentenceIndex ?? 0),
     Math.max(transcriptSentences.length - 1, 0)
   );
+
   const activeWordIndex =
     (transcriptSentences[activeSentenceIndex]?.startWordIndex ?? 0) +
     (activePosition?.wordIndex ?? 0);
 
-  // The Up next/completion block only appears after the final voice line has
-  // finished, so it never steals vertical space while the explanation plays.
   const showUpNext = showUpNextBlock({ isLastStep, isPlaying, stepProgress });
-  // The main control becomes a Replay affordance once playback has finished,
-  // instead of disabling itself at the last step.
   const playbackControl = playbackControlKind({ isLastStep, isPlaying });
 
-  // Audio-driven narration loop: with the voice on, each step's lines are
-  // synthesized (cache-first) and spoken IN FULL, one at a time — the step
-  // advances when its last line ends. This replaces the estimate clock, which
-  // cut sentences off mid-word whenever the text-length estimate ran faster
-  // than real audio. Pausing/seeking/lesson changes cancel the loop; resuming
-  // restarts the current step from its first line.
   useEffect(() => {
+    let cancelled = false;
+    const activeStep = steps[stepIndex];
+
     if (!isPlaying || !voicePreferences.enabled) {
       stopActiveNarration(isPlaying ? "voice disabled" : "paused");
-      return;
-    }
-    const activeStep = steps[stepIndex];
-    if (activeStep === undefined) {
-      return;
-    }
-    // A new step starts at zero: keeping the previous step's 100% for a frame
-    // would light the new step's last word before its narration begins.
-    // oxlint-disable-next-line react/set-state-in-effect -- resetting the reading position on a step change is the point
-    setStepProgress(0);
-    narrationGenerationRef.current += 1;
-    const generation = narrationGenerationRef.current;
-    const isCancelled = (): boolean =>
-      generation !== narrationGenerationRef.current;
-    const stepSentences = narrationSentences(steps[stepIndex]?.narration ?? "");
-    const firstSentenceIndex = stepSentenceOffsets[stepIndex] ?? 0;
-    const nextGlobalSentenceIndex = nextSentenceToSpeakRef.current;
-    const startSentenceIndex =
-      nextGlobalSentenceIndex !== null &&
-      nextGlobalSentenceIndex >= firstSentenceIndex &&
-      nextGlobalSentenceIndex <= firstSentenceIndex + stepSentences.length
-        ? nextGlobalSentenceIndex - firstSentenceIndex
-        : 0;
-    void (async () => {
-      let playbackErrorReported = false;
-      try {
-        await speakStepLines({
-          firstSentenceIndex,
-          isCancelled,
-          onPlaybackError: (error) => {
-            if (!playbackErrorReported) {
-              playbackErrorReported = true;
-              logger.warn("Guided narration playback failed", error);
-              if (!isCancelled()) {
-                toast.error(
-                  "Narration audio couldn't play. You can keep reading or try again."
-                );
+    } else if (activeStep !== undefined) {
+      // oxlint-disable-next-line react/set-state-in-effect -- resetting the reading position on a step change is the point
+      setStepProgress(0);
+      narrationGenerationRef.current += 1;
+      const generation = narrationGenerationRef.current;
+
+      const isCancelled = () =>
+        generation !== narrationGenerationRef.current;
+
+      const stepSentences = narrationSentences(
+        steps[stepIndex]?.narration ?? ""
+      );
+
+      const firstSentenceIndex = stepSentenceOffsets[stepIndex] ?? 0;
+      const nextGlobalSentenceIndex = nextSentenceToSpeakRef.current;
+
+      const startSentenceIndex =
+        nextGlobalSentenceIndex !== null &&
+        nextGlobalSentenceIndex >= firstSentenceIndex &&
+        nextGlobalSentenceIndex <= firstSentenceIndex + stepSentences.length
+          ? nextGlobalSentenceIndex - firstSentenceIndex
+          : 0;
+
+      void (async () => {
+        let playbackErrorReported = false;
+
+        try {
+          await speakStepLines({
+            firstSentenceIndex,
+            isCancelled,
+            onPlaybackError: (error) => {
+              if (!playbackErrorReported) {
+                playbackErrorReported = true;
+                logger.warn("Guided narration playback failed", error);
+
+                if (!cancelled && !isCancelled()) {
+                  toast.error(
+                    "Narration audio couldn't play. You can keep reading or try again."
+                  );
+                }
               }
-            }
-          },
-          onSentenceFinished: (nextIndex) => {
-            nextSentenceToSpeakRef.current = nextIndex;
-          },
-          onProgress: (percent) => {
-            if (!isCancelled()) {
-              setStepProgress(percent);
-            }
-          },
-          onSentenceLit: (globalSentenceIndex) => {
-            setNarratedSentenceIndex(globalSentenceIndex);
-          },
-          onUtteranceReady: (globalSentenceIndex, durationMs) => {
-            sentenceDurationsRef.current.set(globalSentenceIndex, durationMs);
-          },
-          play: (utterance) =>
-            getNarrationChannel().play(utterance.cacheKey, utterance.wav),
-          sentences: stepSentences,
-          startSentenceIndex,
-          nextStepSentence:
-            stepIndex < steps.length - 1
-              ? narrationSentences(steps[stepIndex + 1]?.narration ?? "")[0]
-              : undefined,
-          speakFallbackMs:
-            guidedStepDurationMs(activeStep) /
-            Math.max(stepSentences.length, 1),
-          synthesize: (text) =>
-            getOrSynthesizeUtterance(text, voicePreferences, "foreground"),
-        });
-      } catch (error: unknown) {
-        if (!isCancelled()) {
-          logger.error("Guided narration failed", error);
-          toast.error(
-            "Narration stopped unexpectedly. You can retry or continue reading."
-          );
+            },
+            onSentenceFinished: (nextIndex) => {
+              nextSentenceToSpeakRef.current = nextIndex;
+            },
+            onProgress: (percent) => {
+              if (!cancelled && !isCancelled()) {
+                setStepProgress(percent);
+              }
+            },
+            onSentenceLit: (globalSentenceIndex) => {
+              setNarratedSentenceIndex(globalSentenceIndex);
+            },
+            onUtteranceReady: (globalSentenceIndex, durationMs) => {
+              sentenceDurationsRef.current.set(globalSentenceIndex, durationMs);
+            },
+            play: async (utterance) => {
+              await getNarrationChannel().play(
+                utterance.cacheKey,
+                utterance.wav
+              );
+            },
+            sentences: stepSentences,
+            startSentenceIndex,
+            nextStepSentence:
+              stepIndex < steps.length - 1
+                ? narrationSentences(steps[stepIndex + 1]?.narration ?? "")[0]
+                : undefined,
+            speakFallbackMs:
+              guidedStepDurationMs(activeStep) /
+              Math.max(stepSentences.length, 1),
+            synthesize: async (text) =>
+              await getOrSynthesizeUtterance(
+                text,
+                voicePreferences,
+                "foreground"
+              ),
+          });
+        } catch (error: unknown) {
+          if (!cancelled && !isCancelled()) {
+            logger.error("Guided narration failed", error);
+            toast.error(
+              "Narration stopped unexpectedly. You can retry or continue reading."
+            );
+            setIsPlaying(false);
+          }
+        }
+
+        if (cancelled || isCancelled()) {
+          return;
+        }
+
+        setStepProgress(100);
+
+        if (stepIndex < steps.length - 1) {
+          narrationLog("step complete -> next step");
+          playInteractionCue("navigate", { emphasis: "subtle" });
+          setStepIndex((currentStepIndex) => currentStepIndex + 1);
+        } else {
+          narrationLog("lesson narration finished");
           setIsPlaying(false);
         }
-      }
-      if (isCancelled()) {
-        return;
-      }
-      setStepProgress(100);
-      if (stepIndex < steps.length - 1) {
-        narrationLog("step complete -> next step");
-        // Institute-style animation sound: a soft blip marks the transition.
-        playInteractionCue("navigate", { emphasis: "subtle" });
-        setStepIndex(stepIndex + 1);
-      } else {
-        narrationLog("lesson narration finished");
-        setIsPlaying(false);
-      }
-    })();
+      })();
+    }
+
     return () => {
+      cancelled = true;
       narrationGenerationRef.current += 1;
       stopActiveNarration("narration loop restarted");
     };
@@ -641,7 +656,6 @@ export function GuidedExplanationPlayer(props: {
     getNarrationChannel,
   ]);
 
-  // Keep the lit sentence in view.
   const transcriptRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     transcriptRef.current
@@ -657,84 +671,78 @@ export function GuidedExplanationPlayer(props: {
       visual: { kind: "markdown", source: "" },
     } satisfies GuidedExplanationStep);
 
-  // Consecutive code steps keep the same stage mounted, so the stage can morph
-  // its lines (survivors spring to new slots, new lines blur in, removed lines
-  // fade out) instead of the whole excerpt remounting. Figure steps share one
-  // mounted frame too and only post their pose into it. Only a language change
-  // or a move between visual kinds re-keys the stage and plays the wrapper
-  // transition.
   let currentStageKey = `step:${stepIndex}`;
+
   if (currentStep.visual.kind === "code") {
     currentStageKey = `code:${currentStep.visual.language ?? ""}`;
   } else if (currentStep.visual.kind === "figure") {
     currentStageKey = "figure";
   }
 
-  // Long narrations are broken into sub-lesson modules - contiguous step
-  // groups kept short enough that the transcript never grows tall enough to
-  // need heavy wheel scrolling. Playback crosses module boundaries on its
-  // own as steps advance.
   const transcriptModules = useMemo(() => {
     const modules: TranscriptModule[] = [];
     let moduleStartStep = 0;
     let moduleCharacters = 0;
+
     for (const [stepIdx, step] of steps.entries()) {
       moduleCharacters += step.narration.length;
+
       if (moduleCharacters >= 900 && stepIdx + 1 < steps.length) {
         modules.push({ endStep: stepIdx + 1, startStep: moduleStartStep });
         moduleStartStep = stepIdx + 1;
         moduleCharacters = 0;
       }
     }
+
     modules.push({ endStep: steps.length, startStep: moduleStartStep });
+
     return modules;
   }, [steps]);
+
   const activeModule =
     transcriptModules.find(
       (module) => stepIndex >= module.startStep && stepIndex < module.endStep
     ) ??
     transcriptModules[0] ??
     EMPTY_TRANSCRIPT_MODULE;
+
   const activeModuleIndex = transcriptModules.indexOf(activeModule);
   const previousModule = transcriptModules[activeModuleIndex - 1];
   const nextModule = transcriptModules[activeModuleIndex + 1];
 
-  // Fill the distant lesson tail only while paused. During playback, the
-  // audio loop synthesizes the current line and one line ahead (including
-  // across a step boundary); bulk work used to queue ahead of lines the
-  // learner was waiting to hear.
   useEffect(() => {
+    let cancelled = false;
+
     if (
-      !shouldPrefetchLessonVoice({
+      shouldPrefetchLessonVoice({
         isEnabled: voicePreferences.enabled,
         isPlaying,
       })
     ) {
-      return;
-    }
-    let cancelled = false;
-    // The active step is spoken live and the next step's first sentence is
-    // looked ahead by `speakStepLines`; do not enqueue either as background.
-    const firstBackgroundStep = stepIndex + 2;
-    const sentenceQueue = transcriptSentences
-      .filter((sentence) => sentence.stepIndex >= firstBackgroundStep)
-      .map((sentence) => sentence.text);
-    void (async () => {
-      for (const sentenceText of sentenceQueue) {
-        if (cancelled) {
-          return;
+      const firstBackgroundStep = stepIndex + 2;
+      const sentenceQueue: string[] = [];
+
+      for (const sentence of transcriptSentences) {
+        if (sentence.stepIndex >= firstBackgroundStep) {
+          sentenceQueue.push(sentence.text);
         }
-        // Sequential on purpose: synthesis is the same queued engine the
-        // narration loop rides, so order matters and parallel calls would
-        // thrash the cache queue.
-        // oxlint-disable-next-line no-await-in-loop
-        await getOrSynthesizeUtterance(
-          sentenceText,
-          voicePreferences,
-          "background"
-        );
       }
-    })();
+
+      void Promise.all(
+        sentenceQueue.map(async (sentenceText) => {
+          if (cancelled) {
+            return;
+          }
+
+          await getOrSynthesizeUtterance(
+            sentenceText,
+            voicePreferences,
+            "background"
+          );
+        })
+      );
+    }
+
     return () => {
       cancelled = true;
     };
@@ -750,7 +758,7 @@ export function GuidedExplanationPlayer(props: {
         <div className="flex items-center justify-between gap-3 px-6 pt-4">
           <p className="section-label">Transcript</p>
           {transcriptModules.length > 1 ? (
-            <p className="text-muted-foreground font-mono text-[11px] tabular-nums">
+            <p className="text-muted-foreground font-mono text-xs tabular-nums">
               {`${activeModuleIndex + 1}/${transcriptModules.length}`}
             </p>
           ) : null}
@@ -759,9 +767,7 @@ export function GuidedExplanationPlayer(props: {
           className="min-h-0 flex-1 overflow-y-auto overscroll-none px-6 pt-3 pb-6"
           ref={transcriptRef}
         >
-          {/* Only the active sub-lesson module is on the page; the rest are
-           * reached through the continuar buttons below. */}
-          <p className="text-[15px] leading-7">
+          <p className="text-base leading-7">
             {transcriptSentences.map((sentence, sentenceRefIndex) => {
               if (
                 sentence.stepIndex < activeModule.startStep ||
@@ -769,20 +775,21 @@ export function GuidedExplanationPlayer(props: {
               ) {
                 return null;
               }
+
               const isPast = sentenceRefIndex < activeSentenceIndex;
               const isActive = sentenceRefIndex === activeSentenceIndex;
+
               const { active, after, before } = splitAroundActiveWord(
                 sentence,
                 isActive ? activeWordIndex : null
               );
+
               return (
                 <span key={sentenceRefIndex}>
                   <button
                     aria-current={isActive || undefined}
                     className={`${transcriptSentenceClass(isPast, isActive)} inline`}
                     data-transcript-sentence={sentenceRefIndex}
-                    // Prose segments stay out of tab order on purpose:
-                    // arrow keys already seek steps.
                     onClick={() => {
                       goToStep(sentence.stepIndex);
                     }}
@@ -813,8 +820,6 @@ export function GuidedExplanationPlayer(props: {
           </p>
         </div>
         {transcriptModules.length > 1 ? (
-          // Fixed footer below the scroll area: the pager never drifts
-          // with content length.
           <div className="border-border/70 border-t px-6 py-3">
             <div className="flex items-center justify-center gap-2">
               <button
@@ -850,15 +855,13 @@ export function GuidedExplanationPlayer(props: {
     </aside>
   );
 
-  // Code walkthroughs and figures use the full pane width: long excerpts keep
-  // their natural line length and figures get room to breathe instead of being
-  // squeezed into the prose column.
   const stageContentClass =
     currentStep.visual.kind === "code" || currentStep.visual.kind === "figure"
       ? "flex w-full flex-1 flex-col"
       : "mx-auto flex w-full max-w-5xl flex-1 flex-col";
 
   let stageHeaderLabel = "Notes";
+
   if (currentStep.visual.kind === "code") {
     stageHeaderLabel = currentStep.visual.language ?? "Code";
   } else if (currentStep.visual.kind === "figure") {
@@ -866,6 +869,7 @@ export function GuidedExplanationPlayer(props: {
   }
 
   let stageBody: ReactElement;
+
   if (currentStep.visual.kind === "code") {
     stageBody = (
       <Suspense fallback={<GuidedStageLoadingFallback />}>
@@ -901,12 +905,16 @@ export function GuidedExplanationPlayer(props: {
     );
   }
 
+  const progressStyle: GuidedProgressStyle = {
+    "--guided-progress-width": `${Math.min(stepProgress, 100)}%`,
+  };
+
   const stageAndControls = (
     <div className="flex min-h-0 flex-1 flex-col lg:overflow-hidden">
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-none scroll-smooth p-6">
         <div className={stageContentClass}>
           <AnimatePresence custom={stepDirection} initial={false} mode="wait">
-            <motion.div
+            <m.div
               animate="center"
               className="flex flex-1 flex-col"
               custom={stepDirection}
@@ -926,7 +934,7 @@ export function GuidedExplanationPlayer(props: {
                 </p>
               </div>
               <div className="flex flex-1 flex-col">{stageBody}</div>
-            </motion.div>
+            </m.div>
           </AnimatePresence>
         </div>
       </div>
@@ -934,8 +942,8 @@ export function GuidedExplanationPlayer(props: {
       <div className="border-border/70 border-t px-6 pt-4 pb-2">
         <div className="bg-muted mx-auto mb-3 h-1 w-full max-w-5xl overflow-hidden rounded-full">
           <div
-            className="bg-brand h-full rounded-full transition-[width] duration-150 ease-linear"
-            style={{ width: `${Math.min(stepProgress, 100)}%` }}
+            className="guided-progress-fill bg-brand h-full rounded-full"
+            style={progressStyle}
           />
         </div>
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3">
@@ -943,7 +951,6 @@ export function GuidedExplanationPlayer(props: {
             {playbackControl === "finished" ? (
               <Button
                 aria-label="Replay explanation"
-                className="gap-1.5 pr-3 pl-2.5"
                 onClick={replayFromStart}
                 size="sm"
               >
@@ -1021,51 +1028,43 @@ export function GuidedExplanationPlayer(props: {
 
       <AnimatePresence initial={false}>
         {showUpNext ? (
-          <motion.div
-            animate={{ height: "auto" }}
+          <m.div
+            animate={{ opacity: 1, y: 0 }}
             className="overflow-hidden"
-            exit={{ height: 0 }}
-            initial={{ height: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: 16 }}
             transition={
               prefersReducedMotion
                 ? { duration: 0.01 }
-                : { duration: 0.7, ease: "easeOut" }
+                : { delay: 0.1, duration: 0.5, ease: "easeOut" }
             }
           >
-            <motion.div
-              animate={{ opacity: 1, y: 0 }}
-              initial={{ opacity: 0, y: 16 }}
-              transition={
-                prefersReducedMotion
-                  ? { duration: 0.01 }
-                  : { delay: 0.1, duration: 0.5, ease: "easeOut" }
-              }
-            >
-              <div className="mx-auto w-full max-w-5xl px-6 pb-6">
-                <LessonCompletionControls
-                  className="mt-2"
-                  completed={props.completed}
-                  courseId={props.courseId}
-                  lessonId={props.lessonId}
-                  nextLessonId={props.nextLessonId}
-                  nextLessonTitle={props.nextLessonTitle}
-                  onGoToLesson={props.onGoToLesson}
-                />
-              </div>
-            </motion.div>
-          </motion.div>
+            <div className="mx-auto w-full max-w-5xl px-6 pb-6">
+              <LessonCompletionControls
+                className="mt-2"
+                completed={props.completed}
+                courseId={props.courseId}
+                lessonId={props.lessonId}
+                nextLessonId={props.nextLessonId}
+                nextLessonTitle={props.nextLessonTitle}
+                onGoToLesson={props.onGoToLesson}
+              />
+            </div>
+          </m.div>
         ) : null}
       </AnimatePresence>
     </div>
   );
 
   return (
-    <div
-      className="grid h-full min-h-0 flex-1 lg:grid-cols-[minmax(300px,380px)_1fr] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden"
-      ref={playerRef}
-    >
-      {transcript}
-      {stageAndControls}
-    </div>
+    <LazyMotion features={domAnimation}>
+      <div
+        className="grid h-full min-h-0 flex-1 lg:grid-cols-[minmax(300px,380px)_1fr] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden"
+        ref={playerRef}
+      >
+        {transcript}
+        {stageAndControls}
+      </div>
+    </LazyMotion>
   );
 }

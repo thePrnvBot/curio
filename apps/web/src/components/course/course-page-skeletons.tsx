@@ -1,9 +1,8 @@
 import { Button } from "@curio/ui/components/button";
 import { Skeleton } from "@curio/ui/components/skeleton";
 import { Link } from "@tanstack/react-router";
-import type { ReactElement } from "react";
 
-export function LessonContentSkeleton(): ReactElement {
+export function LessonContentSkeleton() {
   return (
     <div aria-busy="true" className="space-y-4">
       <output className="sr-only">Loading lesson…</output>
@@ -15,12 +14,12 @@ export function LessonContentSkeleton(): ReactElement {
         <Skeleton className="h-4 w-4/5" />
         <Skeleton className="h-4 w-2/3" />
       </div>
-      <Skeleton className="mt-6 aspect-video w-full rounded-xl" />
+      <Skeleton className="mt-6 aspect-video w-full" rounding="xl" />
     </div>
   );
 }
 
-export function CoursePageSkeleton(): ReactElement {
+export function CoursePageSkeleton() {
   return (
     <div
       aria-busy="true"
@@ -54,11 +53,11 @@ export function MissingCourseNotice(props: {
   isRetrying?: boolean;
   onRetry?: (() => void) | undefined;
   title: string;
-}): ReactElement {
+}) {
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center px-6">
       <div className="max-w-md text-center">
-        <h1 className="text-[22px] font-semibold">
+        <h1 className="text-2xl font-semibold">
           {props.title}
         </h1>
         <p className="text-muted-foreground mt-2 text-sm">

@@ -4,10 +4,10 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 
+import { SectionHeader } from "@/components/page-layout";
 import { playInteractionCue } from "@/utils/sound";
 import { useTRPC } from "@/utils/trpc";
 
-import { SectionHeader } from "./section-shared";
 import type { CourseBadgeView } from "./section-shared";
 
 /** Earned medal row, or an invite to earn the first one. The pencil at the
@@ -24,7 +24,7 @@ export function BadgeShowcaseSection({
   const [isEditing, setIsEditing] = useState(false);
   const deleteBadge = useMutation(trpc.courses.deleteBadge.mutationOptions());
 
-  function removeBadge(badgeId: string, badgeLabel: string): void {
+  function removeBadge(badgeId: string, badgeLabel: string) {
     deleteBadge.mutate(
       { badgeId },
       {
@@ -37,7 +37,7 @@ export function BadgeShowcaseSection({
           });
           playInteractionCue("close", { emphasis: "strong" });
           toast.success(`Badge "${badgeLabel}" removed`);
-          // Nothing left to edit: drop out of edit mode.
+
           if (badges.length <= 1) {
             setIsEditing(false);
           }
@@ -71,7 +71,6 @@ export function BadgeShowcaseSection({
                   onClick={() => {
                     removeBadge(badge.id, badge.label);
                   }}
-                  title={`Delete badge ${badge.label}`}
                   type="button"
                 >
                   <XIcon aria-hidden="true" className="size-3.5" />

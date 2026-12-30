@@ -6,7 +6,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@curio/ui/components/alert-dialog";
 import { Badge } from "@curio/ui/components/badge";
 import { Button } from "@curio/ui/components/button";
@@ -14,19 +13,19 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { LoaderIcon, Share2Icon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
-import type { ReactElement } from "react";
 import { toast } from "sonner";
 
 import { ProgressFromZero } from "@/components/animated-progress";
+import { SectionHeader } from "@/components/page-layout";
 import { playInteractionCue } from "@/utils/sound";
 import { useTRPC } from "@/utils/trpc";
 
 import { CourseCardArt } from "./course-card-art";
-import { progressPercent, SectionHeader } from "./section-shared";
+import { progressPercent } from "./section-shared";
 import type { CourseSummaryView } from "./section-shared";
 
 const cardActionButtonClass =
-  "bg-background/90 text-muted-foreground hover:text-foreground hover:border-foreground/20 hover:bg-background rounded-md border p-1.5 shadow-xs backdrop-blur-sm transition-[color,border-color,background-color] duration-150";
+  "bg-background/90 text-muted-foreground hover:text-foreground hover:border-foreground/20 hover:bg-background rounded-md border p-1.5 shadow-xs backdrop-blur-sm transition duration-150";
 
 /** Share + delete icon buttons, pinned to the card's bottom-right corner.
  * Sits outside the card link so the nested-element rules stay clean. */
@@ -36,7 +35,7 @@ export function CardActions({
 }: {
   courseId: string;
   title: string;
-}): ReactElement {
+}) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const [isSharing, setIsSharing] = useState(false);
@@ -44,24 +43,26 @@ export function CardActions({
 
   const deleteCourse = useMutation(trpc.courses.delete.mutationOptions());
 
-  async function shareCourse(): Promise<void> {
+  async function shareCourse() {
     const shareUrl = `${window.location.origin}/courses/${courseId}`;
-    // Native share sheet where available (mobile); clipboard otherwise.
-    if (typeof navigator.share === "function") {
+
+    if (navigator.share !== undefined) {
       setIsSharing(true);
+
       try {
         await navigator.share({ title, url: shareUrl });
         setIsSharing(false);
+
         return;
       } catch (shareError: unknown) {
         setIsSharing(false);
-        // A dismissed share sheet is not a fallback signal; only copy when
-        // sharing genuinely failed.
+
         if (shareError instanceof Error && shareError.name === "AbortError") {
           return;
         }
       }
     }
+
     try {
       await navigator.clipboard.writeText(shareUrl);
       playInteractionCue("success", { emphasis: "subtle" });
@@ -71,7 +72,7 @@ export function CardActions({
     }
   }
 
-  function confirmDelete(): void {
+  function confirmDelete() {
     deleteCourse.mutate(
       { courseId },
       {
@@ -112,23 +113,25 @@ export function CardActions({
             playInteractionCue("tap", { emphasis: "subtle" });
             void shareCourse();
           }}
-          title="Share course"
           type="button"
         >
           <Share2Icon className="size-4" aria-hidden="true" />
         </button>
-        <AlertDialogTrigger
+        <button
           aria-label={`Delete ${title}`}
           className={deleteButtonClass}
           disabled={deleteCourse.isPending}
-          title="Delete course"
+          onClick={() => {
+            setConfirmOpen(true);
+          }}
+          type="button"
         >
           {deleteCourse.isPending ? (
             <LoaderIcon className="size-4 animate-spin" aria-hidden="true" />
           ) : (
             <Trash2Icon className="size-4" aria-hidden="true" />
           )}
-        </AlertDialogTrigger>
+        </button>
       </div>
 
       <AlertDialogContent>
@@ -173,9 +176,10 @@ function CourseCard({
 }) {
   const isActive = active;
   const percent = progressPercent(course);
+
   return (
     <div
-      className="group surface-card hover:border-foreground/15 relative w-full overflow-hidden transition-[border-color] duration-200 ease-out"
+      className="group surface-card hover:border-foreground/15 relative w-full overflow-hidden transition duration-200 ease-out"
       key={course.id}
     >
       <Link
@@ -189,7 +193,7 @@ function CourseCard({
         </div>
         <div className="p-4">
           <div className="flex items-start justify-between gap-3">
-            <span className="block truncate text-[13px] font-medium">
+            <span className="block truncate text-sm font-medium">
               {course.title}
             </span>
             {isActive ? <Badge variant="brand">In progress</Badge> : null}

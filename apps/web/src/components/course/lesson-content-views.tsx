@@ -4,7 +4,6 @@ import { MessageResponse } from "@curio/ui/components/ai-elements/message";
 import { Button } from "@curio/ui/components/button";
 import { CheckIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { ReactElement } from "react";
 
 import { toEmbeddableVideo } from "./lesson-video";
 
@@ -29,7 +28,7 @@ function LessonEmptyView({
   emptyState,
 }: {
   emptyState: LessonEmptyState;
-}): ReactElement {
+}) {
   if (emptyState.reason === "generating") {
     return (
       <div className="surface-card flex flex-col items-center gap-1.5 p-6 text-center">
@@ -47,6 +46,7 @@ function LessonEmptyView({
       </div>
     );
   }
+
   if (emptyState.reason === "queue-failed") {
     return (
       <div className="surface-card flex flex-col items-center gap-1.5 p-6 text-center">
@@ -67,6 +67,7 @@ function LessonEmptyView({
       </div>
     );
   }
+
   if (emptyState.reason === "generation-failed") {
     return (
       <div className="surface-card flex flex-col items-center gap-1.5 p-6 text-center">
@@ -88,6 +89,7 @@ function LessonEmptyView({
       </div>
     );
   }
+
   if (emptyState.reason === "stalled") {
     return (
       <div className="surface-card flex flex-col items-center gap-1.5 p-6 text-center">
@@ -109,6 +111,7 @@ function LessonEmptyView({
       </div>
     );
   }
+
   return (
     <div className="surface-card p-6 text-center">
       <p className="font-medium">This lesson has no content yet</p>
@@ -128,7 +131,7 @@ interface RecapQuestion {
 }
 
 const OPTION_BASE_CLASS =
-  "flex w-full min-w-0 items-start justify-between gap-3 rounded-lg border px-3.5 py-3 text-left text-[13px] leading-6 transition-colors duration-150";
+  "flex w-full min-w-0 items-start justify-between gap-3 rounded-lg border px-3.5 py-3 text-left text-sm leading-6 transition-colors duration-150";
 
 function optionClass({
   checked: isChecked,
@@ -138,16 +141,19 @@ function optionClass({
   checked: boolean;
   isPicked: boolean;
   isAnswer: boolean;
-}): string {
+}) {
   if (isChecked) {
     if (isAnswer) {
       return `${OPTION_BASE_CLASS} border-brand/40 bg-brand/10 text-foreground`;
     }
+
     if (isPicked) {
       return `${OPTION_BASE_CLASS} border-destructive/50 bg-destructive/5 text-destructive`;
     }
+
     return `${OPTION_BASE_CLASS} text-muted-foreground`;
   }
+
   return isPicked
     ? `${OPTION_BASE_CLASS} border-brand/40 bg-brand/10 text-foreground`
     : `${OPTION_BASE_CLASS} text-foreground hover:border-foreground/20 hover:bg-muted/50`;
@@ -165,31 +171,30 @@ function recapStatusText({
   checked: boolean;
   correctCount: number;
   questionCount: number;
-}): string {
+}) {
   if (checked) {
     if (allCorrect) {
       return "All correct - move on when ready.";
     }
+
     return `${correctCount} of ${questionCount} correct`;
   }
+
   if (allAnswered) {
     return `${questionCount} question${
       questionCount === 1 ? "" : "s"
     } answered - ready to check`;
   }
+
   return "Pick an option for every question";
 }
 
-function RecapExerciseView(props: {
-  questions: readonly RecapQuestion[];
-}): ReactElement {
-  // Picked option index per question (undefined until answered)
+function RecapExerciseView(props: { questions: readonly RecapQuestion[] }) {
   const [pickedOptions, setPickedOptions] = useState<
     Record<number, number | undefined>
   >({});
+
   const [checked, setChecked] = useState(false);
-  // Set by the "Check answers" button so the score summary takes focus once
-  // the radios become disabled — without this, focus silently drops to <body>.
   const focusSummaryRef = useRef(false);
   const statusTextRef = useRef<HTMLOutputElement | null>(null);
 
@@ -200,18 +205,29 @@ function RecapExerciseView(props: {
     }
   }, [checked]);
 
-  const allAnswered = props.questions.every(
-    (_question, questionIndex) => pickedOptions[questionIndex] !== undefined
-  );
+  let allAnswered = true;
+
+  for (
+    let questionIndex = 0;
+    questionIndex < props.questions.length;
+    questionIndex += 1
+  ) {
+    if (pickedOptions[questionIndex] === undefined) {
+      allAnswered = false;
+      break;
+    }
+  }
+
   const correctCount = checked
     ? props.questions.filter(
         (question, questionIndex) =>
           pickedOptions[questionIndex] === question.answerIndex
       ).length
     : 0;
+
   const allCorrect = checked && correctCount === props.questions.length;
 
-  function resetAnswers(): void {
+  function resetAnswers() {
     setPickedOptions({});
     setChecked(false);
   }
@@ -229,6 +245,7 @@ function RecapExerciseView(props: {
       {props.questions.map((question, questionIndex) => {
         const pickedOption = pickedOptions[questionIndex];
         const isPickedCorrect = pickedOption === question.answerIndex;
+
         return (
           <section
             aria-labelledby={`recap-question-${questionIndex}`}
@@ -364,7 +381,7 @@ export function LessonContentView(props: {
     readonly position: number;
     readonly title: string;
   };
-}): ReactElement | null {
+}) {
   const {
     lesson: { content },
   } = props;
@@ -381,32 +398,32 @@ export function LessonContentView(props: {
     case "animation": {
       return (
         <div className="space-y-6">
-          <div className="text-[15px] leading-7 [&_p]:my-4">
+          <div className="text-base leading-7 [&_p]:my-4">
             <MessageResponse>{content.body}</MessageResponse>
           </div>
           <iframe
-            className="bg-background w-full rounded-xl border"
+            className="lesson-animation-frame bg-background w-full rounded-xl border"
             sandbox="allow-scripts allow-forms"
             srcDoc={content.html}
-            style={{ height: 420 }}
             title="Interactive animation"
           />
         </div>
       );
     }
+
     case "cards": {
       return (
         <div className="space-y-6">
           {content.body !== undefined && (
-            <div className="text-[15px] leading-7 [&_p]:my-4">
+            <div className="text-base leading-7 [&_p]:my-4">
               <MessageResponse>{content.body}</MessageResponse>
             </div>
           )}
           <div className="grid gap-4 sm:grid-cols-2">
             {content.cards.map((card) => (
               <div className="surface-card p-5" key={card.title}>
-                <p className="text-[13px] font-medium">{card.title}</p>
-                <div className="text-muted-foreground mt-2 text-[13px] leading-6">
+                <p className="text-sm font-medium">{card.title}</p>
+                <div className="text-muted-foreground mt-2 text-sm leading-6">
                   <MessageResponse>{card.body}</MessageResponse>
                 </div>
               </div>
@@ -415,14 +432,17 @@ export function LessonContentView(props: {
         </div>
       );
     }
+
     case "recap": {
       return <RecapExerciseView questions={content.questions} />;
     }
+
     case "video": {
       const video =
         content.videoUrl === undefined
           ? null
           : toEmbeddableVideo(content.videoUrl);
+
       return (
         <div className="space-y-6">
           {video?.kind === "file" && (
@@ -446,12 +466,17 @@ export function LessonContentView(props: {
               title="Lesson video"
             />
           )}
-          <div className="text-[15px] leading-7 [&_p]:my-4">
+          <div className="text-base leading-7 [&_p]:my-4">
             <MessageResponse>{content.body}</MessageResponse>
           </div>
         </div>
       );
     }
+
+    case "guided-explanation": {
+      return null;
+    }
+
     default: {
       return null;
     }

@@ -26,8 +26,8 @@ function EmptyStateCard({
         {icon}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-[13px] font-medium">{title}</p>
-        <p className="text-muted-foreground mt-1 max-w-lg text-[13px] leading-6">
+        <p className="text-sm font-medium">{title}</p>
+        <p className="text-muted-foreground mt-1 max-w-lg text-sm leading-6">
           {description}
         </p>
       </div>
@@ -74,8 +74,8 @@ export function EmptyBadgeShowcase() {
           <SparklesIcon className="size-4" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-medium">No badges yet</p>
-          <p className="text-muted-foreground mt-1 max-w-lg text-[13px] leading-6">
+          <p className="text-sm font-medium">No badges yet</p>
+          <p className="text-muted-foreground mt-1 max-w-lg text-sm leading-6">
             Earn your first badge by completing lessons from a course.
           </p>
         </div>

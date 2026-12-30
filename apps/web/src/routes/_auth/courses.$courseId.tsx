@@ -36,41 +36,36 @@ import { playInteractionCue } from "@/utils/sound";
 import { useTRPC } from "@/utils/trpc";
 
 import { courseNeedsContentPolling, isCourseNotFoundError } from "./-course-page";
+import type { CourseQueryFailure } from "./-course-page";
 
-// `lesson` is kept only when it's a non-empty string; anything else (missing,
-// empty, or a non-string value) falls back to undefined so the route picks the
-// initial lesson itself.
 const courseSearchSchema = z.object({
-  lesson: z.preprocess(
-    (value) =>
-      typeof value === "string" && value.length > 0 ? value : undefined,
-    z.string().min(1).optional()
-  ),
+  lesson: z.preprocess((value) => {
+    const parsed = z.string().safeParse(value);
+
+    return parsed.success && parsed.data.length > 0
+      ? parsed.data
+      : undefined;
+  }, z.string().min(1).optional()),
 });
 
 export const Route = createFileRoute("/_auth/courses/$courseId")({
-  component: CoursePageRoute,
-  // Resolve the course once for both the head and the page's query cache, so
-  // the structure is not fetched twice on navigation. Failures return null
-  // instead of throwing: the page renders its own missing-course notice from
-  // the cached query error.
+  validateSearch: courseSearchSchema,
   loader: async ({ context, params }) => {
     try {
-      const courseDetail = await context.queryClient.ensureQueryData(
+      const courseDetail = await context.queryClient.query(
         context.trpc.courses.get.queryOptions({ courseId: params.courseId })
       );
+
       return { courseDetail };
     } catch {
       return { courseDetail: null };
     }
   },
-  // The course's title and description feed the document head; a lookup
-  // failure leaves the generic title and the page's own notice intact.
+  component: CoursePageRoute,
   head: ({ loaderData }) => {
     const course = loaderData?.courseDetail?.course;
     const description = course?.description ?? "";
-    // createRouteHead builds the head function; call it through so the
-    // router receives the head object itself, not the function.
+
     return createRouteHead({
       description:
         description === ""
@@ -79,9 +74,7 @@ export const Route = createFileRoute("/_auth/courses/$courseId")({
       title: course?.title ?? "Course",
     })();
   },
-  // Skeleton over the orb while the course structure resolves on navigation
   pendingComponent: () => <CoursePageSkeleton />,
-  validateSearch: courseSearchSchema,
 });
 
 interface LessonLike {
@@ -110,31 +103,28 @@ const LESSON_KIND_LABELS: Record<CourseLessonKind, string> = {
 
 const EMPTY_SECTIONS: readonly CourseSidebarSection[] = [];
 
-/** The server now carries the typed lesson-kind union, so no runtime re-parse
- * is needed; unknown legacy values are normalized in the API layer. */
-function lessonKindLabel(kind: CourseLessonKind): string {
+function lessonKindLabel(kind: CourseLessonKind) {
   return LESSON_KIND_LABELS[kind];
 }
 
-/** The single lesson the reader currently has open: first incomplete lesson,
- * falling back to the last lesson of the course. */
 function pickInitialLesson(
   sections: readonly { lessons: readonly LessonLike[] }[]
-): string | null {
+) {
   const allLessons = sections.flatMap((section) => section.lessons);
   const firstIncomplete = allLessons.find((lesson) => !lesson.completed);
+
   return firstIncomplete?.id ?? allLessons.at(-1)?.id ?? null;
 }
 
-/** Screen-reader status for a lesson row: the check circle is decorative, so
- * the words carry the state. Empty means no status worth announcing. */
-function lessonScreenReaderStatus(lesson: LessonLike): string {
+function lessonScreenReaderStatus(lesson: LessonLike) {
   if (lesson.completed) {
     return "Completed";
   }
+
   if (!lesson.hasContent) {
     return lesson.generationFailed ? "Generation failed" : "Queued";
   }
+
   return "";
 }
 
@@ -150,6 +140,7 @@ function LessonListButton({
   selectedLessonId: string | null;
 }) {
   const isActive = lesson.id === selectedLessonId;
+
   return (
     <button
       aria-current={isActive ? "page" : undefined}
@@ -159,17 +150,17 @@ function LessonListButton({
           : "hover:bg-accent text-muted-foreground hover:text-foreground focus-visible:ring-ring flex w-full flex-col gap-1 rounded-md px-2 py-1.5 text-left transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none"
       }
       onClick={() => {
-        // Direction-aware cue: going up the course reads "back", going
-        // down reads "forward".
         const nextIndex = flatLessons.findIndex(
           (flatLesson) => flatLesson.id === lesson.id
         );
+
         const currentIndex =
           selectedLessonId === null
             ? -1
             : flatLessons.findIndex(
                 (flatLesson) => flatLesson.id === selectedLessonId
               );
+
         playInteractionCue("select", {
           direction: currentIndex > nextIndex ? "back" : "forward",
           emphasis: "subtle",
@@ -189,16 +180,14 @@ function LessonListButton({
         >
           {lesson.completed && <CheckIcon className="size-3" />}
         </span>
-        <span className="min-w-0 flex-1 truncate text-[13px] leading-5">
+        <span className="min-w-0 flex-1 truncate text-sm leading-5">
           {lesson.title}
         </span>
-        {/* The check circle is decorative; screen readers get the status
-          in words instead. */}
         {lessonScreenReaderStatus(lesson) === "" ? null : (
           <span className="sr-only">{lessonScreenReaderStatus(lesson)}</span>
         )}
       </span>
-      <span className="text-muted-foreground pl-6 text-[11px] leading-4">
+      <span className="text-muted-foreground pl-6 text-xs leading-4">
         {lessonKindLabel(lesson.kind)}
         {!lesson.hasContent && (
           <span aria-hidden="true">
@@ -259,7 +248,7 @@ function CourseSidebar({
           </Button>
         </div>
         <div>
-          <h1 className="text-[16px] leading-snug font-semibold">
+          <h1 className="text-base leading-snug font-semibold">
             {course.title}
           </h1>
           <div className="text-muted-foreground mt-1.5 flex items-baseline justify-between gap-3 text-xs">
@@ -367,6 +356,7 @@ function LessonMainContent({
         </div>
       );
     }
+
     return (
       <output className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
         <LoaderCircleIcon
@@ -418,7 +408,7 @@ function LessonMainContent({
           <p className="section-label mb-2.5">
             {lessonKindLabel(lessonData.kind)} · Lesson {lessonData.position}
           </p>
-          <h2 className="text-[30px] leading-[1.15] font-semibold text-balance">
+          <h2 className="text-3xl leading-tight font-semibold text-balance">
             {lessonData.title}
           </h2>
         </header>
@@ -441,11 +431,12 @@ function CourseQueryError({
   isRetrying,
   onRetry,
 }: {
-  error: unknown;
+  error: CourseQueryFailure | null;
   isRetrying: boolean;
   onRetry: () => void;
 }) {
   const courseIsMissing = isCourseNotFoundError(error);
+
   return (
     <MissingCourseNotice
       description={
@@ -460,28 +451,27 @@ function CourseQueryError({
   );
 }
 
+// oxlint-disable-next-line react-doctor/no-giant-component -- CoursePageRoute owns course polling, lesson routing, outline and popover state in one route surface
 function CoursePageRoute() {
   const trpc = useTRPC();
   const { courseId } = Route.useParams();
   const { lesson: requestedLessonId } = Route.useSearch();
   const navigate = useNavigate();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  // Collapsed-rail outline popover: the 44px rail keeps lesson navigation
-  // usable without expanding.
   const [isOutlinePopoverOpen, setIsOutlinePopoverOpen] = useState(false);
-  // True once the course poll has given up waiting for content to land.
   const [coursePollStalled, setCoursePollStalled] = useState(false);
+
   const [openLessonQueue, setOpenLessonQueue] = useState<OpenLessonQueueState>({
     kind: "attempting",
   });
-  // Poll bookkeeping: when this course started polling and when lesson
-  // content last landed (the fingerprint changing resets the window).
+
   const pollClockRef = useRef<{
     courseId: string;
     fingerprint: string;
     lastProgressAt: number;
     startedAt: number;
   } | null>(null);
+
   const collapsedRailRef = useRef<HTMLDivElement | null>(null);
   const outlinePopoverRef = useRef<HTMLDialogElement | null>(null);
   const outlineTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -490,24 +480,26 @@ function CoursePageRoute() {
 
   const courseQuery = useQuery({
     ...trpc.courses.get.queryOptions({ courseId }),
-    // The course fills live while the Director or the background lesson
-    // generator writes content; poll only while any lesson is still empty,
-    // back off after sustained polling, and stop outright once a long
-    // stretch passes without any lesson landing.
     refetchInterval: (query) => {
       const detail = query.state.data;
+
       if (detail === undefined) {
         return false;
       }
+
       const needsContent = courseNeedsContentPolling(detail);
+
       if (!needsContent) {
         pollClockRef.current = null;
         setCoursePollStalled(false);
+
         return false;
       }
+
       const now = Date.now();
       const fingerprint = courseProgressFingerprint(detail.sections);
       let clock = pollClockRef.current;
+
       if (clock === null || clock.courseId !== courseId) {
         clock = {
           courseId,
@@ -517,21 +509,22 @@ function CoursePageRoute() {
         };
         pollClockRef.current = clock;
       } else if (clock.fingerprint !== fingerprint) {
-        // A lesson landed since the last look — the generation is alive.
         clock.fingerprint = fingerprint;
         clock.lastProgressAt = now;
       }
+
       const interval = coursePollInterval({
         hasUnfilledLesson: needsContent,
         msSinceLastProgress: now - clock.lastProgressAt,
         msSincePollStart: now - clock.startedAt,
       });
-      // A stalled clock is only honest while it is actually stalled: any
-      // later refetch that sees progress clears it again.
+
       setCoursePollStalled(interval === false);
+
       return interval;
     },
   });
+
   const sections = courseQuery.data?.sections ?? EMPTY_SECTIONS;
 
   const selectedLessonId = useMemo(() => {
@@ -539,17 +532,21 @@ function CoursePageRoute() {
       const requestedLesson = sections
         .flatMap((section) => section.lessons)
         .find((lesson) => lesson.id === requestedLessonId);
+
       if (requestedLesson !== undefined) {
         return requestedLesson.id;
       }
     }
+
     return pickInitialLesson(sections);
   }, [requestedLessonId, sections]);
+
   const previousLessonIdRef = useRef(selectedLessonId);
   useEffect(() => {
     if (previousLessonIdRef.current === selectedLessonId) {
       return;
     }
+
     previousLessonIdRef.current = selectedLessonId;
     const scrollOwner = lessonScrollRef.current;
     scrollOwner?.scrollTo({ behavior: "instant", top: 0 });
@@ -557,6 +554,7 @@ function CoursePageRoute() {
   }, [selectedLessonId]);
 
   const flatLessons = sections.flatMap((section) => section.lessons);
+
   const selectedLesson = flatLessons.find(
     (lesson) => lesson.id === selectedLessonId
   );
@@ -567,11 +565,6 @@ function CoursePageRoute() {
       lessonId: selectedLessonId ?? "",
     }),
     enabled: selectedLessonId !== null,
-    // A skeleton lesson is filled in the background; poll until content
-    // lands — but once generation failed, or the course poll has given up
-    // (nothing landed for a long stretch), stop here too. The failure state
-    // offers a retry; the announce effect still patches content in the
-    // moment a generation finishes.
     refetchInterval: (query) =>
       query.state.data?.content === null &&
       selectedLesson?.generationFailed !== true &&
@@ -585,48 +578,55 @@ function CoursePageRoute() {
       ? flatLessons.at(1)
       : flatLessons.at(flatLessons.indexOf(selectedLesson) + 1);
 
-  function goToLesson(nextLessonId: string | null): void {
-    if (nextLessonId === null) {
-      void navigate({ to: "/courses" });
-      return;
-    }
-    void navigate({
-      params: { courseId },
-      search: { lesson: nextLessonId },
-      to: "/courses/$courseId",
-    });
-  }
+  const goToLesson = useCallback(
+    (nextLessonId: string | null) => {
+      if (nextLessonId === null) {
+        void navigate({ to: "/courses" });
 
-  // Content fill: whenever the reader has a lesson open, the server starts a
-  // detached generation fiber for the nearest unfilled lesson at or after it
-  // and answers immediately. The course/lesson queries poll until the content
-  // lands, so leaving the page never cancels the model work. The outcome also
-  // drives the honest empty-content copy on screen.
+        return;
+      }
+
+      void navigate({
+        params: { courseId },
+        search: { lesson: nextLessonId },
+        to: "/courses/$courseId",
+      });
+    },
+    [courseId, navigate]
+  );
+
   const queryClient = useQueryClient();
+
   const scheduleNextLesson = useMutation(
     trpc.courses.scheduleNextLessonModule.mutationOptions()
   );
+
   const openedLessonTriggerRef = useRef<string | null>(null);
+
   const scheduledLessonRef = useRef<{
     readonly lessonId: string;
     readonly title: string;
   } | null>(null);
+
   const scheduleRequestEpochRef = useRef(0);
   const openedLessonId = selectedLessonId;
 
   const queueNextLesson = useCallback(
-    async (lessonId: string): Promise<void> => {
+    async (lessonId: string) => {
       const requestEpoch = scheduleRequestEpochRef.current + 1;
       scheduleRequestEpochRef.current = requestEpoch;
       setOpenLessonQueue({ kind: "attempting" });
+
       try {
         const outcome = await scheduleNextLesson.mutateAsync({
           courseId,
           lessonId,
         });
+
         if (requestEpoch !== scheduleRequestEpochRef.current) {
           return;
         }
+
         switch (outcome.kind) {
           case "scheduled": {
             setOpenLessonQueue({ kind: "generating" });
@@ -634,9 +634,6 @@ function CoursePageRoute() {
               lessonId: outcome.lessonId,
               title: outcome.title,
             };
-            // Clear the stale failure marker immediately so the empty view
-            // switches back to "generating" instead of flashing the failure
-            // card until the invalidated query refetches.
             queryClient.setQueryData(
               trpc.courses.get.queryKey({ courseId }),
               (current) =>
@@ -666,26 +663,23 @@ function CoursePageRoute() {
             });
             break;
           }
+
           case "already-generating": {
-            // Another run holds the per-course generation slot; the announce
-            // effect below queues this lesson once that run lands.
             setOpenLessonQueue({ kind: "generating" });
             break;
           }
+
           case "already-filled": {
-            // Content landed between the lesson opening and the response —
-            // the next poll renders it.
             setOpenLessonQueue({ kind: "generating" });
             break;
           }
+
           case "nothing-ahead": {
-            // No generation is scheduled to fill this lesson.
             setOpenLessonQueue({ kind: "not-generating" });
             break;
           }
+
           default: {
-            // The union is exhaustive; the case exists so the switch stays
-            // safe against future kinds.
             break;
           }
         }
@@ -693,6 +687,7 @@ function CoursePageRoute() {
         if (requestEpoch !== scheduleRequestEpochRef.current) {
           return;
         }
+
         setOpenLessonQueue({ kind: "queue-failed" });
         toast.error("Couldn't queue the next lesson");
       }
@@ -704,20 +699,23 @@ function CoursePageRoute() {
     if (openedLessonId === null) {
       scheduleRequestEpochRef.current += 1;
       openedLessonTriggerRef.current = null;
+
       return;
     }
+
     const lessonTrigger = `${courseId}:${openedLessonId}`;
+
     if (openedLessonTriggerRef.current === lessonTrigger) {
       return;
     }
+
     openedLessonTriggerRef.current = lessonTrigger;
     void queueNextLesson(openedLessonId);
   }, [courseId, openedLessonId, queueNextLesson]);
 
-  // Manual refresh from the stalled state: start the poll clock over and
-  // pick the latest structure and lesson content up now.
   const refetchCourse = courseQuery.refetch;
   const refetchLesson = lessonQuery.refetch;
+
   const refreshCourse = useCallback(() => {
     pollClockRef.current = null;
     setCoursePollStalled(false);
@@ -725,17 +723,17 @@ function CoursePageRoute() {
     void refetchLesson();
   }, [refetchCourse, refetchLesson]);
 
-  // Announce completion once the polled course structure sees the target
-  // lesson gain content. A ref keeps this out of React state: the toast is
-  // the only observable side effect.
   useEffect(() => {
     const scheduledLesson = scheduledLessonRef.current;
+
     if (scheduledLesson === null) {
       return;
     }
+
     const targetLesson = sections
       .flatMap((section) => section.lessons)
       .find((lesson) => lesson.id === scheduledLesson.lessonId);
+
     if (targetLesson?.hasContent === true) {
       scheduledLessonRef.current = null;
       toast.success(`Next lesson ready — ${scheduledLesson.title}`);
@@ -745,20 +743,16 @@ function CoursePageRoute() {
           lessonId: scheduledLesson.lessonId,
         }),
       });
-      // The single-flight run just finished. If the reader is parked on
-      // another unfilled lesson, queue it now — it could not start while
-      // the previous run held the per-course generation slot. A lesson whose
-      // own generation failed waits for the reader's retry instead.
+
       if (
         selectedLessonId !== null &&
         selectedLesson?.hasContent === false &&
-        selectedLesson.generationFailed !== true
+        !selectedLesson.generationFailed
       ) {
         // oxlint-disable-next-line react/set-state-in-effect -- re-queueing the parked lesson the moment polled data lands is the point of this effect
         void queueNextLesson(selectedLessonId);
       }
     } else if (targetLesson?.generationFailed === true) {
-      // The background run failed; its retry button owns the next attempt.
       scheduledLessonRef.current = null;
     }
   }, [
@@ -771,15 +765,10 @@ function CoursePageRoute() {
     trpc,
   ]);
 
-  // Collapsed-rail popover: focus the lesson list when it opens, and close
-  // it on any click outside the rail column or Escape press.
   useEffect(() => {
-    if (!isOutlinePopoverOpen) {
-      return;
-    }
-    outlinePopoverRef.current?.focus();
-    function onPointerDown(event: PointerEvent): void {
+    function onPointerDown(event: PointerEvent) {
       const rail = collapsedRailRef.current;
+
       if (
         rail !== null &&
         event.target instanceof Node &&
@@ -788,15 +777,21 @@ function CoursePageRoute() {
         setIsOutlinePopoverOpen(false);
       }
     }
-    function onKeyDown(event: KeyboardEvent): void {
+
+    function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
         setIsOutlinePopoverOpen(false);
         outlineTriggerRef.current?.focus();
       }
     }
-    document.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
+
+    if (isOutlinePopoverOpen) {
+      outlinePopoverRef.current?.focus();
+      document.addEventListener("pointerdown", onPointerDown);
+      window.addEventListener("keydown", onKeyDown);
+    }
+
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
@@ -811,6 +806,7 @@ function CoursePageRoute() {
     const handleRetry = () => {
       void courseQuery.refetch();
     };
+
     return (
       <CourseQueryError
         error={courseQuery.error}
@@ -821,6 +817,7 @@ function CoursePageRoute() {
   }
 
   const { course } = courseQuery.data;
+
   const progressPercent =
     course.lessonCount === 0
       ? 0
@@ -829,17 +826,15 @@ function CoursePageRoute() {
           100
         );
 
-  // What the open lesson's empty-content view should say: the reason comes
-  // from a pure helper so its fallback ordering stays obvious, and the
-  // matching action attaches here where the closure can capture the latest
-  // handlers.
   const emptyReason = openLessonEmptyReason({
     contentIsNull: lessonQuery.data?.content === null,
     coursePollStalled,
     generationFailed: selectedLesson?.generationFailed === true,
     queueState: openLessonQueue,
   });
+
   let openLessonEmptyState: LessonEmptyState | undefined;
+
   if (emptyReason === null) {
     openLessonEmptyState = undefined;
   } else if (
@@ -862,31 +857,28 @@ function CoursePageRoute() {
     openLessonEmptyState = { reason: "generating" };
   }
 
-  // The popover's lesson buttons navigate and close the list in one go.
-  function goToLessonFromPopover(nextLessonId: string | null): void {
+  function goToLessonFromPopover(nextLessonId: string | null) {
     setIsOutlinePopoverOpen(false);
     goToLesson(nextLessonId);
   }
 
-  // On mobile the outline is a <details> disclosure; picking a lesson should
-  // collapse it so the lesson content is visible without an extra tap.
-  function goToLessonFromMobile(nextLessonId: string | null): void {
+  function goToLessonFromMobile(nextLessonId: string | null) {
     if (mobileLessonsRef.current !== null) {
       mobileLessonsRef.current.open = false;
     }
+
     goToLesson(nextLessonId);
   }
 
   return (
     <div className="bg-background text-foreground flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <div
-        className={`grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden transition-[grid-template-columns] duration-200 ease-out ${
+        className={`course-grid-transition grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden ${
           isSidebarCollapsed
             ? "md:grid-cols-[44px_minmax(0,1fr)]"
             : "md:grid-cols-[280px_minmax(0,1fr)]"
         }`}
       >
-        {/* Sidebar: course, headings (sections), subheadings (lessons) */}
         {isSidebarCollapsed ? (
           <div
             className="border-border/70 bg-sidebar relative hidden min-h-0 flex-col items-center border-r pt-4 md:flex"
@@ -930,7 +922,7 @@ function CoursePageRoute() {
                 ref={outlinePopoverRef}
                 tabIndex={-1}
               >
-                <p className="px-2 pb-0.5 text-[13px] leading-snug font-semibold">
+                <p className="px-2 pb-0.5 text-sm leading-snug font-semibold">
                   {course.title}
                 </p>
                 <p className="text-muted-foreground px-2 pb-2 text-xs">
@@ -975,9 +967,6 @@ function CoursePageRoute() {
           </div>
         )}
 
-        {/* Center: lesson content — scrolls internally, never the page. This
-          is a section, not a nested <main>: the root layout owns the page's
-          single main landmark. */}
         <section
           aria-label={
             selectedLesson === undefined

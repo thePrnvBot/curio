@@ -12,7 +12,7 @@ export function shouldPrefetchLessonVoice({
 }: {
   readonly isEnabled: boolean;
   readonly isPlaying: boolean;
-}): boolean {
+}) {
   return isEnabled && !isPlaying;
 }
 
@@ -22,21 +22,21 @@ export function playbackControlKind({
 }: {
   readonly isLastStep: boolean;
   readonly isPlaying: boolean;
-}): PlaybackControlKind {
+}) {
   if (isPlaying) {
     return "playing";
   }
+
   return isLastStep ? "finished" : "paused";
 }
 
-/** What the main control says it does, in the button-verb convention. */
 const PLAYBACK_CONTROL_LABELS: Record<PlaybackControlKind, string> = {
   finished: "Replay",
   paused: "Play",
   playing: "Pause",
 };
 
-export function playbackControlLabel(kind: PlaybackControlKind): string {
+export function playbackControlLabel(kind: PlaybackControlKind) {
   return PLAYBACK_CONTROL_LABELS[kind];
 }
 
@@ -50,6 +50,6 @@ export function showUpNextBlock({
   readonly isLastStep: boolean;
   readonly isPlaying: boolean;
   readonly stepProgress: number;
-}): boolean {
+}) {
   return isLastStep && !isPlaying && stepProgress >= 100;
 }

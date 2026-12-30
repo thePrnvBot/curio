@@ -3,8 +3,10 @@ import { ArrowUpRightIcon } from "lucide-react";
 
 import { ProgressFromZero } from "@/components/animated-progress";
 
+import { SectionHeader } from "@/components/page-layout";
+
 import { CourseCardArt } from "./course-card-art";
-import { SectionHeader, progressPercent } from "./section-shared";
+import { progressPercent } from "./section-shared";
 import type { CourseSummaryView } from "./section-shared";
 
 function CurrentCourseCard({
@@ -13,9 +15,10 @@ function CurrentCourseCard({
   activeCourse: CourseSummaryView;
 }) {
   const percent = progressPercent(activeCourse);
+
   return (
     <Link
-      className="surface-card group hover:border-foreground/15 focus-visible:ring-ring grid overflow-hidden transition-[border-color] duration-200 ease-out focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none sm:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]"
+      className="surface-card group hover:border-foreground/15 focus-visible:ring-ring grid overflow-hidden transition duration-200 ease-out focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none sm:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]"
       data-cue="navigate"
       params={{ courseId: activeCourse.id }}
       to="/courses/$courseId"
@@ -33,7 +36,7 @@ function CurrentCourseCard({
               className="text-muted-foreground group-hover:text-foreground size-4 transition-colors"
             />
           </div>
-          <span className="mt-2.5 block truncate text-[17px] font-medium">
+          <span className="mt-2.5 block truncate text-lg font-medium">
             {activeCourse.title}
           </span>
           <p className="text-muted-foreground mt-1 text-xs">

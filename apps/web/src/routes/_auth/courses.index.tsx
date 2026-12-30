@@ -21,16 +21,10 @@ import { useTRPC } from "@/utils/trpc";
 
 export const Route = createFileRoute("/_auth/courses/")({
   component: CoursesRoute,
-  // Fetch both page queries in parallel before painting so navigation shows
-  // the layout skeleton once instead of mounting, then swapping to it.
   loader: async ({ context }) => {
     await Promise.allSettled([
-      context.queryClient.ensureQueryData(
-        context.trpc.courses.list.queryOptions()
-      ),
-      context.queryClient.ensureQueryData(
-        context.trpc.courses.listBadges.queryOptions()
-      ),
+      context.queryClient.query(context.trpc.courses.list.queryOptions()),
+      context.queryClient.query(context.trpc.courses.listBadges.queryOptions()),
     ]);
   },
   head: createRouteHead({
@@ -41,12 +35,6 @@ export const Route = createFileRoute("/_auth/courses/")({
   pendingComponent: CoursesPageSkeleton,
 });
 
-/**
- * Courses tab. Data comes from the Director: chat-driven course creation
- * populates the list; the badge showcase fills as courses complete. While
- * the course or badge queries are pending, the whole page renders as one
- * layout-faithful skeleton instead of per-section placeholders.
- */
 function CoursesRoute() {
   const trpc = useTRPC();
   const coursesQuery = useQuery(trpc.courses.list.queryOptions());
@@ -62,6 +50,7 @@ function CoursesRoute() {
   if (coursesQuery.isError || badgesQuery.isError) {
     const failure = coursesQuery.error ?? badgesQuery.error;
     const isRetrying = coursesQuery.isRefetching || badgesQuery.isRefetching;
+
     return (
       <div className="-mt-14 min-h-0 flex-1 overflow-y-auto overscroll-none">
         <PageContainer className="pt-20">
@@ -70,7 +59,7 @@ function CoursesRoute() {
             title="Courses"
           />
           <div className="surface-card flex flex-col items-start gap-3 p-6">
-            <p className="text-[13px] font-medium">
+            <p className="text-sm font-medium">
               Could not load your courses
             </p>
             <p className="text-muted-foreground text-xs leading-relaxed">
@@ -95,13 +84,12 @@ function CoursesRoute() {
   }
 
   const courses: CourseSummaryView[] = coursesQuery.data ?? [];
+
   const badges: CourseBadgeView[] = (badgesQuery.data ?? []).map((badge) => ({
     id: badge.id,
     label: badge.label,
   }));
 
-  // The server orders by most recently updated first; the first active
-  // course is the one being learned right now.
   const activeCourse =
     courses.find((course) => course.status === "active") ?? null;
 
