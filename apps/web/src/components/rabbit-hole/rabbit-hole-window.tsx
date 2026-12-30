@@ -5,11 +5,8 @@ import {
 } from "@curio/api/infrastructure/rabbit-hole/proxy-url";
 import type {
   RabbitHoleHighlight,
-  RabbitHoleMedia,
   RabbitHoleNote,
-  RabbitHolePageSummary,
   RabbitHoleState,
-  RabbitHoleStats,
   RabbitHoleVisit,
 } from "@curio/api/infrastructure/rabbit-hole/types";
 import {
@@ -40,30 +37,47 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent as ReactFormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { SyntheticEvent } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 
+import {
+  addRabbitHoleHighlight,
+  discardRabbitHoleSession,
+  endRabbitHoleSession,
+  forgetRabbitHoleSession,
+  loadRabbitHoleSnapshot,
+  saveRabbitHoleNote,
+  trackRabbitHole,
+} from "@/utils/rabbit-hole-client";
 import { trapTabKey } from "@/utils/rabbit-hole-focus";
-
-interface EndPayload {
-  readonly digest: string;
-  /** Raw deterministic trail sent to the Director as source material. */
-  readonly sourceDigest: string;
-  readonly pages: readonly RabbitHolePageSummary[];
-  readonly stats: RabbitHoleStats;
-  readonly topic: string | null;
-}
+import {
+  rabbitHoleNotesEventSchema,
+  rabbitHoleStateSchema,
+  rabbitHoleTrackerMessageSchema,
+  rabbitHoleVisitsEventSchema,
+} from "@/utils/rabbit-hole-schemas";
+import type { RabbitHoleEndPayload } from "@/utils/rabbit-hole-schemas";
 
 type Phase = "loading" | "live" | "ending" | "wrapup" | "error";
 
-function chromeStatusLabel(phase: Phase): string {
+function chromeStatusLabel(phase: Phase) {
   if (phase === "loading") {
     return "Opening Rabbit Hole…";
   }
+
   if (phase === "wrapup") {
     return "Session recap";
   }
+
   return "Rabbit Hole";
 }
 
@@ -72,107 +86,93 @@ interface NavigationState {
   readonly urls: readonly string[];
 }
 
-/** A note the learner just pinned: on screen before the route answers, with
- * the Director's acknowledgement patched in once it does. */
 interface PendingNote {
   readonly id: string;
   readonly text: string;
   readonly url: string;
 }
 
-interface TrackerMessage {
-  readonly __curio?: boolean;
-  readonly event?: "activity" | "error" | "page" | "ready" | "selection";
-  readonly media?: readonly RabbitHoleMedia[];
-  readonly quote?: string;
+interface RabbitHoleCommandExtra {
   readonly requestId?: string;
-  readonly scroll?: number;
-  readonly sessionId?: string;
-  readonly text?: string;
-  readonly title?: string;
-  readonly token?: string;
-  readonly url?: string;
 }
 
 const MAX_NAVIGATION_ENTRIES = 50;
+
 const SANDBOX_BASE =
   "allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock";
 
-/**
- * Proxied pages need a real same-origin document so cookies, storage, module
- * scripts and fetch behave like a normal tab. On loopback we get that without
- * exposing Curio's origin by loading the proxy from the other loopback
- * hostname (localhost <-> 127.0.0.1), which is a separate origin.
- */
-function loopbackFrameOrigin(): string | null {
-  if (typeof window === "undefined") {
+function loopbackFrameOrigin() {
+  if (!("location" in globalThis)) {
     return null;
   }
-  const { hostname, port, protocol } = window.location;
+
+  const { hostname, port, protocol } = globalThis.location;
+
   if (hostname !== "localhost" && hostname !== "127.0.0.1") {
     return null;
   }
+
   const alternateHost = hostname === "localhost" ? "127.0.0.1" : "localhost";
+
   return `${protocol}//${alternateHost}${port === "" ? "" : `:${port}`}`;
 }
 
-/** Absolute frame URL when the proxy can safely use a distinct loopback origin. */
-function toFrameUrl(proxyUrl: string): string {
+function toFrameUrl(proxyUrl: string) {
   const origin = loopbackFrameOrigin();
+
   return origin === null ? proxyUrl : `${origin}${proxyUrl}`;
 }
 
-function postJson(url: string, body?: unknown): Promise<Response> {
-  return fetch(url, {
-    credentials: "include",
-    method: "POST",
-    ...(body === undefined
-      ? {}
-      : {
-          body: JSON.stringify(body),
-          headers: { "Content-Type": "application/json" },
-        }),
-  });
-}
+function readEventJson(event: Event) {
+  if (!(event instanceof MessageEvent)) {
+    return null;
+  }
 
-/** Fire-and-forget POST: tracker updates and purges must never block the UI. */
-async function postQuietly(url: string, body?: unknown): Promise<void> {
+  const rawData = z.string().safeParse(event.data);
+
+  if (!rawData.success) {
+    return null;
+  }
+
   try {
-    await postJson(url, body);
-  } catch {
-    // The next tracker update (or the purge timer) covers a dropped request.
+    const parsed: unknown = JSON.parse(rawData.data);
+
+    return parsed;
+  } catch (error: unknown) {
+    console.warn("Ignoring malformed Rabbit Hole event", error);
+
+    return null;
   }
 }
 
-function pushNavigation(
-  current: NavigationState,
-  url: string
-): NavigationState {
+function pushNavigation(current: NavigationState, url: string) {
   if (current.urls[current.index] === url) {
     return current;
   }
+
   const urls = current.urls.slice(0, current.index + 1);
   urls.push(url);
   const trimmed = urls.slice(-MAX_NAVIGATION_ENTRIES);
+
   return { index: trimmed.length - 1, urls: trimmed };
 }
 
-function syncNavigation(
-  current: NavigationState,
-  url: string
-): NavigationState {
+function syncNavigation(current: NavigationState, url: string) {
   if (current.urls[current.index] === url) {
     return current;
   }
+
   if (current.index > 0 && current.urls[current.index - 1] === url) {
     return { ...current, index: current.index - 1 };
   }
+
   if (
     current.index + 1 < current.urls.length &&
     current.urls[current.index + 1] === url
   ) {
     return { ...current, index: current.index + 1 };
   }
+
   return pushNavigation(current, url);
 }
 
@@ -184,7 +184,8 @@ function syncNavigation(
  * injected script posts the trail and selection back to this component, which
  * is the only side allowed to write the authenticated session.
  */
-// oxlint-disable-next-line complexity -- one dialog owns the proxied browser wiring; splitting it would thread a dozen refs through props
+// oxlint-disable react-doctor/prefer-useReducer -- the overlay's session snapshot, stream and local UI state are updated from independent async sources
+// oxlint-disable-next-line complexity, react-doctor/no-giant-component -- one dialog owns the proxied browser wiring; splitting it would thread a dozen refs through props
 export function RabbitHoleWindow({
   onClose,
   onSendPrompt,
@@ -198,12 +199,16 @@ export function RabbitHoleWindow({
   const [browser, setBrowser] = useState<RabbitHoleState | null>(null);
   const [visits, setVisits] = useState<readonly RabbitHoleVisit[]>([]);
   const [notes, setNotes] = useState<readonly RabbitHoleNote[]>([]);
-  /** Optimistic pins: rendered immediately, replaced by the route's note. */
   const [pendingNotes, setPendingNotes] = useState<readonly PendingNote[]>([]);
+
   const [highlights, setHighlights] = useState<readonly RabbitHoleHighlight[]>(
     []
   );
-  const [endPayload, setEndPayload] = useState<EndPayload | null>(null);
+
+  const [endPayload, setEndPayload] = useState<RabbitHoleEndPayload | null>(
+    null
+  );
+
   const [expanded, setExpanded] = useState(false);
   const [addressDraft, setAddressDraft] = useState<string | null>(null);
   const [noteText, setNoteText] = useState("");
@@ -214,17 +219,14 @@ export function RabbitHoleWindow({
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [iframeUrl, setIframeUrl] = useState<string | null>(null);
   const [frameReady, setFrameReady] = useState(false);
-  // Bumped on every user navigation; a snapshot that resolves after one must
-  // not clobber the URL the learner already moved to.
   const navigationEpochRef = useRef(0);
+
   const [navigation, setNavigation] = useState<NavigationState>({
     index: -1,
     urls: [],
   });
-  // The X button opens this instead of ending outright, so a digest is never
-  // triggered by a stray click.
+
   const [isConfirmingEnd, setIsConfirmingEnd] = useState(false);
-  // Set when the SSE stream gave up (readyState CLOSED) rather than retrying.
   const [liveUpdatesPaused, setLiveUpdatesPaused] = useState(false);
   const [isDiscarding, setIsDiscarding] = useState(false);
 
@@ -232,25 +234,31 @@ export function RabbitHoleWindow({
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const addressInputRef = useRef<HTMLInputElement | null>(null);
   const keepBrowsingRef = useRef<HTMLButtonElement | null>(null);
-  const endConfirmationRef = useRef<HTMLDivElement | null>(null);
+  const endConfirmationRef = useRef<HTMLDialogElement | null>(null);
   const endSessionRef = useRef<HTMLButtonElement | null>(null);
   const focusedAddressOnceRef = useRef(false);
   const finishGuardRef = useRef(false);
+
   const selectionRef = useRef<{
     readonly requestId: string;
     readonly resolve: (quote: string) => void;
   } | null>(null);
 
   const proxyToken = browser?.proxyToken ?? "";
+
   const basePath = useMemo(
     () => (proxyToken === "" ? null : proxyBasePath(sessionId, proxyToken)),
     [proxyToken, sessionId]
   );
+
   const currentUrl = browser?.url ?? "";
   const address = addressDraft ?? currentUrl;
 
   const sendCommand = useCallback(
-    (command: string, extra: Record<string, unknown> = {}) => {
+    (
+      command: "reload" | "capture-selection",
+      extra: RabbitHoleCommandExtra = {}
+    ) => {
       iframeRef.current?.contentWindow?.postMessage(
         {
           __curioCommand: true,
@@ -269,54 +277,61 @@ export function RabbitHoleWindow({
     if (finishGuardRef.current) {
       return;
     }
+
     finishGuardRef.current = true;
     errorSourceRef.current = "finish";
     setPhase("ending");
+
     try {
-      const response = await postJson(
-        `/api/rabbit-hole/${encodeURIComponent(sessionId)}/end`
-      );
-      if (!response.ok) {
+      const result = await endRabbitHoleSession(sessionId);
+
+      if (!result.ok) {
         finishGuardRef.current = false;
         setErrorMessage(
-          response.status === 404
+          result.status === 404
             ? "This Rabbit Hole has already been discarded."
             : "The session could not be digested."
         );
         setPhase("error");
+
         return;
       }
-      const payload = (await response.json()) as EndPayload;
-      setEndPayload(payload);
+
+      setEndPayload(result.payload);
       setPhase("wrapup");
-    } catch {
+    } catch (error: unknown) {
+      console.warn("Rabbit Hole end request failed", error);
       finishGuardRef.current = false;
       setErrorMessage("The session could not be digested.");
       setPhase("error");
     }
   }, [sessionId]);
 
-  /** Hides the overlay without ending anything: the server-side browser keeps
-   * running, and the chat's Rabbit Hole tool card reopens the window (a page
-   * reload also re-attaches to the live session). */
-  const hideWindow = useCallback((): void => {
+  const finishSessionEvent = useEffectEvent(() => {
+    void finish();
+  });
+
+  const hideWindow = useCallback(() => {
     onClose();
   }, [onClose]);
 
-  const cancelEndConfirmation = useCallback((): void => {
+  const closeWindowEvent = useEffectEvent(() => {
+    onClose();
+  });
+
+  const cancelEndConfirmation = useCallback(() => {
     setIsConfirmingEnd(false);
     endSessionRef.current?.focus();
   }, []);
 
-  // The window is a real modal without native showModal(): focus enters with
-  // it, Tab is trapped inside (below), and closing returns focus to whatever
-  // the learner was on before the window opened.
   useEffect(() => {
     const previouslyFocused =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
+
     dialogRef.current?.focus();
+
     return () => {
       if (previouslyFocused !== null && previouslyFocused.isConnected) {
         previouslyFocused.focus();
@@ -324,97 +339,96 @@ export function RabbitHoleWindow({
     };
   }, []);
 
-  // Keyboard for the whole overlay: Escape dismisses — hiding a live session,
-  // never ending it (the X is the only path to an end) — and Tab wraps inside
-  // the dialog so focus cannot reach the page behind it. The capture listener
-  // also catches focus that escaped to <body> and pulls it back.
   useEffect(() => {
-    function onKeyDown(keyboardEvent: KeyboardEvent): void {
+    function onKeyDown(keyboardEvent: KeyboardEvent) {
       const dialog = dialogRef.current;
+
       if (dialog === null) {
         return;
       }
+
       if (keyboardEvent.key === "Escape") {
         keyboardEvent.preventDefault();
+
         if (isConfirmingEnd) {
           cancelEndConfirmation();
+
           return;
         }
+
         if (phase === "live" || phase === "loading") {
-          hideWindow();
+          closeWindowEvent();
+
           return;
         }
+
         if (phase === "wrapup" || phase === "error") {
-          onClose();
+          closeWindowEvent();
         }
-        // phase === "ending": the digest is already in flight; let it land.
+
         return;
       }
+
       if (keyboardEvent.key === "Tab") {
         const trapRoot = isConfirmingEnd ? endConfirmationRef.current : dialog;
+
         if (trapRoot !== null) {
           trapTabKey(trapRoot, keyboardEvent);
         }
       }
     }
+
     window.addEventListener("keydown", onKeyDown, true);
+
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [cancelEndConfirmation, isConfirmingEnd, onClose, phase, hideWindow]);
+  }, [cancelEndConfirmation, isConfirmingEnd, phase]);
 
-  // Browsing focus lands in the omnibox as soon as it exists; after that the
-  // learner's focus is left alone.
   useEffect(() => {
     if (phase !== "live" || focusedAddressOnceRef.current) {
       return;
     }
+
     focusedAddressOnceRef.current = true;
     addressInputRef.current?.focus();
   }, [phase]);
 
-  // The end confirmation focuses its safe action, so Enter keeps the session
-  // alive and ending stays a deliberate choice.
   useEffect(() => {
     if (isConfirmingEnd) {
       keepBrowsingRef.current?.focus();
     }
   }, [isConfirmingEnd]);
 
-  // Initial snapshot, so a reload can reattach before the stream opens.
   useEffect(() => {
     let cancelled = false;
     const epochAtStart = navigationEpochRef.current;
 
-    async function loadSession(): Promise<void> {
+    async function loadSession() {
       errorSourceRef.current = "load";
+
       try {
-        const response = await fetch(
-          `/api/rabbit-hole/${encodeURIComponent(sessionId)}`,
-          { credentials: "include" }
-        );
-        if (!response.ok) {
+        const result = await loadRabbitHoleSnapshot(sessionId);
+
+        if (!result.ok) {
           if (!cancelled) {
             setErrorMessage(
-              response.status === 404
+              result.status === 404
                 ? "This Rabbit Hole has already been discarded."
                 : "Could not load the session."
             );
             setPhase("error");
           }
+
           return;
         }
-        const payload = (await response.json()) as {
-          highlights?: readonly RabbitHoleHighlight[];
-          notes: readonly RabbitHoleNote[];
-          state: RabbitHoleState;
-          visits: readonly RabbitHoleVisit[];
-        };
+
+        const payload = result.snapshot;
+
         if (cancelled) {
           return;
         }
-        // A navigation that happened while the snapshot was in flight wins:
-        // keep its URL and leave the history/iframe to the navigation path.
+
         const navigatedDuringLoad = navigationEpochRef.current !== epochAtStart;
         setBrowser((current) =>
           navigatedDuringLoad && current !== null
@@ -424,17 +438,23 @@ export function RabbitHoleWindow({
         setVisits(payload.visits);
         setNotes(payload.notes);
         setHighlights(payload.highlights ?? []);
+
         if (payload.state.status === "ended") {
-          void finish();
+          finishSessionEvent();
+
           return;
         }
+
         if (!navigatedDuringLoad && payload.state.url !== "") {
           const base = proxyBasePath(sessionId, payload.state.proxyToken);
           setIframeUrl(toFrameUrl(buildProxyUrl(base, payload.state.url)));
           setNavigation({ index: 0, urls: [payload.state.url] });
         }
+
         setPhase("live");
-      } catch {
+      } catch (error: unknown) {
+        console.warn("Rabbit Hole session load failed", error);
+
         if (!cancelled) {
           setErrorMessage("Could not load the session.");
           setPhase("error");
@@ -443,122 +463,149 @@ export function RabbitHoleWindow({
     }
 
     void loadSession();
+
     return () => {
       cancelled = true;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- loadAttempt exists to restart the snapshot request
-  }, [finish, loadAttempt, sessionId]);
+  }, [loadAttempt, sessionId]);
 
-  // Live feed: trail, notes, state and the ending signal. There are no frames.
   useEffect(() => {
     const source = new EventSource(
       `/api/rabbit-hole/${encodeURIComponent(sessionId)}/stream`
     );
-    const onState = (event: MessageEvent<string>): void => {
-      try {
-        setBrowser(JSON.parse(event.data) as RabbitHoleState);
-      } catch {
-        // Ignore a malformed frame; the next one will replace it.
+
+    const onState = (event: Event) => {
+      const body = readEventJson(event);
+
+      if (body === null) {
+        return;
+      }
+
+      const parsed = rabbitHoleStateSchema.safeParse(body);
+
+      if (parsed.success) {
+        setBrowser(parsed.data);
       }
     };
-    const onVisits = (event: MessageEvent<string>): void => {
-      try {
-        const payload = JSON.parse(event.data) as {
-          visits: readonly RabbitHoleVisit[];
-        };
-        setVisits(payload.visits);
-      } catch {
-        // Ignore.
+
+    const onVisits = (event: Event) => {
+      const body = readEventJson(event);
+
+      if (body === null) {
+        return;
+      }
+
+      const parsed = rabbitHoleVisitsEventSchema.safeParse(body);
+
+      if (parsed.success) {
+        setVisits(parsed.data.visits);
       }
     };
-    const onNotes = (event: MessageEvent<string>): void => {
-      try {
-        const payload = JSON.parse(event.data) as {
-          notes: readonly RabbitHoleNote[];
-        };
-        setNotes(payload.notes);
-        // A note that landed server-side supersedes its optimistic
-        // placeholder (the acknowledgement arrives with this list).
-        setPendingNotes((current) =>
-          current.filter(
-            (pending) =>
-              !payload.notes.some((note) => note.text === pending.text)
-          )
-        );
-      } catch {
-        // Ignore.
+
+    const onNotes = (event: Event) => {
+      const body = readEventJson(event);
+
+      if (body === null) {
+        return;
       }
+
+      const parsed = rabbitHoleNotesEventSchema.safeParse(body);
+
+      if (!parsed.success) {
+        return;
+      }
+
+      setNotes(parsed.data.notes);
+      setPendingNotes((current) =>
+        current.filter(
+          (pending) =>
+            !parsed.data.notes.some((note) => note.text === pending.text)
+        )
+      );
     };
-    const onEnded = (): void => {
+
+    const onEnded = () => {
       source.close();
+
       if (!finishGuardRef.current) {
-        void finish();
+        finishSessionEvent();
       }
     };
-    const onStreamError = (): void => {
-      // EventSource retries transient drops on its own; CLOSED means the
-      // stream ended for good (server closed it or the session is gone).
-      // Say so instead of letting the sidebar silently freeze.
+
+    const onStreamError = () => {
       if (source.readyState === EventSource.CLOSED) {
         setLiveUpdatesPaused(true);
       }
     };
 
-    source.addEventListener("state", onState as EventListener);
-    source.addEventListener("visits", onVisits as EventListener);
-    source.addEventListener("notes", onNotes as EventListener);
+    source.addEventListener("state", onState);
+    source.addEventListener("visits", onVisits);
+    source.addEventListener("notes", onNotes);
     source.addEventListener("ended", onEnded);
     source.addEventListener("error", onStreamError);
+
     return () => {
-      source.removeEventListener("state", onState as EventListener);
-      source.removeEventListener("visits", onVisits as EventListener);
-      source.removeEventListener("notes", onNotes as EventListener);
+      source.removeEventListener("state", onState);
+      source.removeEventListener("visits", onVisits);
+      source.removeEventListener("notes", onNotes);
       source.removeEventListener("ended", onEnded);
       source.removeEventListener("error", onStreamError);
       source.close();
     };
-  }, [finish, sessionId]);
+  }, [sessionId]);
 
-  // The injected tracker is the only thing that can read the sandboxed DOM.
   useEffect(() => {
-    if (proxyToken === "") {
-      return;
-    }
-    const onMessage = (event: MessageEvent): void => {
+    const onMessage = (event: MessageEvent) => {
       const frame = iframeRef.current;
+
       if (frame === null || event.source !== frame.contentWindow) {
         return;
       }
-      const data = event.data as TrackerMessage | null;
-      if (
-        data === null ||
-        data.__curio !== true ||
-        data.sessionId !== sessionId ||
-        data.token !== proxyToken
-      ) {
+
+      const parsedMessage = rabbitHoleTrackerMessageSchema.safeParse(
+        event.data
+      );
+
+      if (!parsedMessage.success) {
+        return;
+      }
+
+      const { data } = parsedMessage;
+
+      if (data.sessionId !== sessionId || data.token !== proxyToken) {
         return;
       }
 
       if (data.event === "selection") {
         const pending = selectionRef.current;
+
         if (pending !== null && pending.requestId === data.requestId) {
           selectionRef.current = null;
           pending.resolve(data.quote ?? "");
         }
+
         return;
       }
 
-      const url = typeof data.url === "string" ? data.url : "";
+      const url = data.url ?? "";
+
       if (data.event === "ready") {
         setFrameReady(true);
         setPhase((current) => (current === "loading" ? "live" : current));
+
         return;
       }
+
       if (data.event === "error") {
         setFrameReady(true);
-        toast.error("This page did not finish loading inside the Rabbit Hole.");
+        toast.error(
+          "This page did not finish loading inside the Rabbit Hole."
+        );
+
         return;
       }
+
       if (url === "") {
         return;
       }
@@ -574,29 +621,25 @@ export function RabbitHoleWindow({
                 ...current,
                 loading: false,
                 title:
-                  typeof data.title === "string" && data.title !== ""
+                  data.title !== undefined && data.title !== ""
                     ? data.title
                     : current.title,
                 url,
               }
         );
-        void postQuietly(
-          `/api/rabbit-hole/${encodeURIComponent(sessionId)}/track`,
-          {
-            kind: "page",
-            media: data.media,
-            scroll: data.scroll,
-            text: data.text,
-            title: data.title,
-            url,
-          }
-        );
+        void trackRabbitHole(sessionId, {
+          kind: "page",
+          media: data.media,
+          scroll: data.scroll,
+          text: data.text,
+          title: data.title,
+          url,
+        });
+
         return;
       }
 
       if (data.event === "activity") {
-        // Activity also repairs the address bar if the first `page` message
-        // landed before this listener existed.
         setFrameReady(true);
         setPhase((current) => (current === "loading" ? "live" : current));
         setNavigation((current) => syncNavigation(current, url));
@@ -607,40 +650,43 @@ export function RabbitHoleWindow({
                 ...current,
                 loading: false,
                 title:
-                  typeof data.title === "string" && data.title !== ""
+                  data.title !== undefined && data.title !== ""
                     ? data.title
                     : current.title,
                 url,
               }
         );
-        void postQuietly(
-          `/api/rabbit-hole/${encodeURIComponent(sessionId)}/track`,
-          {
-            kind: "activity",
-            scroll: data.scroll,
-            title: data.title,
-            url,
-          }
-        );
+        void trackRabbitHole(sessionId, {
+          kind: "activity",
+          scroll: data.scroll,
+          title: data.title,
+          url,
+        });
       }
     };
 
-    window.addEventListener("message", onMessage);
+    if (proxyToken !== "") {
+      window.addEventListener("message", onMessage);
+    }
+
     return () => {
       window.removeEventListener("message", onMessage);
     };
   }, [proxyToken, sessionId]);
 
-  // A page that never runs the tracker still deserves to become visible.
   useEffect(() => {
-    if (iframeUrl === null || frameReady) {
-      return;
+    let timer: number | undefined;
+
+    if (iframeUrl !== null && !frameReady) {
+      timer = window.setTimeout(() => {
+        setFrameReady(true);
+      }, 8000);
     }
-    const timer = window.setTimeout(() => {
-      setFrameReady(true);
-    }, 8000);
+
     return () => {
-      window.clearTimeout(timer);
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
     };
   }, [frameReady, iframeUrl]);
 
@@ -649,16 +695,22 @@ export function RabbitHoleWindow({
       if (basePath === null) {
         return;
       }
+
       const url = normalizeRabbitHoleUrl(rawUrl);
+
       if (url === null) {
         return;
       }
+
       navigationEpochRef.current += 1;
       setNavigation((current) => pushNavigation(current, url));
+
       if (currentUrl === url) {
         sendCommand("reload");
+
         return;
       }
+
       setFrameReady(false);
       setIframeUrl(toFrameUrl(buildProxyUrl(basePath, url)));
       setAddressDraft(null);
@@ -673,11 +725,14 @@ export function RabbitHoleWindow({
     if (basePath === null || navigation.index <= 0) {
       return;
     }
+
     const index = navigation.index - 1;
     const url = navigation.urls[index];
+
     if (url === undefined) {
       return;
     }
+
     setNavigation({ ...navigation, index });
     setFrameReady(false);
     setIframeUrl(toFrameUrl(buildProxyUrl(basePath, url)));
@@ -687,11 +742,14 @@ export function RabbitHoleWindow({
     if (basePath === null || navigation.index >= navigation.urls.length - 1) {
       return;
     }
+
     const index = navigation.index + 1;
     const url = navigation.urls[index];
+
     if (url === undefined) {
       return;
     }
+
     setNavigation({ ...navigation, index });
     setFrameReady(false);
     setIframeUrl(toFrameUrl(buildProxyUrl(basePath, url)));
@@ -703,20 +761,24 @@ export function RabbitHoleWindow({
   }, [sendCommand]);
 
   // oxlint-disable-next-line arrow-body-style -- the block owns the pending-request ref and its timeout
-  const requestSelection = useCallback((): Promise<string> => {
+  const requestSelection = useCallback(async () => {
     // oxlint-disable-next-line promise/avoid-new -- a request/response pair with the sandboxed frame is inherently event-based
-    return new Promise<string>((resolve) => {
+    return await new Promise<string>((resolve) => {
       const previous = selectionRef.current;
+
       if (previous !== null) {
         previous.resolve("");
       }
+
       const requestId = `sel_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+
       const timer = window.setTimeout(() => {
         if (selectionRef.current?.requestId === requestId) {
           selectionRef.current = null;
           resolve("");
         }
       }, 3000);
+
       selectionRef.current = {
         requestId,
         resolve: (quote) => {
@@ -728,101 +790,92 @@ export function RabbitHoleWindow({
     });
   }, [sendCommand]);
 
-  const submitAddress = (event: ReactFormEvent<HTMLFormElement>): void => {
+  const submitAddress = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
     navigate(address);
-    // Focus stays in the omnibox — submitting used to blur to <body>,
-    // dropping the learner out of the window mid-browsing.
     addressInputRef.current?.focus();
   };
 
-  const submitNote = async (): Promise<void> => {
+  const submitNote = async () => {
     const text = noteText.trim();
+
     if (text === "" || notePending) {
       return;
     }
-    // The pin is on screen immediately; the Director's acknowledgement is
-    // patched in when the route answers.
+
     const placeholderId = `pending_${Date.now()}_${Math.random()
       .toString(36)
       .slice(2)}`;
+
     setPendingNotes((current) => [
       ...current,
       { id: placeholderId, text, url: currentUrl },
     ]);
     setNoteText("");
     setNotePending(true);
-    const releasePlaceholder = (): void => {
+
+    const releasePlaceholder = () => {
       setPendingNotes((current) =>
         current.filter((pending) => pending.id !== placeholderId)
       );
     };
-    // No try/finally here: the React Compiler does not lower finalizers in
-    // component bodies.
+
     try {
-      const response = await postJson(
-        `/api/rabbit-hole/${encodeURIComponent(sessionId)}/note`,
-        { text }
-      );
-      if (response.ok) {
-        const payload = (await response.json()) as { note: RabbitHoleNote };
-        releasePlaceholder();
-        setNotes((current) =>
-          current.some((note) => note.id === payload.note.id)
-            ? current
-            : [...current, payload.note]
-        );
-      } else {
-        releasePlaceholder();
-        // Only refill the box if the learner has not typed since — the
-        // failed text belongs to them, not to the input's current draft.
+      const savedNote = await saveRabbitHoleNote(sessionId, text);
+
+      releasePlaceholder();
+
+      if (savedNote === null) {
         setNoteText((current) => (current === "" ? text : current));
         toast.error("Couldn't save the note — try again");
+      } else {
+        setNotes((current) =>
+          current.some((note) => note.id === savedNote.id)
+            ? current
+            : [...current, savedNote]
+        );
       }
-    } catch {
+    } catch (error: unknown) {
+      console.warn("Rabbit Hole note request failed", error);
       releasePlaceholder();
       setNoteText((current) => (current === "" ? text : current));
       toast.error("Couldn't save the note — try again");
     }
+
     setNotePending(false);
   };
 
-  const captureHighlight = async (): Promise<void> => {
+  const captureHighlight = async () => {
     const quote = await requestSelection();
+
     if (quote.trim() === "") {
       toast.info(
         "Drag across the text in the page first, then press Highlight."
       );
+
       return;
     }
-    let response: Response;
+
     try {
-      response = await postJson(
-        `/api/rabbit-hole/${encodeURIComponent(sessionId)}/highlight`,
-        { quote }
-      );
-    } catch {
-      toast.error("Couldn't reach the page");
-      return;
-    }
-    if (response.status === 422) {
-      toast.info(
-        "Drag across the text in the page first, then press Highlight."
-      );
-      return;
-    }
-    if (!response.ok) {
-      toast.error("Couldn't capture that highlight");
-      return;
-    }
-    try {
-      const payload = (await response.json()) as {
-        highlight: RabbitHoleHighlight;
-      };
-      setHighlights((current) => [...current, payload.highlight]);
+      const result = await addRabbitHoleHighlight(sessionId, quote);
+
+      if (!result.ok) {
+        if (result.status === 422) {
+          toast.info(
+            "Drag across the text in the page first, then press Highlight."
+          );
+        } else {
+          toast.error("Couldn't capture that highlight");
+        }
+
+        return;
+      }
+
+      setHighlights((current) => [...current, result.highlight]);
       toast.success("Highlight captured");
-    } catch {
-      toast.error("Couldn't capture that highlight");
+    } catch (error: unknown) {
+      console.warn("Rabbit Hole highlight request failed", error);
+      toast.error("Couldn't reach the page");
     }
   };
 
@@ -830,36 +883,40 @@ export function RabbitHoleWindow({
     if (isDiscarding) {
       return;
     }
+
     setIsDiscarding(true);
+
     try {
-      const response = await postJson(
-        `/api/rabbit-hole/${encodeURIComponent(sessionId)}/discard`
-      );
-      if (!response.ok) {
+      const discarded = await discardRabbitHoleSession(sessionId);
+
+      if (!discarded) {
         setIsDiscarding(false);
         toast.error("Couldn't discard the session. Please try again.");
+
         return;
       }
+
       setIsDiscarding(false);
       onClose();
-    } catch {
+    } catch (error: unknown) {
+      console.warn("Rabbit Hole discard request failed", error);
       setIsDiscarding(false);
       toast.error("Couldn't reach the session. Please try again.");
     }
   }, [isDiscarding, onClose, sessionId]);
 
-  const chooseTarget = (target: "recap" | "course"): void => {
+  const chooseTarget = (target: "recap" | "course") => {
     if (endPayload === null) {
       return;
     }
+
     const prompt = buildRabbitHoleFollowUpPrompt({
       digest: endPayload.sourceDigest || endPayload.digest,
       takeaways,
       target,
     });
-    void postQuietly(
-      `/api/rabbit-hole/${encodeURIComponent(sessionId)}/discard`
-    );
+
+    void forgetRabbitHoleSession(sessionId);
     onSendPrompt(prompt);
     onClose();
   };
@@ -873,7 +930,7 @@ export function RabbitHoleWindow({
         aria-label="Rabbit Hole"
         aria-modal="true"
         className={cn(
-          "bg-background text-foreground border-border/80 static m-0 flex w-full flex-col overflow-hidden border p-0 shadow-2xl shadow-black/20 transition-[max-width,max-height,border-radius] duration-200",
+          "bg-background text-foreground border-border/80 static m-0 flex w-full flex-col overflow-hidden border p-0 shadow-2xl shadow-black/20 transition-all duration-200",
           expanded
             ? "h-full max-h-screen max-w-none rounded-none"
             : "h-[88vh] max-h-[980px] max-w-[1540px] rounded-2xl"
@@ -882,16 +939,15 @@ export function RabbitHoleWindow({
         ref={dialogRef}
         tabIndex={-1}
       >
-        {/* Browser chrome: tab strip + navigation toolbar */}
         <header className="bg-muted/50 border-border/70 flex shrink-0 flex-col border-b">
           <div className="flex items-end gap-2 px-3 pt-2.5">
             <div
               aria-hidden="true"
               className="hidden items-center gap-1.5 pb-2.5 sm:flex"
             >
-              <span className="size-3 rounded-full bg-[#ff5f57]" />
-              <span className="size-3 rounded-full bg-[#febc2e]" />
-              <span className="size-3 rounded-full bg-[#28c840]" />
+              <span className="bg-destructive size-3 rounded-full" />
+              <span className="bg-warning size-3 rounded-full" />
+              <span className="bg-chart-2 size-3 rounded-full" />
             </div>
             <div className="bg-background border-border/70 flex max-w-[440px] min-w-0 flex-1 items-center gap-2 rounded-t-xl border border-b-0 px-3 py-2">
               <RabbitIcon className="text-foreground size-3.5 shrink-0" />
@@ -906,7 +962,7 @@ export function RabbitHoleWindow({
             </div>
 
             <div className="ml-auto flex shrink-0 items-center gap-1 pb-2">
-              <span className="text-muted-foreground hidden items-center gap-1 pr-1 text-[10px] md:flex">
+              <span className="text-muted-foreground hidden items-center gap-1 pr-1 text-xs md:flex">
                 <SparklesIcon className="size-3" />
                 {visits.length} pages
               </span>
@@ -940,13 +996,14 @@ export function RabbitHoleWindow({
                 onClick={() => {
                   if (phase === "wrapup" || phase === "error") {
                     onClose();
+
                     return;
                   }
+
                   if (phase === "ending") {
-                    // The digest is already running; there is nothing to undo.
                     return;
                   }
-                  // Ending digests and freezes the session — ask first.
+
                   setIsConfirmingEnd((current) => !current);
                 }}
                 ref={endSessionRef}
@@ -998,7 +1055,6 @@ export function RabbitHoleWindow({
                   <GlobeIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2" />
                   <Input
                     aria-label="Address"
-                    className="bg-muted/40 h-8 w-full rounded-full pr-3 pl-8 text-xs"
                     onBlur={() => {
                       setAddressDraft(null);
                     }}
@@ -1009,6 +1065,7 @@ export function RabbitHoleWindow({
                     ref={addressInputRef}
                     spellCheck={false}
                     value={address}
+                    variant="pill"
                   />
                 </form>
                 <Button
@@ -1023,7 +1080,7 @@ export function RabbitHoleWindow({
                 </Button>
               </>
             ) : (
-              <div className="text-muted-foreground flex items-center gap-2 text-[11px]">
+              <div className="text-muted-foreground flex items-center gap-2 text-xs">
                 <RabbitIcon className="size-3.5" />
                 <span>{chromeStatusLabel(phase)}</span>
               </div>
@@ -1051,7 +1108,7 @@ export function RabbitHoleWindow({
                   <RabbitIcon className="size-3.5" />
                   Session digested
                 </p>
-                <h2 className="text-[24px] leading-tight font-semibold">
+                <h2 className="text-2xl leading-tight font-semibold">
                   {endedState}
                 </h2>
                 {stats !== undefined && (
@@ -1063,7 +1120,7 @@ export function RabbitHoleWindow({
                 )}
               </div>
 
-              <div className="surface-card p-4 text-[14px] leading-7 sm:p-5">
+              <div className="surface-card p-4 text-sm leading-7 sm:p-5">
                 <MessageResponse>{endPayload.digest}</MessageResponse>
               </div>
 
@@ -1090,12 +1147,12 @@ export function RabbitHoleWindow({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <Button onClick={() => chooseTarget("recap")}>
+                <Button onClick={() =>{  chooseTarget("recap"); }}>
                   <NotebookPenIcon data-icon="inline-start" />
                   Recap notes
                 </Button>
                 <Button
-                  onClick={() => chooseTarget("course")}
+                  onClick={() =>{  chooseTarget("course"); }}
                   variant="secondary"
                 >
                   <BookOpenIcon data-icon="inline-start" />
@@ -1116,7 +1173,6 @@ export function RabbitHoleWindow({
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-            {/* Browser stage */}
             <div className="relative min-h-0 flex-1 bg-white">
               {iframeUrl === null ? (
                 <output
@@ -1183,7 +1239,7 @@ export function RabbitHoleWindow({
                   className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 text-center text-white"
                   role="alert"
                 >
-                  <TriangleAlertIcon className="size-6 text-amber-300" />
+                  <TriangleAlertIcon className="size-6 text-warning" />
                   <p className="max-w-sm text-xs">{errorMessage}</p>
                   <div className="flex gap-2">
                     <Button
@@ -1191,8 +1247,10 @@ export function RabbitHoleWindow({
                         if (errorSourceRef.current === "load") {
                           setPhase("loading");
                           setLoadAttempt((current) => current + 1);
+
                           return;
                         }
+
                         void finish();
                       }}
                       size="sm"
@@ -1216,13 +1274,12 @@ export function RabbitHoleWindow({
 
               {isConfirmingEnd && (phase === "live" || phase === "loading") ? (
                 <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-6">
-                  <div
+                  <dialog
                     aria-describedby="rabbit-hole-end-confirm-description"
                     aria-labelledby="rabbit-hole-end-confirm-title"
-                    aria-modal="true"
-                    className="bg-background text-foreground w-full max-w-sm rounded-xl border p-5 shadow-2xl"
+                    className="bg-background text-foreground m-0 w-full max-w-sm rounded-xl border p-5 shadow-2xl"
+                    open
                     ref={endConfirmationRef}
-                    role="alertdialog"
                   >
                     <p
                       className="text-sm font-semibold"
@@ -1256,30 +1313,32 @@ export function RabbitHoleWindow({
                         End and digest
                       </Button>
                     </div>
-                  </div>
+                  </dialog>
                 </div>
               ) : null}
             </div>
 
-            {/* Director sidebar */}
             <aside className="border-border flex max-h-[42%] w-full shrink-0 flex-col border-t lg:max-h-none lg:w-[336px] lg:border-t-0 lg:border-l">
               <div className="flex shrink-0 items-center justify-between px-3 pt-3 pb-1">
-                <p className="text-[11px] font-medium tracking-[0.08em] uppercase">
+                <p className="text-xs font-medium tracking-widest uppercase">
                   Director notes
                 </p>
-                <span className="text-muted-foreground text-[10px]">
+                <span className="text-muted-foreground text-xs">
                   {notes.length + pendingNotes.length} pinned
                 </span>
               </div>
               <div className="flex shrink-0 gap-1.5 px-3 pb-2">
                 <Input
                   aria-label="Add a note"
-                  className="h-8 text-xs"
                   maxLength={1000}
                   onChange={(event) => {
                     setNoteText(event.target.value);
                   }}
                   onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) {
+                      return;
+                    }
+
                     if (event.key === "Enter" && !event.shiftKey) {
                       event.preventDefault();
                       void submitNote();
@@ -1287,6 +1346,7 @@ export function RabbitHoleWindow({
                   }}
                   placeholder="Tell Curio what to keep…"
                   value={noteText}
+                  variant="compact"
                 />
                 <Button
                   aria-label="Save note"
@@ -1306,7 +1366,7 @@ export function RabbitHoleWindow({
 
               <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-none px-3 pb-2">
                 {notes.length === 0 && pendingNotes.length === 0 ? (
-                  <p className="text-muted-foreground text-[11px] leading-relaxed">
+                  <p className="text-muted-foreground text-xs leading-relaxed">
                     Notes are pinned to the page you are looking at and weighted
                     in the digest. They are private to this session.
                   </p>
@@ -1319,14 +1379,14 @@ export function RabbitHoleWindow({
                       >
                         <p className="text-xs leading-snug">{note.text}</p>
                         {note.reply !== undefined && note.reply !== "" && (
-                          <p className="text-muted-foreground mt-1 text-[11px] leading-snug">
+                          <p className="text-muted-foreground mt-1 text-xs leading-snug">
                             <span className="text-foreground font-medium">
                               Curio:
                             </span>{" "}
                             {note.reply}
                           </p>
                         )}
-                        <p className="text-muted-foreground mt-1 truncate text-[10px]">
+                        <p className="text-muted-foreground mt-1 truncate text-xs">
                           {rabbitHoleHost(note.url)}
                         </p>
                       </div>
@@ -1337,14 +1397,14 @@ export function RabbitHoleWindow({
                         key={pending.id}
                       >
                         <p className="text-xs leading-snug">{pending.text}</p>
-                        <p className="text-muted-foreground mt-1 flex items-center gap-1.5 text-[11px] leading-snug">
+                        <p className="text-muted-foreground mt-1 flex items-center gap-1.5 text-xs leading-snug">
                           <Loader2Icon
                             aria-hidden="true"
                             className="size-3 animate-spin"
                           />
                           Director is reading…
                         </p>
-                        <p className="text-muted-foreground mt-1 truncate text-[10px]">
+                        <p className="text-muted-foreground mt-1 truncate text-xs">
                           {rabbitHoleHost(pending.url)}
                         </p>
                       </div>
@@ -1355,16 +1415,16 @@ export function RabbitHoleWindow({
 
               <div className="border-border shrink-0 border-t">
                 <div className="flex items-center justify-between px-3 pt-2 pb-1">
-                  <p className="text-[11px] font-medium tracking-[0.08em] uppercase">
+                  <p className="text-xs font-medium tracking-widest uppercase">
                     Trail
                   </p>
-                  <span className="text-muted-foreground text-[10px]">
+                  <span className="text-muted-foreground text-xs">
                     {visits.length}
                   </span>
                 </div>
                 <div className="max-h-44 overflow-y-auto overscroll-none px-2 pb-2">
                   {visits.length === 0 ? (
-                    <p className="text-muted-foreground px-1 pb-1 text-[11px]">
+                    <p className="text-muted-foreground px-1 pb-1 text-xs">
                       Pages appear here as you browse.
                     </p>
                   ) : (
@@ -1381,16 +1441,16 @@ export function RabbitHoleWindow({
                         type="button"
                       >
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[11px] font-medium">
+                          <span className="block truncate text-xs font-medium">
                             {visit.title === ""
                               ? rabbitHoleHost(visit.url)
                               : visit.title}
                           </span>
-                          <span className="text-muted-foreground block truncate text-[10px]">
+                          <span className="text-muted-foreground block truncate text-xs">
                             {rabbitHoleHost(visit.url)}
                           </span>
                         </span>
-                        <span className="text-muted-foreground shrink-0 pt-0.5 font-mono text-[10px]">
+                        <span className="text-muted-foreground shrink-0 pt-0.5 font-mono text-xs">
                           {formatRabbitHoleDuration(visit.dwellMs)}
                         </span>
                       </button>
@@ -1401,17 +1461,17 @@ export function RabbitHoleWindow({
 
               {highlights.length > 0 && (
                 <div className="border-border max-h-40 shrink-0 overflow-y-auto overscroll-none border-t px-3 py-2">
-                  <p className="text-muted-foreground mb-1 text-[11px] font-medium tracking-[0.08em] uppercase">
+                  <p className="text-muted-foreground mb-1 text-xs font-medium tracking-widest uppercase">
                     Highlights
                   </p>
                   <ul className="space-y-1.5">
                     {highlights.map((highlight) => (
                       <li
-                        className="border-l-2 pl-2 text-[11px] leading-snug"
+                        className="border-l-2 pl-2 text-xs leading-snug"
                         key={highlight.id}
                       >
                         “{highlight.quote}”
-                        <span className="text-muted-foreground block text-[10px]">
+                        <span className="text-muted-foreground block text-xs">
                           {rabbitHoleHost(highlight.url)}
                         </span>
                       </li>
@@ -1426,3 +1486,5 @@ export function RabbitHoleWindow({
     </div>
   );
 }
+
+// oxlint-enable react-doctor/prefer-useReducer

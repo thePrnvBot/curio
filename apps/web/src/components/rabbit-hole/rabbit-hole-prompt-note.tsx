@@ -16,16 +16,16 @@ export function RabbitHolePromptNote({
         {prompt.target === "course" ? "Build a course" : "Recap notes"}
       </div>
       {prompt.takeaways !== "" && (
-        <p className="mt-1.5 text-[11px] leading-relaxed">
+        <p className="mt-1.5 text-xs leading-relaxed">
           <span className="text-muted-foreground">Focus:</span>{" "}
           {prompt.takeaways}
         </p>
       )}
       <details className="mt-1.5">
-        <summary className="text-muted-foreground cursor-pointer text-[11px] select-none">
+        <summary className="text-muted-foreground cursor-pointer text-xs select-none">
           Session digest
         </summary>
-        <pre className="text-muted-foreground mt-1.5 max-h-56 overflow-auto text-[10px] leading-relaxed whitespace-pre-wrap">
+        <pre className="text-muted-foreground mt-1.5 max-h-56 overflow-auto text-xs leading-relaxed whitespace-pre-wrap">
           {prompt.digest}
         </pre>
       </details>

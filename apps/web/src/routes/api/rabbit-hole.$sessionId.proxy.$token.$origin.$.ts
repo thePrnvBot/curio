@@ -3,16 +3,7 @@ import { proxyBasePath } from "@curio/api/infrastructure/rabbit-hole/proxy-url";
 import { getRabbitHoleSession } from "@curio/api/infrastructure/rabbit-hole/sessions";
 import { createFileRoute } from "@tanstack/react-router";
 
-/**
- * The actual browser surface.
- *
- * The overlay's iframe points here. The route keeps the target origin in a
- * path segment (`.../proxy/<token>/https%3A%2F%2Fexample.com/...`) so relative
- * assets and module imports resolve naturally, then streams the upstream
- * response back with framing headers stripped and a small tracker injected
- * into HTML.
- */
-function handler({
+async function handler({
   request,
   params,
 }: {
@@ -25,9 +16,11 @@ function handler({
   };
 }) {
   const session = getRabbitHoleSession(params.sessionId);
+
   if (session === null) {
     return new Response("Rabbit Hole session not found", { status: 404 });
   }
+
   if (session.browser.proxyToken !== params.token) {
     return new Response("Rabbit Hole proxy link is not valid", { status: 403 });
   }
@@ -36,7 +29,8 @@ function handler({
     session.browser.id,
     session.browser.proxyToken
   );
-  return proxyRabbitHoleRequest({
+
+  return await proxyRabbitHoleRequest({
     basePath,
     origin: params.origin,
     parentOrigin: new URL(request.url).origin,

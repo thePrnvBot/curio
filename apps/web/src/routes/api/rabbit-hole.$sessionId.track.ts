@@ -16,7 +16,7 @@ const mediaSchema = z.object({
 const trackSchema = z.object({
   kind: z.enum(["page", "activity"]),
   media: z.array(mediaSchema).max(20).optional(),
-  scroll: z.number().finite().min(0).max(1).optional(),
+  scroll: z.number().min(0).max(1).optional(),
   text: z.string().max(14_000).optional(),
   title: z.string().max(500).optional(),
   url: z.string().min(1).max(4000),
@@ -43,14 +43,19 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/track")({
           request,
           params.sessionId
         );
+
         if (!auth.ok) {
           return auth.response;
         }
+
         const body = await readJsonBody(request);
+
         if (!body.ok) {
           return body.response;
         }
+
         const parsed = trackSchema.safeParse(body.body);
+
         if (!parsed.success) {
           return rabbitHoleJson(
             { error: "Invalid tracker payload" },
@@ -66,6 +71,7 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/track")({
           title: payload.title ?? "",
           url: payload.url,
         });
+
         return rabbitHoleJson({ ok: true });
       },
     },

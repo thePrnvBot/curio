@@ -29,14 +29,19 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/highlight")({
         params: { sessionId: string };
       }) => {
         const auth = await authenticateRabbitHole(request, params.sessionId);
+
         if (!auth.ok) {
           return auth.response;
         }
+
         const body = await readJsonBody(request);
+
         if (!body.ok) {
           return body.response;
         }
+
         const parsed = highlightSchema.safeParse(body.body);
+
         if (!parsed.success) {
           return rabbitHoleJson(
             { error: "Select some text in the page first." },
@@ -45,15 +50,18 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/highlight")({
         }
 
         const quote = parsed.data.quote.replaceAll(/\s+/gu, " ").trim();
+
         if (quote === "") {
           return rabbitHoleJson(
             { error: "Select some text in the page first." },
             { status: 422 }
           );
         }
+
         const highlight = auth.session.browser.addHighlight(
           quote.slice(0, 2000)
         );
+
         return rabbitHoleJson({ highlight });
       },
     },

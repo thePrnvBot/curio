@@ -15,17 +15,22 @@ export const Route = createFileRoute("/api/rabbit-hole/active")({
     handlers: {
       GET: async ({ request }: { request: Request }) => {
         const sessionOption = await requestSession(request);
+
         if (Option.isNone(sessionOption)) {
           return withSecurityHeaders(unauthorizedResponse());
         }
+
         const chatId = new URL(request.url).searchParams.get("chatId") ?? "";
+
         if (chatId === "") {
           return rabbitHoleJson({ sessionId: null });
         }
+
         const active = findActiveRabbitHoleForChat(
           chatId,
           sessionOption.value.user.id
         );
+
         return rabbitHoleJson({ sessionId: active?.browser.id ?? null });
       },
     },

@@ -24,11 +24,13 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/end")({
         params: { sessionId: string };
       }) => {
         const auth = await authenticateRabbitHole(request, params.sessionId);
+
         if (!auth.ok) {
           return auth.response;
         }
 
         const digest = endRabbitHoleSession(params.sessionId);
+
         if (digest === null) {
           return rabbitHoleJson(
             { error: "The session could not be digested" },
@@ -37,6 +39,7 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/end")({
         }
 
         let text = auth.session.enhancedDigest;
+
         if (text === null) {
           try {
             text = await summarizeRabbitHoleDigest({
@@ -48,6 +51,7 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/end")({
             logger.warn("Rabbit Hole digest enhancement failed", error);
             text = digest.digest;
           }
+
           auth.session.enhancedDigest = text;
         }
 

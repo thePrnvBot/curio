@@ -15,23 +15,29 @@ export interface RabbitHolePromptView {
 
 const DIGEST_PATTERN =
   /<rabbit_hole_digest>\r?\n?(?<digest>[\s\S]*?)\r?\n?<\/rabbit_hole_digest>/u;
+
 const TAKEAWAYS_PATTERN =
   /<learner_takeaways>\r?\n?(?<takeaways>[\s\S]*?)\r?\n?<\/learner_takeaways>/u;
 
-export function parseRabbitHoleUserPrompt(
-  text: string
-): RabbitHolePromptView | null {
+export function parseRabbitHoleUserPrompt(text: string) {
   const digestMatch = DIGEST_PATTERN.exec(text);
   const digest = digestMatch?.groups?.digest;
+
   if (digest === undefined) {
     return null;
   }
+
   const takeawaysMatch = TAKEAWAYS_PATTERN.exec(text);
+
+  const target: RabbitHolePromptTarget = text.includes(
+    "Build a course from this session"
+  )
+    ? "course"
+    : "recap";
+
   return {
     digest: digest.trim(),
     takeaways: (takeawaysMatch?.groups?.takeaways ?? "").trim(),
-    target: text.includes("Build a course from this session")
-      ? "course"
-      : "recap",
+    target,
   };
 }

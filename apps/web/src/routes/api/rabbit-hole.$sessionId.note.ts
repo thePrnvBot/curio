@@ -28,14 +28,19 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/note")({
         params: { sessionId: string };
       }) => {
         const auth = await authenticateRabbitHole(request, params.sessionId);
+
         if (!auth.ok) {
           return auth.response;
         }
+
         const body = await readJsonBody(request);
+
         if (!body.ok) {
           return body.response;
         }
+
         const parsed = noteSchema.safeParse(body.body);
+
         if (!parsed.success) {
           return rabbitHoleJson(
             { error: "Write a short note first" },
@@ -46,6 +51,7 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/note")({
         const { browser } = auth.session;
         const state = browser.getState();
         let reply: string;
+
         try {
           reply = await acknowledgeRabbitHoleNote({
             chatId: auth.session.chatId,
@@ -65,6 +71,7 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/note")({
           reply,
           text: parsed.data.text.trim(),
         });
+
         return rabbitHoleJson({ note });
       },
     },

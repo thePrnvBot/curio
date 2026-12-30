@@ -17,19 +17,18 @@ import {
   aggregateToolStates,
   groupedToolTitle,
 } from "@/utils/chat-tool-groups";
+import { isRabbitHoleSessionAlive } from "@/utils/rabbit-hole-client";
 import { openRabbitHole, takeRabbitHoleAutoOpen } from "@/utils/rabbit-hole-ui";
 
-function rabbitHoleSessionInfo(part: ToolUIPart): {
-  readonly isReady: boolean;
-  readonly sessionId: string | null;
-  readonly view: StartRabbitHoleOutputView | null;
-} {
+function rabbitHoleSessionInfo(part: ToolUIPart) {
   const output =
     part.state === "output-available"
       ? toStartRabbitHoleOutput(part.output)
       : Option.none();
+
   const view = Option.getOrNull(output);
   const sessionId = Option.getOrNull(view?.sessionId ?? Option.none());
+
   return {
     isReady: view?.status === "ready" && sessionId !== null,
     sessionId,
@@ -54,6 +53,7 @@ function RabbitHoleCardBody({
 }) {
   const hasFailure =
     part.state === "output-error" || part.state === "output-denied";
+
   if (hasFailure) {
     return (
       <ToolErrorDisplay>
@@ -64,6 +64,7 @@ function RabbitHoleCardBody({
       </ToolErrorDisplay>
     );
   }
+
   if (view === null) {
     if (part.state === "output-available") {
       return (
@@ -72,6 +73,7 @@ function RabbitHoleCardBody({
         </p>
       );
     }
+
     return (
       <p className="text-muted-foreground flex items-center gap-2 text-xs">
         <RabbitIcon className="size-3.5 animate-pulse" />
@@ -79,6 +81,7 @@ function RabbitHoleCardBody({
       </p>
     );
   }
+
   return (
     <div className="space-y-2">
       <p className="text-muted-foreground text-xs">{view.message}</p>
@@ -111,11 +114,6 @@ function RabbitHoleCardBody({
   );
 }
 
-/**
- * Watches one streamed Rabbit Hole call from outside the collapsible card.
- * `ToolContent` mounts only when expanded, so this must always be mounted for
- * auto-open and session-existence checks to run while the card is collapsed.
- */
 function RabbitHoleSessionWatcher({
   onAlive,
   part,
@@ -126,33 +124,35 @@ function RabbitHoleSessionWatcher({
   const { sessionId } = rabbitHoleSessionInfo(part);
 
   useEffect(() => {
-    if (sessionId === null) {
-      return;
-    }
-    const id: string = sessionId;
     let cancelled = false;
 
-    async function checkSession(): Promise<void> {
+    async function checkSession() {
+      if (sessionId === null) {
+        return;
+      }
+
       try {
-        const response = await fetch(
-          `/api/rabbit-hole/${encodeURIComponent(id)}`,
-          { credentials: "include" }
-        );
+        const alive = await isRabbitHoleSessionAlive(sessionId);
+
         if (cancelled) {
           return;
         }
-        onAlive(part.toolCallId, response.ok);
-        if (response.ok && takeRabbitHoleAutoOpen(id)) {
-          openRabbitHole(id);
+
+        onAlive(part.toolCallId, alive);
+
+        if (alive && takeRabbitHoleAutoOpen(sessionId)) {
+          openRabbitHole(sessionId);
         }
-      } catch {
+      } catch (error: unknown) {
         if (!cancelled) {
+          console.warn("Rabbit Hole session check failed", error);
           onAlive(part.toolCallId, false);
         }
       }
     }
 
     void checkSession();
+
     return () => {
       cancelled = true;
     };
@@ -169,6 +169,7 @@ function RabbitHoleCallBody({
   part: ToolUIPart;
 }) {
   const { isReady, sessionId, view } = rabbitHoleSessionInfo(part);
+
   return (
     <RabbitHoleCardBody
       alive={alive}
@@ -188,11 +189,13 @@ export function RabbitHoleToolCard({
   parts: readonly ToolUIPart[];
 }) {
   const [firstPart] = parts;
+
   const [aliveByCall, setAliveByCall] = useState<
     Readonly<Record<string, boolean | null>>
   >({});
+
   const recordAlive = useCallback(
-    (toolCallId: string, alive: boolean): void => {
+    (toolCallId: string, alive: boolean) => {
       setAliveByCall((current) =>
         current[toolCallId] === alive
           ? current
@@ -201,6 +204,7 @@ export function RabbitHoleToolCard({
     },
     []
   );
+
   if (firstPart === undefined) {
     return null;
   }

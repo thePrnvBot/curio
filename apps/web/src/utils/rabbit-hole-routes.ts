@@ -9,7 +9,6 @@ import { requestSession, unauthorizedResponse } from "./api-session";
 import { logger } from "./logger";
 import { withSecurityHeaders } from "./security-headers";
 
-/** Shared plumbing for the Rabbit Hole HTTP routes. */
 
 const MAX_BODY_BYTES = 64_000;
 
@@ -21,16 +20,19 @@ export type RabbitHoleRouteAuth =
     }
   | { readonly ok: false; readonly response: Response };
 
-export async function authenticateRabbitHole(
+export const authenticateRabbitHole: (
   request: Request,
   sessionId: string
-): Promise<RabbitHoleRouteAuth> {
+) => Promise<RabbitHoleRouteAuth> = async (request, sessionId) => {
   const sessionOption = await requestSession(request);
+
   if (Option.isNone(sessionOption)) {
     return { ok: false, response: withSecurityHeaders(unauthorizedResponse()) };
   }
+
   const userId = sessionOption.value.user.id;
   const session = getRabbitHoleSession(sessionId, userId);
+
   if (session === null) {
     return {
       ok: false,
@@ -42,50 +44,51 @@ export async function authenticateRabbitHole(
       ),
     };
   }
+
   return { ok: true, session, userId };
-}
+};
 
-/* -------------------------- input-path auth cache -------------------------- */
-
-/**
- * Pointer and wheel input arrives dozens of times per second. Validating the
- * better-auth session (a database read) on every one of those POSTs adds
- * latency directly to the pointer, so the input route reuses a short-lived
- * cookie→user mapping. Everything that mutates the session (notes, end,
- * discard) still performs the full check.
- */
 const AUTH_CACHE_MS = 20_000;
 const AUTH_CACHE_MAX_ENTRIES = 500;
 const authCache = new Map<string, { expiresAt: number; userId: string }>();
 
-function rabbitHoleSessionCookie(request: Request): string | null {
+function rabbitHoleSessionCookie(request: Request) {
   const header = request.headers.get("cookie");
+
   if (header === null) {
     return null;
   }
+
   for (const part of header.split(";")) {
     const trimmed = part.trim();
     const separator = trimmed.indexOf("=");
+
     if (separator === -1) {
       continue;
     }
+
     const name = trimmed.slice(0, separator);
+
     if (name.endsWith("better-auth.session_token")) {
       return trimmed.slice(separator + 1);
     }
   }
+
   return null;
 }
 
-export async function authenticateRabbitHoleFast(
+export const authenticateRabbitHoleFast: (
   request: Request,
   sessionId: string
-): Promise<RabbitHoleRouteAuth> {
+) => Promise<RabbitHoleRouteAuth> = async (request, sessionId) => {
   const cookie = rabbitHoleSessionCookie(request);
+
   if (cookie !== null) {
     const cached = authCache.get(cookie);
+
     if (cached !== undefined && cached.expiresAt > Date.now()) {
       const session = getRabbitHoleSession(sessionId, cached.userId);
+
       if (session !== null) {
         return { ok: true, session, userId: cached.userId };
       }
@@ -93,31 +96,38 @@ export async function authenticateRabbitHoleFast(
   }
 
   const auth = await authenticateRabbitHole(request, sessionId);
+
   if (auth.ok && cookie !== null) {
     authCache.set(cookie, {
       expiresAt: Date.now() + AUTH_CACHE_MS,
       userId: auth.userId,
     });
+
     if (authCache.size > AUTH_CACHE_MAX_ENTRIES) {
       const oldest = authCache.keys().next().value;
+
       if (oldest !== undefined) {
         authCache.delete(oldest);
       }
     }
   }
-  return auth;
-}
 
-export async function readJsonBody(
-  request: Request
-): Promise<
+  return auth;
+};
+
+export type RabbitHoleReadJsonBodyResult =
   | { readonly ok: true; readonly body: unknown }
-  | { readonly ok: false; readonly response: Response }
-> {
+  | { readonly ok: false; readonly response: Response };
+
+export const readJsonBody: (
+  request: Request
+) => Promise<RabbitHoleReadJsonBodyResult> = async (request) => {
   const result = await readLimitedJsonBody(request, MAX_BODY_BYTES);
+
   if (result.ok) {
     return { body: result.body, ok: true };
   }
+
   return {
     ok: false,
     response: withSecurityHeaders(
@@ -126,13 +136,19 @@ export async function readJsonBody(
         : Response.json({ error: "Invalid JSON body" }, { status: 400 })
     ),
   };
-}
+};
 
-export function rabbitHoleJson(body: unknown, init?: ResponseInit): Response {
+export function rabbitHoleJson(
+  body: Parameters<typeof Response.json>[0],
+  init?: ResponseInit
+) {
   return withSecurityHeaders(Response.json(body, init));
 }
 
-export function sseEvent(type: string, data: unknown): string {
+export function sseEvent(
+  type: string,
+  data: Parameters<typeof JSON.stringify>[0]
+) {
   return `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
@@ -143,7 +159,7 @@ export function createRabbitHoleStreamResponse({
 }: {
   readonly request: Request;
   readonly session: StoredRabbitHoleSession;
-}): Response {
+}) {
   const encoder = new TextEncoder();
   let closed = false;
   let heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -153,34 +169,40 @@ export function createRabbitHoleStreamResponse({
     cancel() {
       closed = true;
       unsubscribe?.();
+
       if (heartbeat !== null) {
         clearInterval(heartbeat);
       }
     },
     start(controller) {
-      const push = (chunk: string): void => {
+      const push = (chunk: string) => {
         if (closed) {
           return;
         }
+
         try {
           controller.enqueue(encoder.encode(chunk));
         } catch {
           closed = true;
         }
       };
-      const finish = (): void => {
+
+      const finish = () => {
         if (closed) {
           return;
         }
+
         closed = true;
         unsubscribe?.();
+
         if (heartbeat !== null) {
           clearInterval(heartbeat);
         }
+
         try {
           controller.close();
-        } catch {
-          // Already closed by the runtime.
+        } catch (error: unknown) {
+          console.warn("Failed to close Rabbit Hole stream", error);
         }
       };
 
@@ -193,6 +215,7 @@ export function createRabbitHoleStreamResponse({
       if (session.browser.status === "ended") {
         push(sseEvent("ended", {}));
         finish();
+
         return;
       }
 
@@ -202,19 +225,23 @@ export function createRabbitHoleStreamResponse({
             push(sseEvent("state", event.state));
             break;
           }
+
           case "visits": {
             push(sseEvent("visits", { visits: event.visits }));
             break;
           }
+
           case "notes": {
             push(sseEvent("notes", { notes: event.notes }));
             break;
           }
+
           case "ended": {
             push(sseEvent("ended", {}));
             finish();
             break;
           }
+
           default: {
             break;
           }
@@ -260,9 +287,10 @@ export async function summarizeRabbitHoleDigest({
   readonly chatId: string;
   readonly deterministic: string;
   readonly userId: string;
-}): Promise<string> {
+}) {
   try {
     const model = await createScopedModel(userId, chatId);
+
     const result = await generateText({
       abortSignal: AbortSignal.timeout(25_000),
       instructions: DIGEST_INSTRUCTIONS,
@@ -270,10 +298,13 @@ export async function summarizeRabbitHoleDigest({
       model,
       prompt: `<session_digest>\n${deterministic}\n</session_digest>`,
     });
+
     const text = result.text.trim();
+
     return text.length >= 120 ? text : deterministic;
   } catch (error: unknown) {
     logger.warn("Rabbit Hole digest enhancement failed", error);
+
     return deterministic;
   }
 }
@@ -301,9 +332,10 @@ export async function acknowledgeRabbitHoleNote({
   readonly title: string;
   readonly url: string;
   readonly userId: string;
-}): Promise<string> {
+}) {
   try {
     const model = await createScopedModel(userId, chatId);
+
     const result = await generateText({
       abortSignal: AbortSignal.timeout(10_000),
       instructions: NOTE_INSTRUCTIONS,
@@ -319,7 +351,9 @@ export async function acknowledgeRabbitHoleNote({
         `<learner_note>\n${note}\n</learner_note>`,
       ].join("\n"),
     });
+
     const text = result.text.trim();
+
     return text === "" ? NOTE_FALLBACK : text.slice(0, 600);
   } catch {
     return NOTE_FALLBACK;

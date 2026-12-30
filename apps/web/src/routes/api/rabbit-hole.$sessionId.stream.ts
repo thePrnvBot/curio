@@ -22,9 +22,11 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/stream")({
         params: { sessionId: string };
       }) => {
         const auth = await authenticateRabbitHole(request, params.sessionId);
+
         if (!auth.ok) {
           return auth.response;
         }
+
         return createRabbitHoleStreamResponse({
           request,
           session: auth.session,

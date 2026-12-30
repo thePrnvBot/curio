@@ -1,14 +1,4 @@
-/**
- * Focus management for the Rabbit Hole overlay, which behaves as a real
- * modal without native `showModal()`: the window's backdrop, positioning and
- * animation are owned by the component, so the focus trap is explicit
- * instead of relying on the browser's top layer.
- */
 
-/** Natively focusable elements, in DOM order. The query is deliberately
- * broad and the real filtering happens in code: component libraries
- * (Base UI) keep `tabindex="0"` on disabled controls, so a pure-selector
- * filter would still collect them. */
 const FOCUSABLE_SELECTOR = [
   "a[href]",
   "button",
@@ -19,7 +9,7 @@ const FOCUSABLE_SELECTOR = [
 ].join(",");
 
 /** Every element inside `root` that should take part in Tab order. */
-export function focusableDialogElements(root: ParentNode): HTMLElement[] {
+export function focusableDialogElements(root: ParentNode) {
   return [...root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
     (element) =>
       element.getAttribute("tabindex") !== "-1" &&
@@ -45,20 +35,25 @@ export function trapTabKey(
     readonly shiftKey: boolean;
     readonly preventDefault: () => void;
   }
-): boolean {
+) {
   const focusable = focusableDialogElements(root);
+
   if (focusable.length === 0) {
-    // Nothing to cycle through — hold focus on the container itself.
     event.preventDefault();
     root.focus();
+
     return true;
   }
+
   const [first] = focusable;
   const last = focusable.at(-1);
+
   if (first === undefined || last === undefined) {
     return false;
   }
+
   const { activeElement } = document;
+
   if (
     activeElement === null ||
     activeElement === document.body ||
@@ -66,17 +61,23 @@ export function trapTabKey(
   ) {
     event.preventDefault();
     (event.shiftKey ? last : first).focus();
+
     return true;
   }
+
   if (event.shiftKey && (activeElement === root || activeElement === first)) {
     event.preventDefault();
     last.focus();
+
     return true;
   }
+
   if (!event.shiftKey && (activeElement === root || activeElement === last)) {
     event.preventDefault();
     first.focus();
+
     return true;
   }
+
   return false;
 }

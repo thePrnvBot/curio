@@ -1,6 +1,7 @@
 import { useSyncExternalStore, useEffect, useRef } from "react";
 
 import { RabbitHoleWindow } from "@/components/rabbit-hole/rabbit-hole-window";
+import { fetchActiveRabbitHoleSessionId } from "@/utils/rabbit-hole-client";
 import {
   closeRabbitHole,
   getOpenRabbitHole,
@@ -25,38 +26,29 @@ export function RabbitHoleHost({
     getOpenRabbitHole,
     () => null
   );
+
   const reattachAttemptedRef = useRef(false);
 
-  // A reload keeps the server-side browser alive; reattach to it instead of
-  // stranding an invisible session.
   useEffect(() => {
-    if (reattachAttemptedRef.current || openSessionId !== null) {
-      return;
-    }
-    reattachAttemptedRef.current = true;
     let cancelled = false;
 
-    async function reattach(): Promise<void> {
+    async function reattach() {
       try {
-        const response = await fetch(
-          `/api/rabbit-hole/active?chatId=${encodeURIComponent(chatId)}`,
-          { credentials: "include" }
-        );
-        if (!response.ok) {
-          return;
+        const sessionId = await fetchActiveRabbitHoleSessionId(chatId);
+
+        if (!cancelled && sessionId !== null) {
+          openRabbitHole(sessionId);
         }
-        const payload = (await response.json()) as {
-          sessionId: string | null;
-        };
-        if (!cancelled && payload.sessionId !== null) {
-          openRabbitHole(payload.sessionId);
-        }
-      } catch {
-        // No live session to reattach to.
+      } catch (error: unknown) {
+        console.warn("Rabbit Hole reattach check failed", error);
       }
     }
 
-    void reattach();
+    if (!reattachAttemptedRef.current && openSessionId === null) {
+      reattachAttemptedRef.current = true;
+      void reattach();
+    }
+
     return () => {
       cancelled = true;
     };

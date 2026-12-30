@@ -17,9 +17,11 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId")({
         params: { sessionId: string };
       }) => {
         const auth = await authenticateRabbitHole(request, params.sessionId);
+
         if (!auth.ok) {
           return auth.response;
         }
+
         return rabbitHoleJson({
           highlights: auth.session.browser.getHighlights(),
           notes: auth.session.browser.getNotes(),

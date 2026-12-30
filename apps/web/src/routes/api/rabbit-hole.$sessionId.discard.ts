@@ -18,10 +18,13 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/discard")({
         params: { sessionId: string };
       }) => {
         const auth = await authenticateRabbitHole(request, params.sessionId);
+
         if (!auth.ok) {
           return auth.response;
         }
+
         purgeRabbitHoleSession(params.sessionId);
+
         return rabbitHoleJson({ ok: true });
       },
     },
