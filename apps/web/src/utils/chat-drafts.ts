@@ -3,8 +3,6 @@ const COMPOSER_DRAFT_PREFIX = "curio:composer:";
 
 const MAX_DRAFT_LENGTH = 16_000;
 
-const PENDING_LANDING_PROMPT_KEY = "curio:pending-prompt";
-
 /** Draft namespace for the unsaved conversation at /chat. */
 export const NEW_CHAT_DRAFT_PREFIX = "new:";
 
@@ -112,66 +110,5 @@ export function pruneNewChatDrafts(
     }
   } catch (error: unknown) {
     console.warn("Failed to prune stale chat drafts", error);
-  }
-}
-
-/**
- * Stages a prompt from the landing page (hero input or an example topic) so
- * the first new-chat mount consumes it and seeds the composer. Blank prompts
- * are ignored and oversized ones are clamped like drafts.
- */
-export function stagePendingLandingPrompt(
-  prompt: string,
-  storage: DraftStorage | null = browserStorage()
-) {
-  if (storage === null) {
-    return;
-  }
-
-  const trimmed = prompt.trim();
-
-  if (trimmed === "") {
-    return;
-  }
-
-  try {
-    storage.setItem(
-      PENDING_LANDING_PROMPT_KEY,
-      trimmed.slice(0, MAX_DRAFT_LENGTH)
-    );
-  } catch (error: unknown) {
-    console.warn("Failed to stage landing prompt", error);
-  }
-}
-
-/**
- * Takes the prompt a visitor typed on the landing page: reads it and clears
- * the shared localStorage key in one step so the handoff happens exactly
- * once. Returns null when nothing is staged.
- */
-export function consumePendingLandingPrompt(
-  storage: DraftStorage | null = browserStorage()
-) {
-  if (storage === null) {
-    return null;
-  }
-
-  try {
-    const prompt = storage.getItem(PENDING_LANDING_PROMPT_KEY);
-
-    if (prompt === null) {
-      return null;
-    }
-
-    storage.removeItem(PENDING_LANDING_PROMPT_KEY);
-    const trimmed = prompt.trim();
-
-    if (trimmed === "") {
-      return null;
-    }
-
-    return trimmed.slice(0, MAX_DRAFT_LENGTH);
-  } catch {
-    return null;
   }
 }

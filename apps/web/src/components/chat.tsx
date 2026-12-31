@@ -83,7 +83,7 @@ import {
 import { findScrollableAncestor, scrollToSessionMessage } from "@/utils/chat-scroll";
 import { ArtifactInlineView } from "@/components/chat/chat-artifact-card";
 import { ArtifactToolView } from "@/components/chat/chat-artifact-tool-card";
-import { ChatDraftSync, ChatComposerSeed } from "@/components/chat/chat-draft";
+import { ChatDraftSync } from "@/components/chat/chat-draft";
 import { InlineFilePartView } from "@/components/chat/chat-file-media";
 import { PromptInputAttachmentsDisplay } from "@/components/chat/chat-input-attachments";
 import {
@@ -742,13 +742,11 @@ function ChatConversation({
   draftKey,
   initialMessages,
   isNewChat,
-  landingPrompt,
 }: {
   chatId: string;
   draftKey: string;
   initialMessages: UIMessage[];
   isNewChat: boolean;
-  landingPrompt: string | undefined;
 }) {
   const chat = getChatInstance(chatId, initialMessages);
 
@@ -1398,9 +1396,6 @@ function ChatConversation({
             <PromptInputProvider>
               <ChatDraftSync draftKey={draftKey} />
               <ChatComposerBridge apiRef={composerApiRef} />
-              {landingPrompt !== undefined && (
-                <ChatComposerSeed text={landingPrompt} />
-              )}
               <PromptInput
                 accept={CHAT_ATTACHMENT_ACCEPT}
                 globalDrop
@@ -1504,11 +1499,9 @@ function ChatHistoryError({ onRetry }: { onRetry: () => void }) {
 
 export default function Chat({
   chatId,
-  landingPrompt,
   persistedMessages,
 }: {
   chatId: string;
-  landingPrompt?: string | undefined;
   persistedMessages?: readonly PersistedChatMessageRecord[] | undefined;
 }) {
   const restored = useRestoredMessages(persistedMessages);
@@ -1531,7 +1524,6 @@ export default function Chat({
       draftKey={isNewChat ? newChatDraftKey(chatId) : chatId}
       initialMessages={restored.state.messages}
       isNewChat={isNewChat}
-      landingPrompt={isNewChat ? landingPrompt : undefined}
     />
   );
 }
