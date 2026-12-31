@@ -1,19 +1,16 @@
-import type {
-  RabbitHoleHighlight,
-  RabbitHoleMedia,
-} from "@curio/api/infrastructure/rabbit-hole/types";
-
 import {
   activeRabbitHoleSchema,
   rabbitHoleEndPayloadSchema,
   rabbitHoleHighlightResponseSchema,
   rabbitHoleNoteResponseSchema,
   rabbitHoleSnapshotSchema,
-} from "./rabbit-hole-schemas";
+} from "@curio/api/domain/rabbit-hole";
 import type {
   RabbitHoleEndPayload,
+  RabbitHoleHighlight,
+  RabbitHoleMedia,
   RabbitHoleSnapshot,
-} from "./rabbit-hole-schemas";
+} from "@curio/api/domain/rabbit-hole";
 
 interface RabbitHoleFailure {
   readonly ok: false;

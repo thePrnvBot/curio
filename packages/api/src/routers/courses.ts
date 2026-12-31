@@ -2,29 +2,35 @@ import { Effect, Option } from "effect";
 import { z } from "zod";
 
 import type { CurioRuntime } from "../composition/runtime";
-import { createSlidingWindowLimiter } from "../infrastructure/rate-limiter";
+import {
+  BadgeIdSchema,
+  CourseIdSchema,
+  LessonIdSchema,
+} from "../domain/ids";
 import { CourseStore } from "../services/course-store";
 import { LessonCompletion } from "../services/lesson-completion";
 import { LessonGenerator } from "../services/lesson-generator";
+import { createMutationLimiter } from "./rate-limits";
 import {
+  createEffectRunner,
+  enforceRateLimit,
   publicProcedure,
   respondInternalError,
   respondNotFound,
   router,
-  enforceRateLimit,
 } from "./trpc";
 
 const courseLessonLookupSchema = z.object({
-  courseId: z.string().min(1).max(64),
-  lessonId: z.string().min(1).max(64),
+  courseId: CourseIdSchema,
+  lessonId: LessonIdSchema,
 });
 
 const courseIdInputSchema = z.object({
-  courseId: z.string().min(1).max(64),
+  courseId: CourseIdSchema,
 });
 
 const badgeIdInputSchema = z.object({
-  badgeId: z.string().min(1).max(64),
+  badgeId: BadgeIdSchema,
 });
 
 const coursesErrorMapping = Effect.catchTags({
@@ -35,20 +41,15 @@ const coursesErrorMapping = Effect.catchTags({
   LessonNotFound: respondNotFound,
 });
 
-const courseMutationLimiter = createSlidingWindowLimiter({
-  limit: 30,
-  windowMs: 60_000,
-});
-
-const lessonScheduleLimiter = createSlidingWindowLimiter({
-  limit: 6,
-  windowMs: 60_000,
-});
+const courseMutationLimiter = createMutationLimiter();
+const lessonScheduleLimiter = createMutationLimiter(6);
 
 export function createCoursesRouter(runtime: CurioRuntime) {
+  const run = createEffectRunner(runtime);
+
   return router({
     list: publicProcedure.query(async () =>
-      await runtime.runPromise(
+      await run(
         Effect.gen(function* listCourses() {
           const courseStore = yield* CourseStore;
 
@@ -58,7 +59,7 @@ export function createCoursesRouter(runtime: CurioRuntime) {
     ),
 
     listBadges: publicProcedure.query(async () =>
-      await runtime.runPromise(
+      await run(
         Effect.gen(function* listBadges() {
           const courseStore = yield* CourseStore;
 
@@ -72,7 +73,7 @@ export function createCoursesRouter(runtime: CurioRuntime) {
       .mutation(async ({ input }) => {
         enforceRateLimit(courseMutationLimiter("local"));
 
-        return await runtime.runPromise(
+        return await run(
           Effect.gen(function* deleteCourse() {
             const courseStore = yield* CourseStore;
             yield* courseStore.deleteCourse({
@@ -87,7 +88,7 @@ export function createCoursesRouter(runtime: CurioRuntime) {
     get: publicProcedure
       .input(courseIdInputSchema)
       .query(async ({ input }) =>
-        await runtime.runPromise(
+        await run(
           Effect.gen(function* getCourse() {
             const courseStore = yield* CourseStore;
 
@@ -101,7 +102,7 @@ export function createCoursesRouter(runtime: CurioRuntime) {
     getLesson: publicProcedure
       .input(courseLessonLookupSchema)
       .query(async ({ input }) =>
-        await runtime.runPromise(
+        await run(
           Effect.gen(function* getLesson() {
             const courseStore = yield* CourseStore;
 
@@ -118,7 +119,7 @@ export function createCoursesRouter(runtime: CurioRuntime) {
       .mutation(async ({ input }) => {
         enforceRateLimit(lessonScheduleLimiter("local"));
 
-        return await runtime.runPromise(
+        return await run(
           Effect.gen(function* scheduleNextLessonModule() {
             const lessonGenerator = yield* LessonGenerator;
 
@@ -135,7 +136,7 @@ export function createCoursesRouter(runtime: CurioRuntime) {
       .mutation(async ({ input }) => {
         enforceRateLimit(courseMutationLimiter("local"));
 
-        return await runtime.runPromise(
+        return await run(
           Effect.gen(function* completeLesson() {
             const lessonCompletion = yield* LessonCompletion;
 
@@ -158,7 +159,7 @@ export function createCoursesRouter(runtime: CurioRuntime) {
       .mutation(async ({ input }) => {
         enforceRateLimit(courseMutationLimiter("local"));
 
-        return await runtime.runPromise(
+        return await run(
           Effect.gen(function* deleteBadge() {
             const courseStore = yield* CourseStore;
             yield* courseStore.deleteBadge({

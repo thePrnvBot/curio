@@ -3,7 +3,7 @@ import { modelSettings } from "@curio/db/schema/model-settings";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
-import { ModelOperationFailed } from "../domain/model-settings";
+import { ModelOperationFailed } from "../domain/model-operation-failed";
 import type {
   ModelSettingsProvider,
   ModelSettingsRecord,

@@ -3,7 +3,7 @@ import type {
   RabbitHoleNote,
   RabbitHoleStats,
   RabbitHoleVisit,
-} from "./types";
+} from "./rabbit-hole";
 
 
 const MAX_DIGEST_CHARS = 14_000;

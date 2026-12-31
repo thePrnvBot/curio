@@ -6,13 +6,30 @@ import {
   COURSE_LESSON_KIND_DETAILS,
   COURSE_LESSON_KINDS,
 } from "../domain/course";
-import type { CourseLessonKind } from "../domain/course";
+import type {
+  CourseChunkPlanInput,
+  CourseChunkPlanSection,
+  CourseLessonContentInput,
+  CourseLessonKind,
+  CourseScaffoldResult,
+} from "../domain/course";
+import { CourseIdSchema, LessonIdSchema } from "../domain/ids";
 import { normalizeModuleKinds } from "../domain/learning-preferences";
 import { lessonContentSchema } from "../domain/lesson-content";
 import type { LessonContentToolPayload } from "../domain/lesson-content";
+import {
+  CREATE_COURSE_TOOL_NAME,
+  CREATE_LESSON_TOOL_NAME,
+  courseScaffoldResultSchema,
+  createLessonResultSchema,
+} from "../domain/tool-contracts";
 
-export const CREATE_COURSE_TOOL_NAME = "create_course";
-export const CREATE_LESSON_TOOL_NAME = "create_lesson";
+export {
+  CREATE_COURSE_TOOL_NAME,
+  CREATE_LESSON_TOOL_NAME,
+  courseScaffoldResultSchema,
+  createLessonResultSchema,
+} from "../domain/tool-contracts";
 
 const MAX_COURSE_LESSONS = 50;
 
@@ -27,48 +44,23 @@ export interface CourseToolOptions {
  * lesson's finished content in a follow-up call, so the learner's course
  * page builds up live instead of one giant generation.
  */
-export interface CourseChunkPlanToolSection {
-  readonly lessons: readonly {
-    readonly kind: CourseLessonKind;
-    readonly title: string;
-  }[];
-  readonly title: string;
-}
+export type CourseChunkPlanToolSection = CourseChunkPlanSection;
 
-export interface CourseChunkPlanToolRequest {
+export interface CourseChunkPlanToolRequest
+  extends Omit<CourseChunkPlanInput, "description"> {
   readonly description: string | undefined;
-  readonly sections: readonly CourseChunkPlanToolSection[];
-  readonly title: string;
 }
 
-export interface CourseScaffoldToolResult {
-  readonly course: {
-    readonly id: string;
-    readonly lessonCount: number;
-    readonly title: string;
-  };
-  readonly lessons: readonly {
-    readonly courseId: string;
-    readonly id: string;
-    readonly kind: CourseLessonKind;
-    readonly position: number;
-    readonly sectionTitle: string;
-    readonly title: string;
-  }[];
-}
+export type CourseScaffoldToolResult = CourseScaffoldResult;
 
-export interface CreateLessonToolRequest {
+export type CreateLessonToolRequest = Omit<
+  CourseLessonContentInput,
+  "content" | "onlyIfEmpty"
+> & {
   readonly content: LessonContentToolPayload;
-  readonly courseId: string;
-  readonly lessonId: string;
-}
+};
 
-export interface CreateLessonToolResult {
-  readonly done: boolean;
-  readonly lessonId: string;
-  readonly position: number;
-  readonly title: string;
-}
+export type CreateLessonToolResult = z.infer<typeof createLessonResultSchema>;
 
 /**
  * Wires the Director's chunked course creation into the chat toolset. The
@@ -106,7 +98,10 @@ export function createCourseTool(
         "Immediately afterwards call create_lesson once per lesson id IN ORDER, " +
         "passing the finished content for that lesson each time, until every " +
         "lesson is filled; then tell the user the course is ready in the Courses tab.",
-      execute: async (input) => await chunks.createScopedCourseScaffold(input),
+      execute: async (input) =>
+        courseScaffoldResultSchema.parse(
+          await chunks.createScopedCourseScaffold(input)
+        ),
       inputSchema: z
         .object({
           description: z
@@ -197,12 +192,14 @@ export function createCourseTool(
 
         const content = lessonContentSchema.parse(parsedPayload);
 
-        return await chunks.createScopedCourseLesson({ ...input, content });
+        return createLessonResultSchema.parse(
+          await chunks.createScopedCourseLesson({ ...input, content })
+        );
       },
       inputSchema: z.object({
         content: z.union([lessonContentSchema, z.string()]),
-        courseId: z.string().min(1).max(64),
-        lessonId: z.string().min(1).max(64),
+        courseId: CourseIdSchema,
+        lessonId: LessonIdSchema,
       }),
     }),
   } satisfies ToolSet;

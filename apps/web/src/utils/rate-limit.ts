@@ -1,6 +1,7 @@
+import { createSlidingWindowLimiter } from "@curio/api/server";
+import type { SlidingWindowRateLimiter } from "@curio/api/server";
 
-import { createSlidingWindowLimiter } from "@curio/api/infrastructure/rate-limiter";
-import type { SlidingWindowRateLimiter } from "@curio/api/infrastructure/rate-limiter";
+import { withSecurityHeaders } from "./security-headers";
 
 export interface RateLimitWindow {
   /** Maximum number of requests allowed in the window. */
@@ -49,7 +50,11 @@ export function checkRateLimit(key: string, { limit, windowMs }: RateLimitWindow
   return result;
 }
 
-export function rateLimitResponse(headers: Record<string, string>) {
+/** Shared 429 builder for every rate-limited API route. */
+export function rateLimitResponse(
+  headers: Record<string, string>,
+  message: string
+) {
   const reset = headers["RateLimit-Reset"];
   const resetSeconds = reset === undefined ? Number.NaN : Number(reset);
 
@@ -63,11 +68,20 @@ export function rateLimitResponse(headers: Record<string, string>) {
     responseHeaders.set("Retry-After", retryAfter);
   }
 
-  return Response.json(
-    { error: "Rate limit exceeded. Please slow down." },
-    {
-      headers: responseHeaders,
-      status: 429,
-    }
+  const error =
+    retryAfter === null
+      ? `${message} — give it a moment, then try again.`
+      : `${message} — try again in ${retryAfter} second${
+          retryAfter === "1" ? "" : "s"
+        }.`;
+
+  return withSecurityHeaders(
+    Response.json(
+      { error },
+      {
+        headers: responseHeaders,
+        status: 429,
+      }
+    )
   );
 }

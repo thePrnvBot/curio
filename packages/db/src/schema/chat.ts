@@ -94,3 +94,20 @@ export const chatRunChunk = sqliteTable(
     uniqueIndex("chat_run_chunk_runId_seq_idx").on(table.runId, table.seq),
   ]
 );
+
+/**
+ * Token and estimated-cost counters keyed by scope. Chat scopes use the chat
+ * id; background generators use stable scope ids such as `lesson-generation`.
+ */
+export const modelUsage = sqliteTable("model_usage", {
+  scopeId: text("scope_id").primaryKey(),
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  totalTokens: integer("total_tokens").notNull().default(0),
+  /** Null when the model is absent from the cached pricing snapshot. */
+  estimatedCostMicros: integer("estimated_cost_micros"),
+  updatedAt: timestampMs("updated_at")
+    .default(currentTimestampMs())
+    .$onUpdate(() => new Date())
+    .notNull(),
+});

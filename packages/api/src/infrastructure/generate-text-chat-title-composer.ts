@@ -8,7 +8,11 @@ import type {
   ChatTitleCompositionRequest,
   ChatTitleCompositionResult,
 } from "../domain/chat-title";
-import type { ModelCredentialRequired } from "../domain/model-settings";
+import type { ModelCredentialRequired } from "../domain/model-credential-required";
+import {
+  CHAT_TITLE_PROMPT_VERSION,
+  CHAT_TITLE_SCHEMA_VERSION,
+} from "../domain/prompt-versions";
 import type { ChatTitleComposerContract } from "../services/chat-title-composer";
 
 const TITLE_SCHEMA = z.object({
@@ -75,7 +79,13 @@ export function createGenerateTextChatTitleComposer(
             },
           });
 
-        return structuredTitle;
+        return {
+          ...structuredTitle,
+          generation: {
+            promptVersion: CHAT_TITLE_PROMPT_VERSION,
+            schemaVersion: CHAT_TITLE_SCHEMA_VERSION,
+          },
+        };
       }),
   } satisfies ChatTitleComposerContract;
 }

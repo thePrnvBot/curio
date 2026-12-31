@@ -10,6 +10,11 @@ import {
 
 import { currentTimestampMs, timestampMs } from "./columns";
 
+export interface LessonGenerationMetadata {
+  readonly promptVersion: string;
+  readonly schemaVersion: number;
+}
+
 /** Structured content shown in the center pane of a course lesson page.
  * One variant per lesson kind; the UI renders each variant differently. */
 export interface VideoLessonContent {
@@ -18,6 +23,7 @@ export interface VideoLessonContent {
   readonly body: string;
   /** Embeddable video URL (video lessons embed a verified YouTube watch link). */
   readonly videoUrl?: string | undefined;
+  readonly generation?: LessonGenerationMetadata | undefined;
 }
 
 export interface CardLessonContent {
@@ -25,6 +31,7 @@ export interface CardLessonContent {
   /** Optionally introduce the cards above the deck. */
   readonly body?: string | undefined;
   readonly cards: readonly { readonly title: string; readonly body: string }[];
+  readonly generation?: LessonGenerationMetadata | undefined;
 }
 
 export interface AnimationLessonContent {
@@ -33,6 +40,7 @@ export interface AnimationLessonContent {
   readonly body: string;
   /** Self-contained HTML document rendered in a sandboxed iframe. */
   readonly html: string;
+  readonly generation?: LessonGenerationMetadata | undefined;
 }
 
 export interface RecapExercise {
@@ -46,6 +54,7 @@ export interface RecapExercise {
 export interface RecapLessonContent {
   readonly kind: "recap";
   readonly questions: readonly RecapExercise[];
+  readonly generation?: LessonGenerationMetadata | undefined;
 }
 
 /** Where the floating cursor should point inside a code visual.
@@ -109,6 +118,7 @@ export interface GuidedExplanationLessonContent {
   /** Shared figure rendered by steps whose visual kind is "figure". */
   readonly figure?: GuidedExplanationFigure | undefined;
   readonly steps: readonly GuidedExplanationStep[];
+  readonly generation?: LessonGenerationMetadata | undefined;
 }
 
 export type LessonContent =

@@ -10,7 +10,7 @@ import {
   decodeProxyTarget,
   toProxyUrl,
   targetFromProxyUrl,
-} from "./proxy-url";
+} from "../../domain/rabbit-hole-proxy-url";
 import type { StoredRabbitHoleSession } from "./sessions";
 import { buildTrackerScript } from "./tracker";
 import type { RabbitHoleMedia } from "./types";

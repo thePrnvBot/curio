@@ -1,9 +1,10 @@
 import type { Effect } from "effect";
 import { Context } from "effect";
 
-import type { ModelOperationFailed } from "../domain/model-settings";
+import type { ModelProviderId } from "../domain/model-provider-registry";
+import type { ModelOperationFailed } from "../domain/model-operation-failed";
 
-export type ModelSettingsProvider = "openai" | "openai-compatible";
+export type ModelSettingsProvider = ModelProviderId;
 
 export interface ModelSettingsRecord {
   readonly provider: ModelSettingsProvider;

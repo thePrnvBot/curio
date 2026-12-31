@@ -4,7 +4,10 @@ import {
   defaultStreamHandler,
 } from "@tanstack/react-start/server";
 
+import { recoverStaleRunsOnBoot } from "./services";
 import { withCrossOriginIsolationHeaders } from "./utils/security-headers";
+
+void recoverStaleRunsOnBoot();
 
 const handleRequest = createStartHandler(defaultStreamHandler);
 

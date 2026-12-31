@@ -1,3 +1,5 @@
+import type { GenerationMetadata } from "./prompt-versions";
+
 export { ArtifactGenerationFailed } from "./artifact-generation-failed";
 
 export interface GeneratedArtifactBrief {
@@ -11,6 +13,7 @@ export interface GeneratedArtifactBrief {
   readonly content: string;
   /** One-or-two sentence plain-language summary for the chat reply. */
   readonly summary: string;
+  readonly generation?: GenerationMetadata | undefined;
 }
 
 

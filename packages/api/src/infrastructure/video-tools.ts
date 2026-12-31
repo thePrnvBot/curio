@@ -1,16 +1,25 @@
 import { tool } from "ai";
 import type { ToolSet } from "ai";
 import { Effect } from "effect";
-import { z } from "zod";
 
+import {
+  FIND_VIDEO_TOOL_NAME,
+  VERIFY_VIDEO_TOOL_NAME,
+  findVideoToolInputSchema,
+  findVideoToolOutputSchema,
+  verifyVideoToolInputSchema,
+  verifyVideoToolOutputSchema,
+} from "../domain/tool-contracts";
 import {
   searchLessonVideosEffect,
   verifyLessonVideoEffect,
 } from "./lesson-video-search";
 import type { LessonVideo } from "./lesson-video-search";
 
-export const FIND_VIDEO_TOOL_NAME = "find_video";
-export const VERIFY_VIDEO_TOOL_NAME = "verify_video";
+export {
+  FIND_VIDEO_TOOL_NAME,
+  VERIFY_VIDEO_TOOL_NAME,
+} from "../domain/tool-contracts";
 
 function toToolVideo(video: LessonVideo) {
   return {
@@ -41,22 +50,16 @@ export function createVideoTools() {
         "and widely watched (prefer 100k+ views, ideally 1M+ for broad topics). Do not use video " +
         "URLs from anywhere else.",
       execute: async ({ query }) =>
-        await Effect.runPromise(
-          searchLessonVideosEffect(query).pipe(
-            Effect.map((videos) => ({
-              results: videos.map(toToolVideo),
-            }))
+        findVideoToolOutputSchema.parse(
+          await Effect.runPromise(
+            searchLessonVideosEffect(query).pipe(
+              Effect.map((videos) => ({
+                results: videos.map(toToolVideo),
+              }))
+            )
           )
         ),
-      inputSchema: z.object({
-        query: z
-          .string()
-          .min(1)
-          .max(300)
-          .describe(
-            "What the lesson is about, e.g. 'React useEffect cleanup tutorial'"
-          ),
-      }),
+      inputSchema: findVideoToolInputSchema,
     }),
     [VERIFY_VIDEO_TOOL_NAME]: tool({
       description:
@@ -65,21 +68,15 @@ export function createVideoTools() {
         "it after find_video (or web_search) and check that the topic and facts match the lesson " +
         "before passing the URL as videoUrl.",
       execute: async ({ url }) =>
-        await Effect.runPromise(
-          verifyLessonVideoEffect(url).pipe(
-            Effect.map(toToolVideo),
-            Effect.catch((error) => Effect.succeed({ error: error.message }))
+        verifyVideoToolOutputSchema.parse(
+          await Effect.runPromise(
+            verifyLessonVideoEffect(url).pipe(
+              Effect.map(toToolVideo),
+              Effect.catch((error) => Effect.succeed({ error: error.message }))
+            )
           )
         ),
-      inputSchema: z.object({
-        url: z
-          .string()
-          .min(8)
-          .max(2000)
-          .describe(
-            "YouTube video URL to verify, taken from find_video or a web_search result"
-          ),
-      }),
+      inputSchema: verifyVideoToolInputSchema,
     }),
   } satisfies ToolSet;
 }

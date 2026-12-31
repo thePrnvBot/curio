@@ -70,7 +70,7 @@ export async function waitForRunChunk(
   });
 }
 
-/** Number of tails currently waiting on a run; used by tests to catch leaks. */
+/** Number of tails currently waiting on a run; used to catch leaks. */
 export function pendingRunChunkWaiterCount(runId: string) {
   return waiters.get(runId)?.size ?? 0;
 }

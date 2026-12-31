@@ -9,12 +9,16 @@ import {
   ArtifactGenerationFailed,
   findArtifactGuidelineViolations,
 } from "../domain/artifact";
-import type { ModelCredentialRequired } from "../domain/model-settings";
+import type { ModelCredentialRequired } from "../domain/model-credential-required";
+import {
+  ARTIFACT_GENERATION_PROMPT_VERSION,
+  ARTIFACT_SCHEMA_VERSION,
+} from "../domain/prompt-versions";
 import type { ArtifactGeneratorContract } from "../services/artifact-generator";
 import {
   CURIO_ARTIFACT_DESIGN_RULES,
   withCurioArtifactBaseline,
-} from "./curio-baseline-style";
+} from "../domain/curio-baseline-style";
 
 const ARTIFACT_BRIEF_SCHEMA = z.object({
   title: z
@@ -63,11 +67,20 @@ const GENERATOR_INSTRUCTIONS =
 ${CURIO_ARTIFACT_DESIGN_RULES}`;
 
 function withBaselineContent(brief: GeneratedArtifactBrief) {
+  const generation = {
+    promptVersion: ARTIFACT_GENERATION_PROMPT_VERSION,
+    schemaVersion: ARTIFACT_SCHEMA_VERSION,
+  } as const;
+
   if (brief.mediaType !== "text/html") {
-    return brief;
+    return { ...brief, generation };
   }
 
-  return { ...brief, content: withCurioArtifactBaseline(brief.content) };
+  return {
+    ...brief,
+    content: withCurioArtifactBaseline(brief.content),
+    generation,
+  };
 }
 
 export interface GenerateTextArtifactGeneratorConfig {

@@ -1,9 +1,10 @@
-import { createOpenAI } from "@ai-sdk/openai";
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { LanguageModel } from "ai";
 import { Effect } from "effect";
 
 import type { ChatModelProviderContract } from "../services/chat-model-provider";
+import {
+  createOpenAiCompatibleLanguageModel,
+  createOpenAiLanguageModel,
+} from "./chat-model-factory";
 
 /**
  * Gateways that route requests per conversation (OpenCode Go expects this
@@ -40,21 +41,6 @@ export interface OpenAiCompatibleProviderConfig {
   readonly maxCachedChatModels?: number;
 }
 
-interface OpenAiProviderOptions {
-  apiKey: string;
-  baseURL: string;
-  headers?: Record<string, string>;
-}
-
-interface OpenAiCompatibleProviderOptions {
-  apiKey: string;
-  baseURL: string;
-  headers?: Record<string, string>;
-  includeUsage: boolean;
-  name: string;
-  supportsStructuredOutputs?: boolean;
-}
-
 function buildChatModel(
   config: OpenAiCompatibleProviderConfig,
   chatId: string
@@ -65,35 +51,22 @@ function buildChatModel(
       : undefined;
 
   if (config.protocol === "responses") {
-    const options: OpenAiProviderOptions = {
+    return createOpenAiLanguageModel({
       apiKey: config.apiKey,
       baseURL: config.baseUrl,
-    };
-
-    if (sessionHeaders !== undefined) {
-      options.headers = sessionHeaders;
-    }
-
-    return createOpenAI(options)(config.modelId);
+      headers: sessionHeaders,
+      modelId: config.modelId,
+    });
   }
 
-  const compatibleOptions: OpenAiCompatibleProviderOptions = {
+  return createOpenAiCompatibleLanguageModel({
     apiKey: config.apiKey,
     baseURL: config.baseUrl,
-    includeUsage: true,
-    name: config.providerName ?? "curio-openai-compatible",
-  };
-
-  if (sessionHeaders !== undefined) {
-    compatibleOptions.headers = sessionHeaders;
-  }
-
-  if (config.supportsStructuredOutputs !== undefined) {
-    compatibleOptions.supportsStructuredOutputs =
-      config.supportsStructuredOutputs;
-  }
-
-  return createOpenAICompatible(compatibleOptions).chatModel(config.modelId);
+    headers: sessionHeaders,
+    modelId: config.modelId,
+    name: config.providerName,
+    supportsStructuredOutputs: config.supportsStructuredOutputs,
+  });
 }
 
 export function createOpenAiCompatibleChatModelProvider(
@@ -102,7 +75,7 @@ export function createOpenAiCompatibleChatModelProvider(
   const maxCachedChatModels =
     config.maxCachedChatModels ?? DEFAULT_MAX_CACHED_CHAT_MODELS;
 
-  const chatModelCache = new Map<string, LanguageModel>();
+  const chatModelCache = new Map<string, ReturnType<typeof buildChatModel>>();
 
   return {
     getChatModel: (chatId: string) =>

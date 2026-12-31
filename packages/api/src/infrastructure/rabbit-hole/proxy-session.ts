@@ -9,7 +9,7 @@ import type {
   RabbitHoleViewport,
 } from "./types";
 import { createHighlightId, createNoteId, createVisitId } from "./types";
-import { normalizeRabbitHoleUrl } from "./url";
+import { normalizeRabbitHoleUrl } from "../../domain/rabbit-hole-url";
 
 const PAGE_TEXT_LIMIT = 12_000;
 const VIEWPORT: RabbitHoleViewport = { height: 900, width: 1440 };

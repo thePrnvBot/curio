@@ -1,9 +1,9 @@
-import type { StoredRabbitHoleSession } from "@curio/api/infrastructure/rabbit-hole/sessions";
-import { getRabbitHoleSession } from "@curio/api/infrastructure/rabbit-hole/sessions";
+import { getRabbitHoleSession } from "@curio/api/server";
+import type { StoredRabbitHoleSession } from "@curio/api/server";
 import { generateText } from "ai";
 
-import { readLimitedJsonBody } from "../routes/api/-json-body";
 import { createChatModel } from "../services";
+import { readLimitedJsonBody } from "./json-body";
 import { logger } from "./logger";
 import { withSecurityHeaders } from "./security-headers";
 

@@ -1,5 +1,5 @@
 import { CodeBlock } from "@curio/ui/components/ai-elements/code-block";
-import { MessageResponse } from "@curio/ui/components/ai-elements/message";
+import { MessageResponse } from "@/components/lazy-markdown";
 import { Option } from "effect";
 
 import { toArtifactRenderPlan } from "@/utils/chat-schemas";

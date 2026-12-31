@@ -1,6 +1,5 @@
 import { tool } from "ai";
 import type { ToolSet } from "ai";
-import { z } from "zod";
 
 import {
   artifactGuidelineRejection,
@@ -17,12 +16,17 @@ import {
   unnamedControlsRejection,
   visibleArtifactText,
 } from "../domain/artifact";
+import {
+  ARTIFACT_SCHEMA_VERSION,
+  DIRECTOR_PROMPT_VERSION,
+} from "../domain/prompt-versions";
+import {
+  artifactCreateInputSchema,
+  artifactCreateOutputSchema,
+  CREATE_ARTIFACT_TOOL_NAME,
+} from "../domain/tool-contracts";
 
-export const CREATE_ARTIFACT_TOOL_NAME = "create_artifact";
-
-const MAX_ARTIFACT_CONTENT_CHARACTERS = 60_000;
-const MAX_ARTIFACT_FILENAME_CHARACTERS = 200;
-const MAX_ARTIFACT_TITLE_CHARACTERS = 120;
+export { CREATE_ARTIFACT_TOOL_NAME } from "../domain/tool-contracts";
 
 /**
  * Creates a compact interactive artifact in the conversation. The content is
@@ -97,42 +101,19 @@ export function createArtifactTool() {
           throw new Error(artifactGuidelineRejection(guidelineViolations));
         }
 
-        return {
+        return artifactCreateOutputSchema.parse({
           artifact: {
             filename,
+            generation: {
+              promptVersion: DIRECTOR_PROMPT_VERSION,
+              schemaVersion: ARTIFACT_SCHEMA_VERSION,
+            },
             mediaType: resolvedMediaType,
             title,
           },
-        };
+        });
       },
-      inputSchema: z.object({
-        content: z
-          .string()
-          .min(1)
-          .max(
-            MAX_ARTIFACT_CONTENT_CHARACTERS,
-            "The artifact document is too large. Build a compact, self-contained page — at most 60,000 characters — with no inlined images, fonts or datasets."
-          )
-          .describe(
-            "The complete interactive HTML document using the strict .page/.toolbar/live-surface layout, baseline primitives and design tokens. Keep visible text to a short title and at most one instruction line."
-          ),
-        filename: z
-          .string()
-          .min(1)
-          .max(MAX_ARTIFACT_FILENAME_CHARACTERS)
-          .describe(
-            "Entry filename, e.g. lab.html, tuner.html, simulator.html, planner.html"
-          ),
-        mediaType: z
-          .string()
-          .optional()
-          .describe("Optional IANA media type; only text/html is accepted"),
-        title: z
-          .string()
-          .min(1)
-          .max(MAX_ARTIFACT_TITLE_CHARACTERS)
-          .describe("Human-facing artifact title"),
-      }),
+      inputSchema: artifactCreateInputSchema,
     }),
   } satisfies ToolSet;
 }

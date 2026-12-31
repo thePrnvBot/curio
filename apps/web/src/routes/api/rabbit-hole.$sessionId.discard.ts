@@ -1,4 +1,4 @@
-import { purgeRabbitHoleSession } from "@curio/api/infrastructure/rabbit-hole/sessions";
+import { purgeRabbitHoleSession } from "@curio/api/server";
 import { createFileRoute } from "@tanstack/react-router";
 
 import {

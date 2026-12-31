@@ -2,7 +2,7 @@ import type { Effect } from "effect";
 import { Context } from "effect";
 
 import type { CourseLessonKind } from "../domain/course";
-import type { LearningPreferencesOperationFailed } from "../domain/learning-preferences";
+import type { LearningPreferencesOperationFailed } from "../domain/learning-preferences-operation-failed";
 
 export interface LearningPreferencesRecord {
   readonly customInstructions: string;

@@ -1,23 +1,23 @@
-import { ChatRunStore } from "@curio/api/services/chat-run-store";
+import type { UIMessage, UIMessageChunk } from "ai";
+import { createUIMessageStreamResponse } from "ai";
+import { Effect, Option, Stream } from "effect";
+import { z } from "zod";
+
+import { ChatRunStreamFailed } from "../domain/chat-run-stream-failed";
+import { RUN_TAIL_CAP_SIGNAL } from "../domain/chat-stream-signals";
+import { notifyRunChunk, waitForRunChunk } from "../infrastructure/run-chunk-notifier";
+import { ChatRunStore } from "../services/chat-run-store";
 import type {
+  ChatRunChunkRecord,
   ChatRunRecord,
   ChatRunStoreContract,
   StaleChatRun,
-} from "@curio/api/services/chat-run-store";
-import { ChatStore } from "@curio/api/services/chat-store";
-import type { UIMessage, UIMessageChunk } from "ai";
-import { createUIMessageStreamResponse } from "ai";
-import { Data, Effect, Option, Stream } from "effect";
-import { z } from "zod";
-
-import { RUN_TAIL_CAP_SIGNAL } from "./chat-stream-signals";
-import { notifyRunChunk, waitForRunChunk } from "./run-chunk-notifier";
-import { withSecurityHeaders } from "./security-headers";
-
+} from "../services/chat-run-store";
+import { ChatStore } from "../services/chat-store";
 
 const RESUME_POLL_TIMEOUT_MS = 1000;
 
-const STALE_RUN_THRESHOLD_MS = 300_000;
+export const STALE_RUN_THRESHOLD_MS = 300_000;
 
 const MAX_RESUME_TAIL_MS = 900_000;
 
@@ -26,12 +26,6 @@ const ABORT_SETTLE_TIMEOUT_MS = 8000;
 const STOP_LABEL_SETTLE = "300 millis";
 
 const chatIdSchema = z.string().min(1).max(64);
-
-export class ChatRunStreamFailed extends Data.TaggedError(
-  "ChatRunStreamFailed"
-)<{
-  readonly cause: unknown;
-}> {}
 
 const errorChunk = (errorText: string) => {
   const chunk: UIMessageChunk = {
@@ -104,7 +98,7 @@ export function markRunAborted(runId: string) {
  * exists from here on, so a client that reconnects replays committed chunks
  * instead of re-requesting the model.
  */
-export const createDurableRun = Effect.fnUntraced(function* admitDurableRun(
+export const createDurableRun = Effect.fn("durable-chat.createRun")(function* admitDurableRun(
   chatId: string
 ) {
   const chatRunStore = yield* ChatRunStore;
@@ -133,7 +127,7 @@ interface PartialAssistantMessage {
  * matching how aborted runs persist partials.
  */
 export function extractPartialAssistantMessage(
-  chunks: readonly ChatRunRecordChunk[]
+  chunks: readonly ChatRunChunkRecord[]
 ) {
   const textParts = new Map<string, { text: string; type: "text" }>();
   let messageId: string | null = null;
@@ -186,16 +180,13 @@ export function extractPartialAssistantMessage(
   return partialMessage;
 }
 
-interface ChatRunRecordChunk {
-  readonly seq: number;
-  readonly chunk: UIMessageChunk;
-}
-
 /**
  * Persists the text a dead/interrupted run managed to commit before its
  * process stopped. Idempotent: an already-persisted message id is skipped.
  */
-export const persistCommittedPartial = Effect.fnUntraced(
+export const persistCommittedPartial = Effect.fn(
+  "durable-chat.persistCommittedPartial"
+)(
   function* persistRunPartial(runId: string, chatId: string) {
     const chatRunStore = yield* ChatRunStore;
     const chunks = yield* chatRunStore.listChunks(runId);
@@ -210,7 +201,7 @@ export const persistCommittedPartial = Effect.fnUntraced(
   }
 );
 
-const recoverStaleRun = Effect.fnUntraced(function* recoverStaleRun(
+const recoverStaleRun = Effect.fn("durable-chat.recoverStaleRun")(function* recoverStaleRun(
   staleRun: StaleChatRun,
   stalenessMs: number
 ) {
@@ -226,7 +217,9 @@ const recoverStaleRun = Effect.fnUntraced(function* recoverStaleRun(
 });
 
 /** Boot recovery uses the same atomic handoff as per-chat recovery. */
-export const recoverStaleChatRuns = Effect.fnUntraced(
+export const recoverStaleChatRuns = Effect.fn(
+  "durable-chat.recoverStaleChatRuns"
+)(
   function* recoverStaleChatRuns(
     stalenessMs: number
   ) {
@@ -257,7 +250,9 @@ export const recoverStaleChatRuns = Effect.fnUntraced(
  * claim the chat. Without this, the partial unique index would answer 409 for
  * up to the staleness window after a crash.
  */
-export const recoverStaleChatRun = Effect.fnUntraced(
+export const recoverStaleChatRun = Effect.fn(
+  "durable-chat.recoverStaleChatRun"
+)(
   function* recoverStaleRunForChat(chatId: string) {
     const chatRunStore = yield* ChatRunStore;
 
@@ -508,9 +503,7 @@ function buildReplayStream(
 export const resumeChatStreamResponse = Effect.fn("durable-chat.resume")(
   function* resumeFromCommittedChunks({ chatId }: { chatId: string }) {
     if (!chatIdSchema.safeParse(chatId).success) {
-      return withSecurityHeaders(
-        Response.json({ error: "Invalid chat id" }, { status: 400 })
-      );
+      return Response.json({ error: "Invalid chat id" }, { status: 400 });
     }
 
     const chatRunStore = yield* ChatRunStore;
@@ -526,11 +519,9 @@ export const resumeChatStreamResponse = Effect.fn("durable-chat.resume")(
         foundRunOutcome.failure
       );
 
-      return withSecurityHeaders(
-        Response.json(
-          { error: "Failed to look up the agent run" },
-          { status: 500 }
-        )
+      return Response.json(
+        { error: "Failed to look up the agent run" },
+        { status: 500 }
       );
     }
 
@@ -552,18 +543,16 @@ export const resumeChatStreamResponse = Effect.fn("durable-chat.resume")(
     );
 
     if (activeRunOutcome._tag === "Failure") {
-      return withSecurityHeaders(
-        Response.json(
-          { error: "Failed to look up the agent run" },
-          { status: 500 }
-        )
+      return Response.json(
+        { error: "Failed to look up the agent run" },
+        { status: 500 }
       );
     }
 
     const activeRun = activeRunOutcome.success;
 
     if (Option.isNone(activeRun)) {
-      return withSecurityHeaders(new Response(null, { status: 204 }));
+      return new Response(null, { status: 204 });
     }
 
     const replayStream = buildReplayStream(
@@ -572,15 +561,13 @@ export const resumeChatStreamResponse = Effect.fn("durable-chat.resume")(
       Date.now() + MAX_RESUME_TAIL_MS
     );
 
-    return withSecurityHeaders(
-      createUIMessageStreamResponse({
-        stream: Stream.toReadableStream(replayStream),
-      })
-    );
+    return createUIMessageStreamResponse({
+      stream: Stream.toReadableStream(replayStream),
+    });
   }
 );
 
-const waitForRunEnd = Effect.fnUntraced(function* waitForRunSettle(
+const waitForRunEnd = Effect.fn("durable-chat.waitForRunEnd")(function* waitForRunSettle(
   chatRunStore: ChatRunStoreContract,
   runId: string
 ) {
@@ -616,9 +603,7 @@ const waitForRunEnd = Effect.fnUntraced(function* waitForRunSettle(
 export const abortChatRunResponse = Effect.fn("durable-chat.abort")(
   function* abortInFlightRun({ chatId }: { chatId: string }) {
     if (!chatIdSchema.safeParse(chatId).success) {
-      return withSecurityHeaders(
-        Response.json({ error: "Invalid chat id" }, { status: 400 })
-      );
+      return Response.json({ error: "Invalid chat id" }, { status: 400 });
     }
 
     const chatRunStore = yield* ChatRunStore;
@@ -634,22 +619,18 @@ export const abortChatRunResponse = Effect.fn("durable-chat.abort")(
         runningRunOutcome.failure
       );
 
-      return withSecurityHeaders(
-        Response.json(
-          { error: "Failed to look up the agent run" },
-          { status: 500 }
-        )
+      return Response.json(
+        { error: "Failed to look up the agent run" },
+        { status: 500 }
       );
     }
 
     const runningRun = runningRunOutcome.success;
 
     if (Option.isNone(runningRun)) {
-      return withSecurityHeaders(
-        Response.json(
-          { error: "No active agent run for this chat" },
-          { status: 404 }
-        )
+      return Response.json(
+        { error: "No active agent run for this chat" },
+        { status: 404 }
       );
     }
 
@@ -657,13 +638,11 @@ export const abortChatRunResponse = Effect.fn("durable-chat.abort")(
     const abortController = activeRunAbortControllers.get(runId);
 
     if (abortController === undefined) {
-      return withSecurityHeaders(
-        Response.json({
-          ok: true,
-          runId,
-          status: runningRun.value.status,
-        })
-      );
+      return Response.json({
+        ok: true,
+        runId,
+        status: runningRun.value.status,
+      });
     }
 
     abortedRunIds.add(runId);
@@ -671,8 +650,6 @@ export const abortChatRunResponse = Effect.fn("durable-chat.abort")(
 
     const settledStatus = yield* waitForRunEnd(chatRunStore, runId);
 
-    return withSecurityHeaders(
-      Response.json({ ok: true, runId, status: settledStatus })
-    );
+    return Response.json({ ok: true, runId, status: settledStatus });
   }
 );

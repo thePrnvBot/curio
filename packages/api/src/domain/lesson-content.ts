@@ -2,6 +2,7 @@ import type {
   GuidedExplanationCursor,
   GuidedExplanationFocus,
   LessonContent,
+  LessonGenerationMetadata,
 } from "@curio/db/schema/course";
 import { z } from "zod";
 
@@ -361,12 +362,14 @@ export function normalizeGuidedFocus(
  * recap answers are clamped to their option list).
  */
 export const toStoredLessonContent: (
-  rawContent: LessonContentToolPayload
-) => LessonContent = (rawContent) => {
+  rawContent: LessonContentToolPayload,
+  generation?: LessonGenerationMetadata
+) => LessonContent = (rawContent, generation) => {
   switch (rawContent.kind) {
     case "animation": {
       return {
         body: rawContent.body,
+        generation,
         html: rawContent.html,
         kind: "animation",
       };
@@ -379,6 +382,7 @@ export const toStoredLessonContent: (
           body: card.body,
           title: card.title,
         })),
+        generation,
         kind: "cards",
       };
     }
@@ -389,6 +393,7 @@ export const toStoredLessonContent: (
           rawContent.figure === undefined
             ? undefined
             : { html: rawContent.figure.html, title: rawContent.figure.title },
+        generation,
         intro: rawContent.intro,
         kind: "guided-explanation",
         steps: rawContent.steps.map((step) => {
@@ -440,6 +445,7 @@ export const toStoredLessonContent: (
 
     case "recap": {
       return {
+        generation,
         kind: "recap",
         questions: rawContent.questions.map((question) => ({
           answerIndex: Math.max(
@@ -456,6 +462,7 @@ export const toStoredLessonContent: (
     case "video": {
       return {
         body: rawContent.body,
+        generation,
         kind: "video",
         videoUrl: rawContent.videoUrl,
       };

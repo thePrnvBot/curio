@@ -1,40 +1,9 @@
+import { resumeChatStreamResponse } from "@curio/api/composition/durable-chat";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { curioRuntime } from "../../services";
-import { resumeChatStreamResponse } from "../../utils/durable-chat";
-import { checkRateLimit } from "../../utils/rate-limit";
+import { checkRateLimit, rateLimitResponse } from "../../utils/rate-limit";
 import { withSecurityHeaders } from "../../utils/security-headers";
-
-function streamRateLimitResponse(headers: Record<string, string>) {
-  const resetSeconds = Number(headers["RateLimit-Reset"]);
-
-  const retryAfterSeconds = Number.isFinite(resetSeconds)
-    ? Math.max(1, resetSeconds - Math.floor(Date.now() / 1000))
-    : null;
-
-  const responseHeaders = new Headers(headers);
-
-  if (retryAfterSeconds !== null) {
-    responseHeaders.set("Retry-After", String(retryAfterSeconds));
-  }
-
-  return withSecurityHeaders(
-    Response.json(
-      {
-        error:
-          retryAfterSeconds === null
-            ? "Too many reconnects too quickly — give it a moment, then try again."
-            : `Too many reconnects too quickly — try again in ${retryAfterSeconds} second${
-                retryAfterSeconds === 1 ? "" : "s"
-              }.`,
-      },
-      {
-        status: 429,
-        headers: responseHeaders,
-      }
-    )
-  );
-}
 
 /**
  * Reconnect endpoint for the durable chat agent. The AI SDK transport calls
@@ -57,14 +26,19 @@ export const Route = createFileRoute("/api/chat/$chatId/stream")({
         });
 
         if (!rateLimit.allowed) {
-          return streamRateLimitResponse(rateLimit.headers);
+          return rateLimitResponse(
+            rateLimit.headers,
+            "Too many reconnects too quickly"
+          );
         }
 
-        return await curioRuntime.runPromise(
+        const response = await curioRuntime.runPromise(
           resumeChatStreamResponse({
             chatId: params.chatId,
           })
         );
+
+        return withSecurityHeaders(response);
       },
     },
   },

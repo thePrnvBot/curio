@@ -3,7 +3,7 @@ import { DefaultChatTransport } from "ai";
 import type { UIMessage } from "ai";
 
 import { userFacingStreamError } from "./chat-error-state";
-import { isRunTailCapSignal } from "./chat-stream-signals";
+import { isRunTailCapSignal } from "@curio/api/domain/chat-stream-signals";
 
 
 const instances = new Map<string, Chat<UIMessage>>();

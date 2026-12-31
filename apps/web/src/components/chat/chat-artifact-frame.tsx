@@ -1,4 +1,4 @@
-import { withCurioArtifactBaseline } from "@curio/api/infrastructure/curio-baseline-style";
+import { withCurioArtifactBaseline } from "@curio/api/domain/curio-baseline-style";
 import { Option } from "effect";
 import { useTheme } from "next-themes";
 import { useEffect, useMemo, useRef, useState } from "react";

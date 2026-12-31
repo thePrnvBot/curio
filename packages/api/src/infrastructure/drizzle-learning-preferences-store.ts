@@ -3,10 +3,8 @@ import { learningPreferences } from "@curio/db/schema/learning-preferences";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
-import {
-  normalizeModuleKinds,
-  LearningPreferencesOperationFailed,
-} from "../domain/learning-preferences";
+import { normalizeModuleKinds } from "../domain/learning-preferences";
+import { LearningPreferencesOperationFailed } from "../domain/learning-preferences-operation-failed";
 import type { LearningPreferencesStoreContract } from "../services/learning-preferences-store";
 import { withStoreError } from "./store-errors";
 

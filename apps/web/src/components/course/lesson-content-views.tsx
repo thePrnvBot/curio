@@ -1,6 +1,6 @@
 // oxlint-disable react/iframe-missing-sandbox -- the lesson video is a cross-origin YouTube frame, which requires allow-scripts + allow-same-origin to play and still cannot reach our origin
 import type { LessonContent } from "@curio/api/domain/course";
-import { MessageResponse } from "@curio/ui/components/ai-elements/message";
+import { MessageResponse } from "@/components/lazy-markdown";
 import { Button } from "@curio/ui/components/button";
 import { FlipCard } from "@curio/ui/components/micro/flip-card";
 import { CheckIcon, XIcon } from "lucide-react";

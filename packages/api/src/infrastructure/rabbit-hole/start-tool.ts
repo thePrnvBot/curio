@@ -1,9 +1,13 @@
 import { tool } from "ai";
-import { z } from "zod";
 
+import {
+  START_RABBIT_HOLE_TOOL_NAME,
+  startRabbitHoleInputSchema,
+  startRabbitHoleOutputSchema,
+} from "../../domain/tool-contracts";
 import { openRabbitHoleSession } from "./sessions";
 
-export const START_RABBIT_HOLE_TOOL_NAME = "start_rabbit_hole";
+export { START_RABBIT_HOLE_TOOL_NAME } from "../../domain/tool-contracts";
 
 export interface StartRabbitHoleToolResult {
   readonly sessionId: string | null;
@@ -31,23 +35,7 @@ export function createRabbitHoleTool({
         "Use this only when the learner asks to start a Rabbit Hole, asks to browse/explore the web themselves, or wants research they drive personally. " +
         "Do NOT use it for quick lookups you can answer with web_search/web_read. " +
         "After calling it, briefly tell the learner the window is open and let them browse; do not describe pages you cannot see.",
-      inputSchema: z.object({
-        seedUrls: z
-          .array(z.string().min(4).max(2000))
-          .max(4)
-          .optional()
-          .describe(
-            "Optional pages to open first, e.g. results from an earlier web_search. Prefer 1-3 strong sources."
-          ),
-        topic: z
-          .string()
-          .min(1)
-          .max(400)
-          .optional()
-          .describe(
-            "What the learner wants to explore in a sentence or two. Used as the digest heading and to keep the session focused."
-          ),
-      }),
+      inputSchema: startRabbitHoleInputSchema,
       execute: ({ seedUrls = [], topic }) => {
         const normalizedTopic = topic?.trim() ?? "";
 
@@ -58,29 +46,25 @@ export function createRabbitHoleTool({
             topic: normalizedTopic === "" ? null : normalizedTopic,
           });
 
-          const result: StartRabbitHoleToolResult = {
+          return startRabbitHoleOutputSchema.parse({
             message:
               "Rabbit Hole is open. The learner is browsing now; stop talking and wait for their session digest.",
             sessionId: session.browser.id,
             status: "ready",
             topic: normalizedTopic === "" ? null : normalizedTopic,
-          };
-
-          return result;
+          });
         } catch (error: unknown) {
           const detail =
             error instanceof Error
               ? error.message
               : "The Rabbit Hole could not be opened";
 
-          const result: StartRabbitHoleToolResult = {
+          return startRabbitHoleOutputSchema.parse({
             message: `${detail} Do not retry immediately; offer web_search or web_read instead.`,
             sessionId: null,
             status: "unavailable",
             topic: normalizedTopic === "" ? null : normalizedTopic,
-          };
-
-          return result;
+          });
         }
       },
     }),

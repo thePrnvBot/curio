@@ -4,6 +4,10 @@ import { CourseNotFound } from "../domain/course";
 import { validateGuidedExplanation } from "../domain/guided-explanation-validation";
 import { toStoredLessonContent } from "../domain/lesson-content";
 import type { LessonContentToolPayload } from "../domain/lesson-content";
+import {
+  LESSON_GENERATION_PROMPT_VERSION,
+  LESSON_SCHEMA_VERSION,
+} from "../domain/prompt-versions";
 import type {
   LessonGenerationBrief,
   LessonGenerationSchedule,
@@ -32,7 +36,7 @@ export function createCourseStoreLessonGenerator(
 ) {
   const inFlight = new Set<string>();
 
-  const resolveTarget = Effect.fnUntraced(function* resolveLessonTarget({
+  const resolveTarget = Effect.fn("lesson-generator.resolveTarget")(function* resolveLessonTarget({
     courseId,
     currentLessonId,
   }: {
@@ -96,12 +100,16 @@ export function createCourseStoreLessonGenerator(
     } as const;
   });
 
-  const generateTarget = Effect.fnUntraced(function* generateLesson(
+  const generateTarget = Effect.fn("lesson-generator.generateTarget")(function* generateLesson(
     target: LessonGenerationTarget,
     scope: { readonly courseId: string }
   ) {
     const payload = yield* config.generateLessonContent(target.brief);
-    const content = toStoredLessonContent(payload);
+
+    const content = toStoredLessonContent(payload, {
+      promptVersion: LESSON_GENERATION_PROMPT_VERSION,
+      schemaVersion: LESSON_SCHEMA_VERSION,
+    });
 
     if (content.kind === "guided-explanation") {
       const issues = validateGuidedExplanation(content);

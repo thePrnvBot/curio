@@ -1,4 +1,3 @@
-
 /**
  * The resume tail hit its open-connection cap while the run is still live.
  * The client reconnects silently on a short delay instead of surfacing an

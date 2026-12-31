@@ -1,10 +1,12 @@
-import { createOpenAI } from "@ai-sdk/openai";
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { LanguageModel } from "ai";
 import { Effect } from "effect";
 import { z } from "zod";
 
-import { ModelCredentialRequired } from "../domain/model-settings";
+import { ModelCredentialRequired } from "../domain/model-credential-required";
+import {
+  createOpenAiCompatibleLanguageModel,
+  createOpenAiLanguageModel,
+} from "./chat-model-factory";
+import type { WrappableLanguageModel } from "./usage-tracking";
 
 const compatibleCredentialsSchema = z.object({
   apiKey: z.string().refine((value) => value.trim() !== ""),
@@ -60,11 +62,11 @@ export function createUserChatModel(
   settings: OpenAiChatModelConfig,
   chatId: string,
   fallbacks: ServerFallbacks
-): Effect.Effect<LanguageModel>;
+): Effect.Effect<WrappableLanguageModel>;
 export function createUserChatModel(
   settings: OpenAiCompatibleChatModelConfig,
   chatId: string
-): Effect.Effect<LanguageModel, ModelCredentialRequired>;
+): Effect.Effect<WrappableLanguageModel, ModelCredentialRequired>;
 export function createUserChatModel(
   settings: UserChatModelConfig,
   chatId: string,
@@ -77,11 +79,16 @@ export function createUserChatModel(
       );
     }
 
-    const modelEffect: Effect.Effect<LanguageModel, ModelCredentialRequired> =
+    const modelEffect: Effect.Effect<
+      WrappableLanguageModel,
+      ModelCredentialRequired
+    > =
       Effect.sync(() =>
-        createOpenAI({
+        createOpenAiLanguageModel({
           apiKey: settings.apiKey ?? fallbacks.serverOpenAiApiKey,
-        })(settings.model)
+          headers: { [settings.sessionHeaderName]: chatId },
+          modelId: settings.model,
+        })
       );
 
     return modelEffect;
@@ -100,15 +107,12 @@ export function createUserChatModel(
     );
   }
 
-  return Effect.sync(() => {
-    const compatible = createOpenAICompatible({
+  return Effect.sync(() =>
+    createOpenAiCompatibleLanguageModel({
       apiKey: settings.apiKey,
       baseURL: settings.baseUrl,
       headers: { [settings.sessionHeaderName]: chatId },
-      includeUsage: true,
-      name: "curio-openai-compatible",
-    });
-
-    return compatible.chatModel(settings.model);
-  });
+      modelId: settings.model,
+    })
+  );
 }

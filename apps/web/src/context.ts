@@ -1,13 +1,9 @@
 import type { Context as ApiContext } from "@curio/api/context";
 
-import { db } from "./services";
-
 export function createContext() {
-  const context: ApiContext = {
-    db,
-  };
+  const context: ApiContext = {};
 
   return context;
 }
 
-export type Context = Awaited<ReturnType<typeof createContext>>;
+export type Context = ApiContext;

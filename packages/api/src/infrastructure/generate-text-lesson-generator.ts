@@ -7,9 +7,9 @@ import { lessonContentSchemaForKind } from "../domain/lesson-content";
 import type { LessonContentToolPayload } from "../domain/lesson-content";
 import { LessonGenerationFailed } from "../domain/lesson-generation";
 import type { LessonGenerationBrief } from "../domain/lesson-generation";
-import type { ModelCredentialRequired } from "../domain/model-settings";
+import type { ModelCredentialRequired } from "../domain/model-credential-required";
 import { GUIDED_FIGURE_GUIDE } from "./anatomy-figure-guide";
-import { CURIO_BASELINE_STYLE } from "./curio-baseline-style";
+import { CURIO_BASELINE_STYLE } from "../domain/curio-baseline-style";
 import { lessonVideoQuery } from "./lesson-video-search";
 import type { LessonVideo } from "./lesson-video-search";
 

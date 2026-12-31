@@ -13,7 +13,6 @@ import {
   BadgeNotFound,
   CourseNotFound,
   CourseOperationFailed,
-  isCourseLookupFailure,
   normalizeCourseStatus,
   normalizeLessonKind,
   LessonNotFound,
@@ -100,10 +99,35 @@ export function toBadgeRecord(row: CourseBadgeRow) {
   return record;
 }
 
+const isCourseNotFound = (cause: unknown): cause is CourseNotFound =>
+  cause instanceof CourseNotFound;
+
+const isLessonNotFound = (cause: unknown): cause is LessonNotFound =>
+  cause instanceof LessonNotFound;
+
+const isBadgeNotFound = (cause: unknown): cause is BadgeNotFound =>
+  cause instanceof BadgeNotFound;
+
+const isCourseOrLessonNotFound = (
+  cause: unknown
+): cause is CourseNotFound | LessonNotFound =>
+  isCourseNotFound(cause) || isLessonNotFound(cause);
+
 const withCourseError = (operation: string) =>
   withStoreError({
     errorConstructor: CourseOperationFailed,
-    isPreservedFailure: isCourseLookupFailure,
+    operation,
+  });
+
+const withCourseLookupError = <
+  Preserved extends CourseNotFound | LessonNotFound | BadgeNotFound,
+>(
+  operation: string,
+  isPreservedFailure: (cause: unknown) => cause is Preserved
+) =>
+  withStoreError({
+    errorConstructor: CourseOperationFailed,
+    isPreservedFailure,
     operation,
   });
 
@@ -189,7 +213,7 @@ export function createDrizzleCourseStore(database: Database) {
       ).pipe(Effect.map((rows) => rows.map(toBadgeRecord))),
 
     deleteCourse: ({ courseId }) =>
-      withCourseError("deleteCourse")(
+      withCourseLookupError("deleteCourse", isCourseNotFound)(
         Effect.gen(function* removeCourse() {
           const deletedRows = yield* Effect.tryPromise(() =>
             database
@@ -335,7 +359,10 @@ export function createDrizzleCourseStore(database: Database) {
       lessonId,
       onlyIfEmpty = false,
     }) =>
-      withCourseError("writeCourseLessonContent")(
+      withCourseLookupError(
+        "writeCourseLessonContent",
+        isCourseOrLessonNotFound
+      )(
         Effect.gen(function* writeLessonContent() {
           const courseRows = yield* Effect.tryPromise(() =>
             database
@@ -414,7 +441,7 @@ export function createDrizzleCourseStore(database: Database) {
       ),
 
     getCourseStructure: ({ courseId }) =>
-      withCourseError("getCourseStructure")(
+      withCourseLookupError("getCourseStructure", isCourseNotFound)(
         Effect.gen(function* readStructure() {
           const courseRows = yield* Effect.tryPromise(() =>
             database
@@ -500,7 +527,7 @@ export function createDrizzleCourseStore(database: Database) {
       ),
 
     getLesson: ({ courseId, lessonId }) =>
-      withCourseError("getLesson")(
+      withCourseLookupError("getLesson", isCourseOrLessonNotFound)(
         Effect.gen(function* readLesson() {
           const courseRows = yield* Effect.tryPromise(() =>
             database
@@ -550,7 +577,10 @@ export function createDrizzleCourseStore(database: Database) {
       ),
 
     setLessonGenerationFailed: ({ courseId, failed, lessonId }) =>
-      withCourseError("setLessonGenerationFailed")(
+      withCourseLookupError(
+        "setLessonGenerationFailed",
+        isCourseOrLessonNotFound
+      )(
         Effect.gen(function* recordGenerationFailure() {
           const courseRows = yield* Effect.tryPromise(() =>
             database
@@ -586,7 +616,7 @@ export function createDrizzleCourseStore(database: Database) {
       ),
 
     completeLesson: ({ courseId, lessonId }) =>
-      withCourseError("completeLesson")(
+      withCourseLookupError("completeLesson", isCourseOrLessonNotFound)(
         Effect.gen(function* markLessonComplete() {
           const courseRows = yield* Effect.tryPromise(() =>
             database
@@ -696,7 +726,7 @@ export function createDrizzleCourseStore(database: Database) {
       ),
 
     awardBadge: ({ courseId, label }) =>
-      withCourseError("awardBadge")(
+      withCourseLookupError("awardBadge", isCourseNotFound)(
         Effect.gen(function* awardCourseBadge() {
           const courseRows = yield* Effect.tryPromise(() =>
             database
@@ -754,7 +784,7 @@ export function createDrizzleCourseStore(database: Database) {
       ),
 
     deleteBadge: ({ badgeId }) =>
-      withCourseError("deleteBadge")(
+      withCourseLookupError("deleteBadge", isBadgeNotFound)(
         Effect.gen(function* removeBadge() {
           const deletedBadgeRows = yield* Effect.tryPromise(() =>
             database

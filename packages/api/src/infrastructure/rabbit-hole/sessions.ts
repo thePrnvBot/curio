@@ -1,4 +1,4 @@
-import { buildRabbitHoleDigest } from "./digest";
+import { buildRabbitHoleDigest } from "../../domain/rabbit-hole-digest";
 import { RabbitHoleProxySession } from "./proxy-session";
 import type { RabbitHoleDigestResult, RabbitHoleEvent } from "./types";
 import { createRabbitHoleId } from "./types";

@@ -1,31 +1,23 @@
 import { toUIMessage } from "@curio/api/domain/chat";
 import { deriveFallbackChatTitle } from "@curio/api/domain/chat-title";
 import type { CourseLessonKind } from "@curio/api/domain/course";
-import type {
-  ModelCredentialRequired,
-  ModelOperationFailed,
-} from "@curio/api/domain/model-settings";
-import { createArtifactTool } from "@curio/api/infrastructure/artifact-create-tool";
+import type { ModelCredentialRequired } from "@curio/api/domain/model-credential-required";
+import type { ModelOperationFailed } from "@curio/api/domain/model-operation-failed";
 import {
   ASK_USER_TOOL_NAME,
-  createAskUserTool,
-} from "@curio/api/infrastructure/ask-user-tool";
-import {
   CREATE_COURSE_TOOL_NAME,
   CREATE_LESSON_TOOL_NAME,
-  createCourseTool,
-} from "@curio/api/infrastructure/course-create-tool";
-import { createRabbitHoleTool } from "@curio/api/infrastructure/rabbit-hole/start-tool";
-import {
   FIND_VIDEO_TOOL_NAME,
   VERIFY_VIDEO_TOOL_NAME,
-  createVideoTools,
-} from "@curio/api/infrastructure/video-tools";
-import {
   WEB_READ_TOOL_NAME,
   WEB_SEARCH_TOOL_NAME,
+  createArtifactTool,
+  createAskUserTool,
+  createCourseTool,
+  createRabbitHoleTool,
+  createVideoTools,
   createWebTools,
-} from "@curio/api/infrastructure/web-tools";
+} from "@curio/api/server";
 import { ChatRunStore } from "@curio/api/services/chat-run-store";
 import { ChatStore } from "@curio/api/services/chat-store";
 import { ChatTitleComposer } from "@curio/api/services/chat-title-composer";
@@ -76,12 +68,12 @@ import {
   recoverStaleChatRun,
   registerRunAbortController,
   releaseRunRegistration,
-} from "../../utils/durable-chat";
+} from "@curio/api/composition/durable-chat";
 import { logger } from "../../utils/logger";
-import { checkRateLimit } from "../../utils/rate-limit";
+import { checkRateLimit, rateLimitResponse } from "../../utils/rate-limit";
 import { withSecurityHeaders } from "../../utils/security-headers";
 import { buildChatInstructions } from "./-chat-instructions";
-import { readLimitedJsonBody } from "./-json-body";
+import { readLimitedJsonBody } from "../../utils/json-body";
 
 function sanitizePendingQuestionTools(conversation: readonly UIMessage[]) {
   const pendingAnswerNote =
@@ -222,6 +214,9 @@ const generateAssistantMessageId = createIdGenerator({
   size: 16,
 });
 
+const DIRECTOR_FAILURE_MESSAGE =
+  "The Director hit a snag — your message was not sent";
+
 interface ChatErrorResponseBody {
   readonly error: string;
   readonly issues?: readonly { readonly message: string }[] | undefined;
@@ -248,35 +243,6 @@ const chatRequestSchema = z.object({
   messageId: z.string().min(1).max(64).optional(),
   trigger: z.enum(["submit-message", "regenerate-message"]).optional(),
 });
-
-function chatRateLimitResponse(headers: Record<string, string>) {
-  const resetSeconds = Number(headers["RateLimit-Reset"]);
-
-  const retryAfterSeconds = Number.isFinite(resetSeconds)
-    ? Math.max(1, resetSeconds - Math.floor(Date.now() / 1000))
-    : null;
-
-  const responseHeaders = new Headers(headers);
-
-  if (retryAfterSeconds !== null) {
-    responseHeaders.set("Retry-After", String(retryAfterSeconds));
-  }
-
-  return secureJson(
-    {
-      error:
-        retryAfterSeconds === null
-          ? "Too many messages sent too quickly — give it a moment, then try again."
-          : `Too many messages sent too quickly — try again in ${retryAfterSeconds} second${
-              retryAfterSeconds === 1 ? "" : "s"
-            }.`,
-    },
-    {
-      headers: responseHeaders,
-      status: 429,
-    }
-  );
-}
 
 function buildSubmitConversation(
   history: readonly UIMessage[],
@@ -646,7 +612,10 @@ export const Route = createFileRoute("/api/chat")({
         });
 
         if (!rateLimit.allowed) {
-          return chatRateLimitResponse(rateLimit.headers);
+          return rateLimitResponse(
+            rateLimit.headers,
+            "Too many messages sent too quickly"
+          );
         }
 
         const bodyResult = await readLimitedJsonBody(
@@ -715,7 +684,7 @@ export const Route = createFileRoute("/api/chat")({
           logger.error("Failed to load chat history", historyOutcome.failure);
 
           return secureJson(
-            { error: "The Director hit a snag — your message was not sent" },
+            { error: DIRECTOR_FAILURE_MESSAGE },
             { status: 500 }
           );
         }
@@ -780,7 +749,7 @@ export const Route = createFileRoute("/api/chat")({
           logger.error("Failed to resolve the chat model", error);
 
           return secureJson(
-            { error: "The Director hit a snag — your message was not sent" },
+            { error: DIRECTOR_FAILURE_MESSAGE },
             { status: 500 }
           );
         }
@@ -800,7 +769,7 @@ export const Route = createFileRoute("/api/chat")({
           logger.error("Failed to resolve the chat model", failure);
 
           return secureJson(
-            { error: "The Director hit a snag — your message was not sent" },
+            { error: DIRECTOR_FAILURE_MESSAGE },
             { status: 500 }
           );
         }
@@ -825,7 +794,7 @@ export const Route = createFileRoute("/api/chat")({
           logger.error("Failed to admit chat run", runAdmission.failure);
 
           return secureJson(
-            { error: "The Director hit a snag — your message was not sent" },
+            { error: DIRECTOR_FAILURE_MESSAGE },
             { status: 500 }
           );
         }
@@ -852,7 +821,7 @@ export const Route = createFileRoute("/api/chat")({
           await failAdmittedRun(runId);
 
           return secureJson(
-            { error: "The Director hit a snag — your message was not sent" },
+            { error: DIRECTOR_FAILURE_MESSAGE },
             { status: 500 }
           );
         }

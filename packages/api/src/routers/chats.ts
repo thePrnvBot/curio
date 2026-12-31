@@ -2,34 +2,37 @@ import { Effect } from "effect";
 import { z } from "zod";
 
 import type { CurioRuntime } from "../composition/runtime";
-import { createSlidingWindowLimiter } from "../infrastructure/rate-limiter";
+import { ChatIdSchema } from "../domain/ids";
 import { ChatStore } from "../services/chat-store";
+import { ModelUsageStore } from "../services/model-usage-store";
+import { createMutationLimiter } from "./rate-limits";
 import {
+  createEffectRunner,
+  enforceRateLimit,
   publicProcedure,
   respondInternalError,
   respondNotFound,
   router,
-  enforceRateLimit,
 } from "./trpc";
 
 const chatIdInputSchema = z.object({
-  chatId: z.string().min(1).max(64),
+  chatId: ChatIdSchema,
 });
 
 const chatsErrorMapping = Effect.catchTags({
   ChatNotFound: respondNotFound,
   ChatOperationFailed: respondInternalError,
+  ModelUsageOperationFailed: respondInternalError,
 });
 
-const chatMutationLimiter = createSlidingWindowLimiter({
-  limit: 30,
-  windowMs: 60_000,
-});
+const chatMutationLimiter = createMutationLimiter();
 
 export function createChatsRouter(runtime: CurioRuntime) {
+  const run = createEffectRunner(runtime);
+
   return router({
     get: publicProcedure.input(chatIdInputSchema).query(async ({ input }) =>
-      await runtime.runPromise(
+      await run(
         Effect.gen(function* get() {
           const chatStore = yield* ChatStore;
 
@@ -44,7 +47,7 @@ export function createChatsRouter(runtime: CurioRuntime) {
     ),
 
     list: publicProcedure.query(async () =>
-      await runtime.runPromise(
+      await run(
         Effect.gen(function* list() {
           const chatStore = yield* ChatStore;
           const chats = yield* chatStore.listChats();
@@ -54,12 +57,22 @@ export function createChatsRouter(runtime: CurioRuntime) {
       )
     ),
 
+    usage: publicProcedure.input(chatIdInputSchema).query(async ({ input }) =>
+      await run(
+        Effect.gen(function* getUsage() {
+          const usageStore = yield* ModelUsageStore;
+
+          return yield* usageStore.getUsage(input.chatId);
+        }).pipe(chatsErrorMapping)
+      )
+    ),
+
     remove: publicProcedure
       .input(chatIdInputSchema)
       .mutation(async ({ input }) => {
         enforceRateLimit(chatMutationLimiter("local"));
 
-        await runtime.runPromise(
+        await run(
           Effect.gen(function* remove() {
             const chatStore = yield* ChatStore;
 

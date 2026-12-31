@@ -1,7 +1,5 @@
-import { Data } from "effect";
 import { z } from "zod";
 
-import { describeCause } from "./cause-description";
 import { COURSE_LESSON_KINDS } from "./course";
 import type { CourseLessonKind } from "./course";
 
@@ -71,17 +69,4 @@ export function sameModuleKinds(
   const b = normalizeModuleKinds(right);
 
   return a.length === b.length && a.every((kind, index) => kind === b[index]);
-}
-
-export class LearningPreferencesOperationFailed extends Data.TaggedError(
-  "LearningPreferencesOperationFailed"
-)<{
-  readonly operation: string;
-  readonly cause: unknown;
-}> {
-  override get message() {
-    return `Learning preferences operation "${this.operation}" failed: ${describeCause(
-      this.cause
-    )}`;
-  }
 }

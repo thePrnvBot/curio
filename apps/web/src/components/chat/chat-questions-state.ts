@@ -1,5 +1,5 @@
 
-import { ASK_USER_TOOL_NAME } from "@curio/api/infrastructure/ask-user-tool";
+import { ASK_USER_TOOL_NAME } from "@curio/api/domain/tool-contracts";
 import { isToolUIPart } from "ai";
 import type { UIMessage } from "ai";
 import { Option } from "effect";

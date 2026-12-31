@@ -3,11 +3,11 @@ import { Effect } from "effect";
 import { DdgBlocked } from "./ddg-blocked";
 import { WebSearchFailed } from "./web-search-failed";
 
+export { WEB_SEARCH_TOOL_NAME } from "../domain/tool-contracts";
+
 export { DdgBlocked } from "./ddg-blocked";
 
 export { WebSearchFailed } from "./web-search-failed";
-
-export const WEB_SEARCH_TOOL_NAME = "web_search";
 
 export type SearchFreshness = "any" | "day" | "week" | "month" | "year";
 
@@ -193,7 +193,7 @@ const requestDdgPage = (params: URLSearchParams, usePost: boolean) =>
 
 /** Search the public web: first page GETs up to `limit`, later pages POST the
  * replayed form one page at a time. Blocks surface as `DdgBlocked`. */
-export const duckDuckGoSearchEffect = Effect.fnUntraced(
+export const duckDuckGoSearchEffect = Effect.fn("web-search.duckDuckGo")(
   function* duckDuckGoSearchEffect(
     query: string,
     limit: number,

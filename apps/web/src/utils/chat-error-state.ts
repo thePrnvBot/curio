@@ -1,9 +1,9 @@
-import { ASK_USER_TOOL_NAME } from "@curio/api/infrastructure/ask-user-tool";
+import { ASK_USER_TOOL_NAME } from "@curio/api/domain/tool-contracts";
 import { isToolUIPart } from "ai";
 import type { DynamicToolUIPart, ToolUIPart, UIMessage } from "ai";
 import { z } from "zod";
 
-import { isRunTailCapSignal } from "./chat-stream-signals";
+import { isRunTailCapSignal } from "@curio/api/domain/chat-stream-signals";
 
 const errorPayloadSchema = z.object({
   error: z.string().optional(),

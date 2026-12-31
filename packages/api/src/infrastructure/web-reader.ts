@@ -8,11 +8,11 @@ import { Effect } from "effect";
 import { ObscuraUnavailable } from "./obscura-unavailable";
 import { WebReadFailed } from "./web-read-failed";
 
+export { WEB_READ_TOOL_NAME } from "../domain/tool-contracts";
+
 export { ObscuraUnavailable } from "./obscura-unavailable";
 
 export { WebReadFailed } from "./web-read-failed";
-
-export const WEB_READ_TOOL_NAME = "web_read";
 
 export interface WebPageReadResult {
   readonly markdown: string;
@@ -467,7 +467,7 @@ const spawnObscuraEffect = (
   return spawnEffect;
 };
 
-const obscuraFetchEffect = Effect.fnUntraced(function* obscuraFetchEffect(
+const obscuraFetchEffect = Effect.fn("web-reader.obscuraFetch")(function* obscuraFetchEffect(
   args: readonly string[]
 ) {
   let lastFailure: ObscuraSpawnFailed | undefined;
@@ -502,7 +502,7 @@ const obscuraFetchEffect = Effect.fnUntraced(function* obscuraFetchEffect(
 /** Render a public URL with Obscura and return truncation-aware markdown.
  * `selector` optionally narrows extraction to a CSS region (main, article)
  * per the Obscura RAG guidance for skipping nav, sidebars and footers. */
-export const webPageReadEffect = Effect.fnUntraced(function* webPageReadEffect(
+export const webPageReadEffect = Effect.fn("web-reader.readPage")(function* webPageReadEffect(
   url: string,
   selector?: string
 ) {

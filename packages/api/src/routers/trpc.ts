@@ -1,6 +1,7 @@
 import { initTRPC, TRPCError } from "@trpc/server";
 import { Effect } from "effect";
 
+import type { CurioRuntime, CurioServices } from "../composition/runtime";
 import type { Context } from "../context";
 import type { SlidingWindowRateLimitDecision } from "../infrastructure/rate-limiter";
 
@@ -70,4 +71,13 @@ export function enforceRateLimit(decision: SlidingWindowRateLimitDecision) {
       seconds === 1 ? "" : "s"
     }.`,
   });
+}
+
+/**
+ * Runs a router effect on the shared Curio runtime. Routers use this instead
+ * of repeating `runtime.runPromise(Effect.gen(...))` in every procedure.
+ */
+export function createEffectRunner(runtime: CurioRuntime) {
+  return async <A, E>(effect: Effect.Effect<A, E, CurioServices>) =>
+    await runtime.runPromise(effect);
 }

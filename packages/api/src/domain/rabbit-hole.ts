@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+/**
+ * Browser-safe Rabbit Hole wire contracts. The HTTP routes, in-memory tracker
+ * and client all validate against these schemas, so the shape can only change
+ * in one place.
+ */
 export const rabbitHoleMediaSchema = z.object({
   kind: z.enum(["video", "audio", "embed"]),
   title: z.string().optional(),
@@ -35,6 +40,18 @@ export const rabbitHoleHighlightSchema = z.object({
   url: z.string(),
 });
 
+export const rabbitHoleStatusSchema = z.enum([
+  "starting",
+  "ready",
+  "ended",
+  "error",
+]);
+
+export const rabbitHoleViewportSchema = z.object({
+  height: z.number(),
+  width: z.number(),
+});
+
 export const rabbitHoleStateSchema = z.object({
   canGoBack: z.boolean(),
   canGoForward: z.boolean(),
@@ -44,14 +61,11 @@ export const rabbitHoleStateSchema = z.object({
   loading: z.boolean(),
   proxyToken: z.string(),
   startedAt: z.number(),
-  status: z.enum(["starting", "ready", "ended", "error"]),
+  status: rabbitHoleStatusSchema,
   title: z.string(),
   topic: z.string().nullable(),
   url: z.string(),
-  viewport: z.object({
-    height: z.number(),
-    width: z.number(),
-  }),
+  viewport: rabbitHoleViewportSchema,
 });
 
 export const rabbitHoleStatsSchema = z.object({
@@ -75,6 +89,7 @@ export const rabbitHolePageSummarySchema = z.object({
 
 export const rabbitHoleEndPayloadSchema = z.object({
   digest: z.string(),
+  digestPromptVersion: z.string().optional(),
   pages: z.array(rabbitHolePageSummarySchema),
   sourceDigest: z.string(),
   stats: rabbitHoleStatsSchema,
@@ -124,12 +139,33 @@ export const rabbitHoleTrackerMessageSchema = z.object({
   url: z.string().optional(),
 });
 
-export type RabbitHoleEndPayload = z.infer<
-  typeof rabbitHoleEndPayloadSchema
->;
+export type RabbitHoleMedia = z.infer<typeof rabbitHoleMediaSchema>;
+
+export type RabbitHoleVisit = z.infer<typeof rabbitHoleVisitSchema>;
+
+export type RabbitHoleNote = z.infer<typeof rabbitHoleNoteSchema>;
+
+export type RabbitHoleHighlight = z.infer<typeof rabbitHoleHighlightSchema>;
+
+export type RabbitHoleStatus = z.infer<typeof rabbitHoleStatusSchema>;
+
+export type RabbitHoleViewport = z.infer<typeof rabbitHoleViewportSchema>;
+
+export type RabbitHoleState = z.infer<typeof rabbitHoleStateSchema>;
+
+export type RabbitHoleStats = z.infer<typeof rabbitHoleStatsSchema>;
+
+export type RabbitHolePageSummary = z.infer<typeof rabbitHolePageSummarySchema>;
+
+export type RabbitHoleEndPayload = z.infer<typeof rabbitHoleEndPayloadSchema>;
 
 export type RabbitHoleSnapshot = z.infer<typeof rabbitHoleSnapshotSchema>;
 
 export type RabbitHoleTrackerMessage = z.infer<
   typeof rabbitHoleTrackerMessageSchema
+>;
+
+export type RabbitHoleDigestResult = Pick<
+  RabbitHoleEndPayload,
+  "digest" | "pages" | "stats" | "topic"
 >;

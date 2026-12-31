@@ -1,4 +1,4 @@
-import { MessageResponse } from "@curio/ui/components/ai-elements/message";
+import { MessageResponse } from "@/components/lazy-markdown";
 import type { CSSProperties } from "react";
 
 interface GuidedMarkdownStyle extends CSSProperties {

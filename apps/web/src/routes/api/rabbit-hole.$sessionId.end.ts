@@ -1,4 +1,5 @@
-import { endRabbitHoleSession } from "@curio/api/infrastructure/rabbit-hole/sessions";
+import { RABBIT_HOLE_DIGEST_PROMPT_VERSION } from "@curio/api/domain/prompt-versions";
+import { endRabbitHoleSession } from "@curio/api/server";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { logger } from "../../utils/logger";
@@ -50,6 +51,7 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/end")({
 
         return rabbitHoleJson({
           digest: text,
+          digestPromptVersion: RABBIT_HOLE_DIGEST_PROMPT_VERSION,
           pages: digest.pages,
           sourceDigest: digest.digest,
           stats: digest.stats,

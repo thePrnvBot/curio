@@ -2,22 +2,24 @@ import { Effect } from "effect";
 import { z } from "zod";
 
 import type { CurioRuntime } from "../composition/runtime";
-import { createSlidingWindowLimiter } from "../infrastructure/rate-limiter";
+import { MODEL_PROVIDER_IDS } from "../domain/model-provider-registry";
 import { ModelSettingsStore } from "../services/model-settings-store";
 import { resolveProviderCredential } from "./model-settings-credential";
+import { createMutationLimiter } from "./rate-limits";
 import {
+  createEffectRunner,
+  enforceRateLimit,
   publicProcedure,
   respondBadRequest,
   respondInternalError,
   router,
-  enforceRateLimit,
 } from "./trpc";
 
 const providerInputSchema = z.object({
   apiKey: z.string().min(20).max(300).optional().nullable(),
   baseUrl: z.url().max(2000).optional().nullable(),
   model: z.string().min(1).max(200),
-  provider: z.enum(["openai", "openai-compatible"]),
+  provider: z.enum(MODEL_PROVIDER_IDS),
 });
 
 /**
@@ -59,10 +61,7 @@ const modelSettingsErrorMapping = Effect.catchTags({
   ModelOperationFailed: respondInternalError,
 });
 
-const modelSettingsMutationLimiter = createSlidingWindowLimiter({
-  limit: 30,
-  windowMs: 60_000,
-});
+const modelSettingsMutationLimiter = createMutationLimiter();
 
 /**
  * The stored API key is a bearer credential: it is only ever needed on the
@@ -78,9 +77,11 @@ export function withoutApiKey<T extends { readonly apiKey: string | null }>(
 }
 
 export function createModelSettingsRouter(runtime: CurioRuntime) {
+  const run = createEffectRunner(runtime);
+
   return router({
     get: publicProcedure.query(async () =>
-      await runtime.runPromise(
+      await run(
         Effect.gen(function* getModelSettings() {
           const modelSettingsStore = yield* ModelSettingsStore;
 
@@ -96,7 +97,7 @@ export function createModelSettingsRouter(runtime: CurioRuntime) {
       .mutation(async ({ input }) => {
         enforceRateLimit(modelSettingsMutationLimiter("local"));
 
-        return await runtime.runPromise(
+        return await run(
           Effect.gen(function* setModelSettings() {
             const modelSettingsStore = yield* ModelSettingsStore;
 
@@ -139,7 +140,7 @@ export function createModelSettingsRouter(runtime: CurioRuntime) {
     clear: publicProcedure.mutation(async () => {
       enforceRateLimit(modelSettingsMutationLimiter("local"));
 
-      return await runtime.runPromise(
+      return await run(
         Effect.gen(function* clearModelSettings() {
           const modelSettingsStore = yield* ModelSettingsStore;
           yield* modelSettingsStore.clearModelSettings();

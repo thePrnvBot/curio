@@ -1,18 +1,33 @@
 import { guessMediaTypeFromFilename } from "@curio/api/domain/artifact";
+import {
+  artifactHeightProbeSchema,
+  artifactPayloadSchema,
+  artifactToolInputViewSchema,
+  askUserInputSchema,
+  courseCreatedViewSchema,
+  inlineArtifactViewSchema,
+  lessonChunkOutputSchema,
+  startRabbitHoleOutputSchema,
+  webReadToolInputSchema,
+  webReadToolOutputSchema,
+  webSearchToolInputSchema,
+  webSearchToolOutputSchema,
+} from "@curio/api/domain/tool-contracts";
 import { Option, Schema, SchemaTransformation } from "effect";
+import type { z } from "zod";
 
 // oxlint-disable-next-line anti-slop/no-unknown-type-aliases -- decoders accept untrusted tool inputs at the boundary
 type UntrustedInput = unknown;
 
+function parseAsOption<T>(schema: z.ZodType<T>, input: UntrustedInput) {
+  const parsed = schema.safeParse(input);
 
-const ArtifactPayload = Schema.Struct({
-  content: Schema.String,
-  filename: Schema.optional(Schema.String),
-  mediaType: Schema.optional(Schema.String),
-  reviewUrl: Schema.optional(Schema.String),
-  summary: Schema.optional(Schema.String),
-  title: Schema.optional(Schema.String),
-});
+  const result: Option.Option<T> = parsed.success
+    ? Option.some(parsed.data)
+    : Option.none<T>();
+
+  return result;
+}
 
 export interface ChatAnswerOption {
   readonly question: string;
@@ -41,56 +56,12 @@ export interface CourseCreatedView {
   readonly title: string;
 }
 
-const PendingQuestionsPayload = Schema.Struct({
-  intro: Schema.String,
-  questions: Schema.Array(
-    Schema.Struct({
-      options: Schema.Array(Schema.String),
-      question: Schema.String,
-    })
-  ),
-});
-
-const CourseCreatedPayload = Schema.Struct({
-  course: Schema.Struct({
-    id: Schema.optional(Schema.String),
-    lessonCount: Schema.Number,
-    title: Schema.String,
-  }),
-});
-
-const LessonChunkOutputPayload = Schema.Struct({
-  done: Schema.Literal(true),
-  position: Schema.optional(Schema.Number),
-  title: Schema.optional(Schema.String),
-});
-
-const ArtifactHeightProbePayload = Schema.Struct({
-  height: Schema.Number,
-  type: Schema.Literal("curio-artifact-height"),
-});
-
-const ArtifactToolInputPayload = Schema.Struct({
-  filename: Schema.optional(Schema.String),
-  mediaType: Schema.optional(Schema.String),
-  title: Schema.optional(Schema.String),
-});
-
-const InlineArtifactPayload = Schema.Struct({
-  mediaType: Schema.optional(Schema.String),
-  title: Schema.optional(Schema.String),
-});
-
-const toOptionalDecode = Schema.decodeUnknownOption;
-
-const decodeArtifactDataPayload = toOptionalDecode(ArtifactPayload);
-
 /** Inline artifact cards render from tool inputs, data parts, and provider
  * outputs; all three share one decoded shape. A tool input may omit
  * `mediaType` (the publisher infers it from the filename), so the renderer
  * resolves the same fallback instead of dropping the card. */
 export function toArtifactData(input: UntrustedInput) {
-  return Option.map(decodeArtifactDataPayload(input), (decoded) => ({
+  return Option.map(parseAsOption(artifactPayloadSchema, input), (decoded) => ({
     content: decoded.content,
     mediaType:
       decoded.mediaType ??
@@ -104,10 +75,8 @@ export function toArtifactData(input: UntrustedInput) {
   }));
 }
 
-const decodePendingQuestionsPayload = toOptionalDecode(PendingQuestionsPayload);
-
 export function toPendingQuestions(input: UntrustedInput) {
-  return Option.flatMap(decodePendingQuestionsPayload(input), (decoded) => {
+  return Option.flatMap(parseAsOption(askUserInputSchema, input), (decoded) => {
     const usableQuestions = decoded.questions.filter(
       (question) => question.options.length >= 2
     );
@@ -123,17 +92,16 @@ export function toPendingQuestions(input: UntrustedInput) {
   });
 }
 
-const decodeCourseCreatedPayload = toOptionalDecode(CourseCreatedPayload);
-
 export function toCourseCreatedData(input: UntrustedInput) {
-  return Option.map(decodeCourseCreatedPayload(input), (decoded) => ({
-    courseId: Option.fromNullishOr(decoded.course.id),
-    lessonCount: decoded.course.lessonCount,
-    title: decoded.course.title,
-  }));
+  return Option.map(
+    parseAsOption(courseCreatedViewSchema, input),
+    (decoded) => ({
+      courseId: Option.fromNullishOr(decoded.course.id),
+      lessonCount: decoded.course.lessonCount,
+      title: decoded.course.title,
+    })
+  );
 }
-
-const decodeLessonChunkPayload = toOptionalDecode(LessonChunkOutputPayload);
 
 export interface LessonChunkView {
   readonly position: number;
@@ -141,66 +109,45 @@ export interface LessonChunkView {
 }
 
 export function toLessonChunkData(input: UntrustedInput) {
-  return Option.map(decodeLessonChunkPayload(input), (decoded) => ({
-    position: Option.getOrElse(Option.fromNullishOr(decoded.position), () => 0),
-    title: Option.getOrElse(Option.fromNullishOr(decoded.title), () => ""),
-  }));
+  return Option.map(
+    parseAsOption(lessonChunkOutputSchema, input),
+    (decoded) => ({
+      position: Option.getOrElse(
+        Option.fromNullishOr(decoded.position),
+        () => 0
+      ),
+      title: Option.getOrElse(Option.fromNullishOr(decoded.title), () => ""),
+    })
+  );
 }
-
-const decodeHeightProbePayload = toOptionalDecode(ArtifactHeightProbePayload);
 
 export function decodeArtifactHeight(input: UntrustedInput) {
   return Option.map(
-    decodeHeightProbePayload(input),
+    parseAsOption(artifactHeightProbeSchema, input),
     (decoded) => decoded.height
   );
 }
 
-const decodeArtifactToolInput = toOptionalDecode(ArtifactToolInputPayload);
-
 export function toArtifactToolEntry(input: UntrustedInput) {
-  return Option.map(decodeArtifactToolInput(input), (decoded) => ({
-    filename: Option.fromNullishOr(decoded.filename),
-    mediaType: Option.fromNullishOr(decoded.mediaType),
-    title: Option.fromNullishOr(decoded.title),
-  }));
+  return Option.map(
+    parseAsOption(artifactToolInputViewSchema, input),
+    (decoded) => ({
+      filename: Option.fromNullishOr(decoded.filename),
+      mediaType: Option.fromNullishOr(decoded.mediaType),
+      title: Option.fromNullishOr(decoded.title),
+    })
+  );
 }
-
-const decodeInlineArtifact = toOptionalDecode(InlineArtifactPayload);
 
 export function toInlineDataArtifact(input: UntrustedInput) {
-  return Option.map(decodeInlineArtifact(input), (decoded) => ({
-    mediaType: Option.fromNullishOr(decoded.mediaType),
-    title: Option.fromNullishOr(decoded.title),
-  }));
+  return Option.map(
+    parseAsOption(inlineArtifactViewSchema, input),
+    (decoded) => ({
+      mediaType: Option.fromNullishOr(decoded.mediaType),
+      title: Option.fromNullishOr(decoded.title),
+    })
+  );
 }
-
-
-const WebSearchResultPayload = Schema.Struct({
-  snippet: Schema.String,
-  title: Schema.String,
-  url: Schema.String,
-});
-
-const WebSearchToolOutputPayload = Schema.Struct({
-  blocked: Schema.optional(Schema.Boolean),
-  error: Schema.optional(Schema.String),
-  note: Schema.optional(Schema.String),
-  results: Schema.optional(Schema.Array(WebSearchResultPayload)),
-});
-
-const WebReadToolOutputPayload = Schema.Struct({
-  error: Schema.optional(Schema.String),
-  markdown: Schema.optional(Schema.String),
-  note: Schema.optional(Schema.String),
-  truncated: Schema.optional(Schema.Boolean),
-  url: Schema.optional(Schema.String),
-});
-
-const WebReadToolInputPayload = Schema.Struct({
-  selector: Schema.optional(Schema.String),
-  url: Schema.String,
-});
 
 export interface WebSearchResultView {
   readonly snippet: string;
@@ -223,60 +170,57 @@ export interface WebReadToolOutputView {
   readonly url: Option.Option<string>;
 }
 
-const decodeWebSearchToolOutput = toOptionalDecode(WebSearchToolOutputPayload);
-
 export function toWebSearchToolOutput(input: UntrustedInput) {
-  return Option.map(decodeWebSearchToolOutput(input), (decoded) => ({
-    blocked: Option.getOrElse(
-      Option.fromNullishOr(decoded.blocked),
-      () => false
-    ),
-    error: Option.fromNullishOr(decoded.error),
-    note: Option.fromNullishOr(decoded.note),
-    results: Option.getOrElse(Option.fromNullishOr(decoded.results), () => []),
-  }));
+  return Option.map(
+    parseAsOption(webSearchToolOutputSchema, input),
+    (decoded) => ({
+      blocked: Option.getOrElse(
+        Option.fromNullishOr(decoded.blocked),
+        () => false
+      ),
+      error: Option.fromNullishOr(decoded.error),
+      note: Option.fromNullishOr(decoded.note),
+      results: Option.getOrElse(Option.fromNullishOr(decoded.results), () => []),
+    })
+  );
 }
-
-const decodeWebReadToolOutput = toOptionalDecode(WebReadToolOutputPayload);
 
 export function toWebReadToolOutput(input: UntrustedInput) {
-  return Option.map(decodeWebReadToolOutput(input), (decoded) => ({
-    error: Option.fromNullishOr(decoded.error),
-    markdown: Option.getOrElse(
-      Option.fromNullishOr(decoded.markdown),
-      () => ""
-    ),
-    note: Option.fromNullishOr(decoded.note),
-    truncated: Option.getOrElse(
-      Option.fromNullishOr(decoded.truncated),
-      () => false
-    ),
-    url: Option.fromNullishOr(decoded.url),
-  }));
+  return Option.map(
+    parseAsOption(webReadToolOutputSchema, input),
+    (decoded) => ({
+      error: Option.fromNullishOr(decoded.error),
+      markdown: Option.getOrElse(
+        Option.fromNullishOr(decoded.markdown),
+        () => ""
+      ),
+      note: Option.fromNullishOr(decoded.note),
+      truncated: Option.getOrElse(
+        Option.fromNullishOr(decoded.truncated),
+        () => false
+      ),
+      url: Option.fromNullishOr(decoded.url),
+    })
+  );
 }
-
-const decodeWebReadToolInput = toOptionalDecode(WebReadToolInputPayload);
 
 /** The URL a web_read call asked for; used by the session link index. */
 export function toWebReadToolUrl(input: UntrustedInput) {
-  return Option.flatMap(decodeWebReadToolInput(input), (decoded) =>
-    decoded.url === "" ? Option.none<string>() : Option.some(decoded.url)
+  return Option.flatMap(
+    parseAsOption(webReadToolInputSchema, input),
+    (decoded) =>
+      decoded.url === "" ? Option.none<string>() : Option.some(decoded.url)
   );
 }
-
-const WebSearchToolInputPayload = Schema.Struct({
-  query: Schema.String,
-});
-
-const decodeWebSearchToolInput = toOptionalDecode(WebSearchToolInputPayload);
 
 /** The query a web_search call asked for; used by the tool card summary. */
 export function toWebSearchToolQuery(input: UntrustedInput) {
-  return Option.flatMap(decodeWebSearchToolInput(input), (decoded) =>
-    decoded.query === "" ? Option.none<string>() : Option.some(decoded.query)
+  return Option.flatMap(
+    parseAsOption(webSearchToolInputSchema, input),
+    (decoded) =>
+      decoded.query === "" ? Option.none<string>() : Option.some(decoded.query)
   );
 }
-
 
 export type ArtifactCodeLanguage = "css" | "javascript" | "json";
 
@@ -349,7 +293,7 @@ const ArtifactRenderPlanPayload = Schema.Union([
   svgArtifactPlan,
 ]);
 
-const decodeArtifactRenderPlanPayload = toOptionalDecode(
+const decodeArtifactRenderPlanPayload = Schema.decodeUnknownOption(
   ArtifactRenderPlanPayload
 );
 
@@ -369,28 +313,19 @@ export function toArtifactRenderPlan(mediaType: string) {
   return plan;
 }
 
-
-const StartRabbitHoleOutputPayload = Schema.Struct({
-  message: Schema.String,
-  sessionId: Schema.NullOr(Schema.String),
-  status: Schema.Literals(["ready", "unavailable"]),
-  topic: Schema.optional(Schema.NullOr(Schema.String)),
-});
-
 export interface StartRabbitHoleOutputView {
   readonly message: string;
   readonly sessionId: Option.Option<string>;
   readonly status: "ready" | "unavailable";
 }
 
-const decodeStartRabbitHoleOutput = toOptionalDecode(
-  StartRabbitHoleOutputPayload
-);
-
 export function toStartRabbitHoleOutput(input: UntrustedInput) {
-  return Option.map(decodeStartRabbitHoleOutput(input), (decoded) => ({
-    message: decoded.message,
-    sessionId: Option.fromNullishOr(decoded.sessionId),
-    status: decoded.status,
-  }));
+  return Option.map(
+    parseAsOption(startRabbitHoleOutputSchema, input),
+    (decoded) => ({
+      message: decoded.message,
+      sessionId: Option.fromNullishOr(decoded.sessionId),
+      status: decoded.status,
+    })
+  );
 }

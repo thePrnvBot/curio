@@ -1,6 +1,7 @@
-import { Data, Effect } from "effect";
+import { Effect } from "effect";
 import { z } from "zod";
 
+import { LessonVideoLookupFailed } from "../domain/lesson-video-lookup-failed";
 import { duckDuckGoSearchEffect } from "./web-search";
 
 /**
@@ -21,21 +22,6 @@ export interface LessonVideo {
   /** Total view count; null when YouTube did not expose it. */
   readonly views: number | null;
 }
-
-export class LessonVideoLookupFailed extends Data.TaggedError(
-  "LessonVideoLookupFailed"
-)<{
-  readonly cause: unknown;
-  readonly url: string;
-}> {
-  override get message() {
-    const detail =
-      this.cause instanceof Error ? this.cause.message : String(this.cause);
-
-    return `Video verification failed for ${this.url}: ${detail}`;
-  }
-}
-
 
 const YOUTUBE_ID_PATTERN = /^[A-Za-z0-9_-]{6,20}$/u;
 
@@ -357,7 +343,7 @@ const oEmbedPayloadSchema = z.object({
  * count, publish date and description (popularity + topical evidence); the
  * oEmbed endpoint is the fallback that still proves the video exists.
  */
-export const verifyLessonVideoEffect = Effect.fnUntraced(
+export const verifyLessonVideoEffect = Effect.fn("lesson-video.verify")(
   function* verifyLessonVideoEffect(candidate: string) {
     const videoUrl = normalizeYouTubeVideoUrl(candidate);
 
@@ -424,7 +410,7 @@ const MAX_RESULTS = 5;
  * YouTube, every hit is verified individually, and failures degrade to an
  * empty list so lesson generation never fails because research was flaky.
  */
-export const searchLessonVideosEffect = Effect.fnUntraced(
+export const searchLessonVideosEffect = Effect.fn("lesson-video.search")(
   function* searchLessonVideosEffect(query: string) {
     const searchOutcome = yield* duckDuckGoSearchEffect(
       `site:youtube.com ${query}`,

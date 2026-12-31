@@ -1,6 +1,8 @@
-import { proxyRabbitHoleRequest } from "@curio/api/infrastructure/rabbit-hole/proxy";
-import { proxyBasePath } from "@curio/api/infrastructure/rabbit-hole/proxy-url";
-import { getRabbitHoleSession } from "@curio/api/infrastructure/rabbit-hole/sessions";
+import {
+  getRabbitHoleSession,
+  proxyBasePath,
+  proxyRabbitHoleRequest,
+} from "@curio/api/server";
 import { createFileRoute } from "@tanstack/react-router";
 
 async function handler({

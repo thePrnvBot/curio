@@ -1,18 +1,23 @@
+import {
+  MODEL_PROVIDERS,
+} from "@curio/api/domain/model-provider-registry";
+import type { ModelProviderId } from "@curio/api/domain/model-provider-registry";
+
 /** What a save should do with the stored provider API key. */
 export type ProviderKeyUpdate =
   | { readonly kind: "keep" }
   | { readonly kind: "clear" }
   | { readonly kind: "set"; readonly apiKey: string };
 
-export type ProviderChoice = "openai" | "openai-compatible";
+export type ProviderChoice = ModelProviderId;
 
 /**
  * A custom endpoint cannot be saved without a key, so the explicit clear
- * action only makes sense for the fixed OpenAI provider. Removing a custom
+ * action only makes sense for providers with removable keys. Removing a custom
  * provider goes through "Use default", which deletes the whole settings row.
  */
 export function canRemoveProviderKey(provider: ProviderChoice) {
-  return provider === "openai";
+  return MODEL_PROVIDERS[provider].removableKey;
 }
 
 /**
@@ -32,7 +37,7 @@ export function customProviderNeedsKey({
   savedSettings: { readonly provider: ProviderChoice } | null | undefined;
   typedKey: string;
 }) {
-  if (provider !== "openai-compatible") {
+  if (MODEL_PROVIDERS[provider].usesServerKeyFallback) {
     return false;
   }
 
@@ -41,7 +46,7 @@ export function customProviderNeedsKey({
   }
 
   const hasSavedCompatibleKey =
-    hasApiKey && savedSettings?.provider === "openai-compatible";
+    hasApiKey && savedSettings?.provider === provider;
 
   return !hasSavedCompatibleKey;
 }

@@ -22,12 +22,14 @@ import { LessonCompletion } from "../services/lesson-completion";
 import { LessonGenerator } from "../services/lesson-generator";
 import { ModelSettingsStore } from "../services/model-settings-store";
 import type { ModelSettingsStoreContract } from "../services/model-settings-store";
+import { ModelUsageStore } from "../services/model-usage-store";
+import type { ModelUsageStoreContract } from "../services/model-usage-store";
 
 const LESSON_GENERATION_MODEL_SCOPE_ID = "lesson-generation";
 const ARTIFACT_MODEL_SCOPE_ID = "artifact-generation";
 const TITLE_MODEL_SCOPE_ID = "chat-title";
 
-export type CurioRuntime = ManagedRuntime.ManagedRuntime<
+export type CurioServices =
   | ChatStore
   | ChatRunStore
   | ChatModelProvider
@@ -37,9 +39,10 @@ export type CurioRuntime = ManagedRuntime.ManagedRuntime<
   | ArtifactGenerator
   | CourseStore
   | LearningPreferencesStore
-  | ModelSettingsStore,
-  never
->;
+  | ModelSettingsStore
+  | ModelUsageStore;
+
+export type CurioRuntime = ManagedRuntime.ManagedRuntime<CurioServices, never>;
 
 export interface CurioApiDependencies {
   readonly chatModelProvider: ChatModelProviderContract;
@@ -48,6 +51,7 @@ export interface CurioApiDependencies {
   readonly courseStore: CourseStoreContract;
   readonly learningPreferencesStore: LearningPreferencesStoreContract;
   readonly modelSettingsStore: ModelSettingsStoreContract;
+  readonly modelUsageStore: ModelUsageStoreContract;
 }
 
 function buildCurioLayer(dependencies: CurioApiDependencies) {
@@ -135,7 +139,8 @@ function buildCurioLayer(dependencies: CurioApiDependencies) {
       LearningPreferencesStore,
       dependencies.learningPreferencesStore
     ),
-    Layer.succeed(ModelSettingsStore, dependencies.modelSettingsStore)
+    Layer.succeed(ModelSettingsStore, dependencies.modelSettingsStore),
+    Layer.succeed(ModelUsageStore, dependencies.modelUsageStore)
   );
 }
 

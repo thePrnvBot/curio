@@ -1,20 +1,26 @@
-import { buildRabbitHoleFollowUpPrompt } from "@curio/api/infrastructure/rabbit-hole/digest";
+import { buildRabbitHoleFollowUpPrompt } from "@curio/api/domain/rabbit-hole-digest";
 import {
   buildProxyUrl,
   proxyBasePath,
-} from "@curio/api/infrastructure/rabbit-hole/proxy-url";
+} from "@curio/api/domain/rabbit-hole-proxy-url";
+import {
+  rabbitHoleNotesEventSchema,
+  rabbitHoleStateSchema,
+  rabbitHoleTrackerMessageSchema,
+  rabbitHoleVisitsEventSchema,
+} from "@curio/api/domain/rabbit-hole";
 import type {
+  RabbitHoleEndPayload,
   RabbitHoleHighlight,
   RabbitHoleNote,
   RabbitHoleState,
   RabbitHoleVisit,
-} from "@curio/api/infrastructure/rabbit-hole/types";
+} from "@curio/api/domain/rabbit-hole";
 import {
   formatRabbitHoleDuration,
   normalizeRabbitHoleUrl,
   rabbitHoleHost,
-} from "@curio/api/infrastructure/rabbit-hole/url";
-import { MessageResponse } from "@curio/ui/components/ai-elements/message";
+} from "@curio/api/domain/rabbit-hole-url";
 import { Button } from "@curio/ui/components/button";
 import { Input } from "@curio/ui/components/input";
 import { Textarea } from "@curio/ui/components/textarea";
@@ -49,6 +55,7 @@ import type { SyntheticEvent } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { MessageResponse } from "@/components/lazy-markdown";
 import {
   addRabbitHoleHighlight,
   discardRabbitHoleSession,
@@ -59,13 +66,6 @@ import {
   trackRabbitHole,
 } from "@/utils/rabbit-hole-client";
 import { trapTabKey } from "@/utils/rabbit-hole-focus";
-import {
-  rabbitHoleNotesEventSchema,
-  rabbitHoleStateSchema,
-  rabbitHoleTrackerMessageSchema,
-  rabbitHoleVisitsEventSchema,
-} from "@/utils/rabbit-hole-schemas";
-import type { RabbitHoleEndPayload } from "@/utils/rabbit-hole-schemas";
 
 type Phase = "loading" | "live" | "ending" | "wrapup" | "error";
 

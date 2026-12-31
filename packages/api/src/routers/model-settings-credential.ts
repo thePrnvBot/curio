@@ -1,4 +1,6 @@
-import { ModelCredentialRequired } from "../domain/model-settings";
+import { ModelCredentialRequired } from "../domain/model-credential-required";
+import { hasApiKey } from "../domain/model-credentials";
+import { MODEL_PROVIDERS } from "../domain/model-provider-registry";
 import type {
   ModelSettingsProvider,
   ModelSettingsRecord,
@@ -33,11 +35,11 @@ export function resolveProviderCredential({
 }: ProviderCredentialInput) {
   const okResolution: ProviderCredentialResolution = { ok: true };
 
-  if (provider === "openai") {
+  if (MODEL_PROVIDERS[provider].usesServerKeyFallback) {
     return okResolution;
   }
 
-  if (apiKey !== null && apiKey !== undefined && apiKey.trim() !== "") {
+  if (hasApiKey(apiKey)) {
     return okResolution;
   }
 
@@ -45,8 +47,7 @@ export function resolveProviderCredential({
     const savedKeyIsUsable =
       existingSettings !== null &&
       existingSettings.provider === "openai-compatible" &&
-      existingSettings.apiKey !== null &&
-      existingSettings.apiKey.trim() !== "";
+      hasApiKey(existingSettings.apiKey);
 
     if (savedKeyIsUsable) {
       return okResolution;

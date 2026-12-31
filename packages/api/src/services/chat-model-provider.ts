@@ -2,7 +2,7 @@ import type { LanguageModel } from "ai";
 import { Context } from "effect";
 import type { Effect } from "effect";
 
-import type { ModelCredentialRequired } from "../domain/model-settings";
+import type { ModelCredentialRequired } from "../domain/model-credential-required";
 
 export interface ChatModelProviderContract {
   /**

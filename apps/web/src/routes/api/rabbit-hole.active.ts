@@ -1,4 +1,4 @@
-import { findActiveRabbitHoleForChat } from "@curio/api/infrastructure/rabbit-hole/sessions";
+import { findActiveRabbitHoleForChat } from "@curio/api/server";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { rabbitHoleJson } from "../../utils/rabbit-hole-routes";

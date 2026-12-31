@@ -7,13 +7,14 @@ import {
   MAX_CUSTOM_INSTRUCTIONS_LENGTH,
   normalizeModuleKinds,
 } from "../domain/learning-preferences";
-import { createSlidingWindowLimiter } from "../infrastructure/rate-limiter";
 import { LearningPreferencesStore } from "../services/learning-preferences-store";
+import { createMutationLimiter } from "./rate-limits";
 import {
+  createEffectRunner,
+  enforceRateLimit,
   publicProcedure,
   respondInternalError,
   router,
-  enforceRateLimit,
 } from "./trpc";
 
 const customInstructionsInputSchema = z.object({
@@ -35,15 +36,14 @@ const learningPreferencesErrorMapping = Effect.catchTags({
   LearningPreferencesOperationFailed: respondInternalError,
 });
 
-const learningPreferencesMutationLimiter = createSlidingWindowLimiter({
-  limit: 30,
-  windowMs: 60_000,
-});
+const learningPreferencesMutationLimiter = createMutationLimiter();
 
 export function createLearningPreferencesRouter(runtime: CurioRuntime) {
+  const run = createEffectRunner(runtime);
+
   return router({
     get: publicProcedure.query(async () =>
-      await runtime.runPromise(
+      await run(
         Effect.gen(function* getLearningPreferences() {
           const store = yield* LearningPreferencesStore;
 
@@ -57,7 +57,7 @@ export function createLearningPreferencesRouter(runtime: CurioRuntime) {
       .mutation(async ({ input }) => {
         enforceRateLimit(learningPreferencesMutationLimiter("local"));
 
-        return await runtime.runPromise(
+        return await run(
           Effect.gen(function* setLearningPreferences() {
             const store = yield* LearningPreferencesStore;
 

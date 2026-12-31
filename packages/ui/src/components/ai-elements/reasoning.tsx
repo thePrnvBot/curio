@@ -2,10 +2,8 @@
 
 import {
   Collapsible,
-  CollapsibleContent,
   CollapsibleTrigger,
 } from "@curio/ui/components/collapsible";
-import { cjk } from "@streamdown/cjk";
 import { cn } from "cn";
 import { BrainIcon, ChevronDownIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
@@ -19,10 +17,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Streamdown } from "streamdown";
 
 import { Shimmer } from "./shimmer";
-import { streamdownCodePlugin } from "./streamdown-code-plugin";
 
 interface ReasoningContextValue {
   isStreaming: boolean;
@@ -229,30 +225,6 @@ export const ReasoningTrigger = memo(
   }
 );
 
-export type ReasoningContentProps = ComponentProps<
-  typeof CollapsibleContent
-> & {
-  children: string;
-};
-
-const streamdownPlugins = { cjk, code: streamdownCodePlugin };
-
-export const ReasoningContent = memo(
-  ({ className, children, ...props }: ReasoningContentProps) => (
-    <CollapsibleContent
-      keepMounted
-      className={cn("mt-4", className)}
-      data-slot="reasoning-content"
-      variant="reasoning"
-      {...props}
-    >
-      <Streamdown plugins={streamdownPlugins}>{children}</Streamdown>
-    </CollapsibleContent>
-  )
-);
-
 Reasoning.displayName = "Reasoning";
 
 ReasoningTrigger.displayName = "ReasoningTrigger";
-
-ReasoningContent.displayName = "ReasoningContent";

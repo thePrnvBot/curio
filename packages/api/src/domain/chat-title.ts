@@ -2,6 +2,7 @@ import type { UIMessage } from "ai";
 import { Data } from "effect";
 
 import { describeCause } from "./cause-description";
+import type { GenerationMetadata } from "./prompt-versions";
 
 /** Long titles are cut once, never wrapped. */
 export const CHAT_TITLE_MAX_LENGTH = 64;
@@ -53,6 +54,7 @@ export interface ChatTitleCompositionRequest {
 
 export interface ChatTitleCompositionResult {
   readonly title: string;
+  readonly generation?: GenerationMetadata | undefined;
 }
 
 export class TitleCompositionFailed extends Data.TaggedError(

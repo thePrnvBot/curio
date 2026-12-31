@@ -1,7 +1,8 @@
+import { abortChatRunResponse } from "@curio/api/composition/durable-chat";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { curioRuntime } from "../../services";
-import { abortChatRunResponse } from "../../utils/durable-chat";
+import { withSecurityHeaders } from "../../utils/security-headers";
 
 /**
  * Stop button for a detached agent run. Aborting the POST /api/chat fetch
@@ -12,12 +13,15 @@ import { abortChatRunResponse } from "../../utils/durable-chat";
 export const Route = createFileRoute("/api/chat/$chatId/abort")({
   server: {
     handlers: {
-      POST: async ({ params }: { params: { chatId: string } }) =>
-        await curioRuntime.runPromise(
+      POST: async ({ params }: { params: { chatId: string } }) => {
+        const response = await curioRuntime.runPromise(
           abortChatRunResponse({
             chatId: params.chatId,
           })
-        ),
+        );
+
+        return withSecurityHeaders(response);
+      },
     },
   },
 });
