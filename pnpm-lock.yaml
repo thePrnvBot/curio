@@ -141,9 +141,6 @@ importers:
 
   apps/web:
     dependencies:
-      '@ai-sdk/openai-compatible':
-        specifier: 'catalog:'
-        version: 3.0.93(zod@4.6.7)
       '@ai-sdk/react':
         specifier: 'catalog:'
         version: 4.0.181(react@19.3.1)(zod@4.6.7)
@@ -268,9 +265,6 @@ importers:
       '@curio/db':
         specifier: workspace:*
         version: link:../db
-      '@trpc/client':
-        specifier: 'catalog:'
-        version: 11.29.5(@trpc/server@11.29.5(@types/ws@8.18.2)(typescript@6.0.3))(typescript@6.0.3)
       '@trpc/server':
         specifier: 'catalog:'
         version: 11.29.5(@types/ws@8.18.2)(typescript@6.0.3)

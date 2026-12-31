@@ -16,10 +16,10 @@
     "staged": "vp staged",
     "hooks:setup": "vp config",
     "dev:web": "pnpm --filter web dev",
-    "db:push": "vp run --filter @curio/db db:push",
-    "db:studio": "vp run --filter @curio/db db:studio",
-    "db:generate": "vp run --filter @curio/db db:generate",
-    "db:migrate": "vp run --filter @curio/db db:migrate",
+    "db:push": "pnpm --filter @curio/db db:push",
+    "db:studio": "pnpm --filter @curio/db db:studio",
+    "db:generate": "pnpm --filter @curio/db db:generate",
+    "db:migrate": "pnpm --filter @curio/db db:migrate",
     "fix": "ultracite fix"
   },
   "dependencies": {

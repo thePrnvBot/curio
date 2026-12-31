@@ -3,9 +3,6 @@ import { z } from "zod";
 
 export const ENV = z
   .object({
-    NODE_ENV: z
-      .enum(["development", "production", "test"])
-      .default("development"),
     DATABASE_URL: z.string().min(1),
     AI_BASE_URL: z.url(),
     AI_API_KEY: z.string().min(1),

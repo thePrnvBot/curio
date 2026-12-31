@@ -143,7 +143,7 @@ curio/
 └── docs/                    # Design notes + README illustrations
 ```
 
-The dependency direction is `domain → services → infrastructure → composition`. The web app wires concrete adapters into a single Effect runtime in `apps/web/src/services.ts`; routers never construct database or model clients themselves.
+The dependency direction is `domain → services → infrastructure → composition`. `packages/api/src/composition/server.ts` wires concrete adapters into a single Effect runtime and exposes the operations the web app needs; `apps/web/src/services.ts` is a thin environment adapter. Routers never construct database or model clients themselves, and the web app does not import `@curio/db` or infrastructure adapters directly.
 
 ## Getting started
 
@@ -255,9 +255,9 @@ HTML artifacts receive `CURIO_BASELINE_STYLE` at preview time and render inside 
 
 | Command              | What it does                                |
 | -------------------- | ------------------------------------------- |
-| `pnpm dev`           | Start all workspaces in development mode.   |
+| `pnpm dev`           | Start the web app in development mode.      |
 | `pnpm dev:web`       | Start only the web app.                     |
-| `pnpm build`         | Build all workspaces.                       |
+| `pnpm build`         | Build the web app in production mode.       |
 | `pnpm check-types`   | Type-check every package.                   |
 | `pnpm check`         | Ultracite checks and workspace type checks. |
 | `pnpm lint`          | Run Oxlint.                                 |
@@ -313,7 +313,7 @@ Curio is an active MVP built for local and single-user deployments first:
 1. Fork and create a feature branch.
 2. Run the local gates — `pnpm lint` and `pnpm check-types` — before opening a pull request. Use `pnpm fix` to apply formatting and lint fixes; CI runs the same gates.
 3. Keep domain contracts in `packages/api/src/domain` and `services` free of framework imports.
-4. Match the surrounding patterns: services are `Context.Service`s (`Context.Tag` no longer exists in Effect v4), domain failures are `Data.TaggedError`s, and runtime wiring lives in `packages/api/src/composition` and `apps/web/src/services.ts`.
+4. Match the surrounding patterns: services are `Context.Service`s (`Context.Tag` no longer exists in Effect v4), domain failures are `Data.TaggedError`s, and runtime wiring lives in `packages/api/src/composition` with `apps/web/src/services.ts` as the thin env adapter.
 5. After changing the Drizzle schema, run `pnpm db:generate`, review and commit the migration, then use `pnpm db:push` for push-managed local databases.
 
 ## License
