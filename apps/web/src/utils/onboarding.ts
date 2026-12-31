@@ -1,4 +1,5 @@
 export const ONBOARDING_COMPLETE_KEY = "curio:onboarding-complete";
+export const ONBOARDING_COOKIE_NAME = "curio_onboarding_complete";
 
 function browserStorage() {
   try {

@@ -12,6 +12,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { setOnboardingComplete } from "@/functions/get-onboarding-complete";
 import { completeOnboarding } from "@/utils/onboarding";
 
 interface OnboardingSlide {
@@ -60,9 +61,16 @@ export function OnboardingSlideshow() {
   const isFirstSlide = slideIndex === 0;
   const isLastSlide = slideIndex === SLIDES.length - 1;
 
-  function finish() {
+  async function finish() {
     completeOnboarding();
-    void navigate({ replace: true, to: "/chat" });
+
+    try {
+      await setOnboardingComplete();
+    } catch (error: unknown) {
+      console.warn("Failed to persist onboarding cookie", error);
+    }
+
+    await navigate({ replace: true, to: "/chat" });
   }
 
   useEffect(() => {
@@ -107,7 +115,13 @@ export function OnboardingSlideshow() {
             {`${slideIndex + 1} / ${SLIDES.length}`}
           </p>
           {isLastSlide ? null : (
-            <Button onClick={finish} size="sm" variant="ghost">
+            <Button
+              onClick={() => {
+                void finish();
+              }}
+              size="sm"
+              variant="ghost"
+            >
               Skip intro
             </Button>
           )}
@@ -116,41 +130,47 @@ export function OnboardingSlideshow() {
         <div
           aria-live="polite"
           className="px-6 py-10 sm:px-10 sm:py-14"
-          key={slideIndex}
         >
-          <span className="border-border bg-muted/50 text-foreground inline-flex size-11 items-center justify-center rounded-xl border">
-            <SlideIcon aria-hidden="true" className="size-5" />
-          </span>
-          <p className="section-label mt-6">{slide.eyebrow}</p>
-          <h1 className="mt-3 text-3xl leading-tight font-semibold text-balance sm:text-4xl">
-            {slide.title}
-          </h1>
-          <p className="text-muted-foreground mt-4 max-w-xl text-base leading-7">
-            {slide.description}
-          </p>
+          <div key={slideIndex}>
+            <span className="border-border bg-muted/50 text-foreground inline-flex size-11 items-center justify-center rounded-xl border">
+              <SlideIcon aria-hidden="true" className="size-5" />
+            </span>
+            <p className="section-label mt-6">{slide.eyebrow}</p>
+            <h1 className="mt-3 text-3xl leading-tight font-semibold text-balance sm:text-4xl">
+              {slide.title}
+            </h1>
+            <p className="text-muted-foreground mt-4 max-w-xl text-base leading-7">
+              {slide.description}
+            </p>
+          </div>
         </div>
 
         <div className="border-border/80 flex flex-col gap-4 border-t px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-7">
           <fieldset
             aria-label="Onboarding progress"
-            className="m-0 flex items-center gap-2 border-0 p-0"
+            className="m-0 flex items-center gap-1 border-0 p-0"
           >
             {SLIDES.map((candidate, index) => (
               <button
                 aria-current={index === slideIndex ? "step" : undefined}
                 aria-label={`Go to slide ${index + 1}: ${candidate.title}`}
-                className={cn(
-                  "focus-visible:ring-ring h-2 rounded-full transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
-                  index === slideIndex
-                    ? "bg-brand w-6"
-                    : "bg-muted-foreground/30 hover:bg-muted-foreground/50 w-2"
-                )}
+                className="focus-visible:ring-ring flex h-6 items-center justify-center rounded-full px-1 outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
                 key={candidate.title}
                 onClick={() => {
                   setSlideIndex(index);
                 }}
                 type="button"
-              />
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "block h-2 rounded-full transition-all duration-200",
+                    index === slideIndex
+                      ? "bg-brand w-6"
+                      : "bg-muted-foreground/30 hover:bg-muted-foreground/50 w-2"
+                  )}
+                />
+              </button>
             ))}
           </fieldset>
 
@@ -170,7 +190,7 @@ export function OnboardingSlideshow() {
             <Button
               onClick={() => {
                 if (isLastSlide) {
-                  finish();
+                  void finish();
                 } else {
                   setSlideIndex((current) =>
                     Math.min(current + 1, SLIDES.length - 1)

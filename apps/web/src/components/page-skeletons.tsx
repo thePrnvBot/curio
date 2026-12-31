@@ -48,6 +48,47 @@ export function AppPageSkeleton() {
   );
 }
 
+/** Layout-faithful skeleton for Settings: same scroll frame, container width,
+ * header, section nav and stacked settings groups as the live page. */
+export function SettingsPageSkeleton() {
+  return (
+    <div className="-mt-14 min-h-0 flex-1 overflow-y-auto overscroll-none">
+      <output className="sr-only">Loading settings…</output>
+      <PageContainer aria-hidden="true" className="pt-20">
+        <div className="mb-10">
+          <Skeleton className="h-8 w-32" />
+        </div>
+        <div className="grid items-start gap-5 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-8">
+          <div className="bg-card border-border/80 space-y-1.5 rounded-lg border p-1.5">
+            <Skeleton className="h-10" />
+            <Skeleton className="h-10" />
+            <Skeleton className="h-10" />
+          </div>
+          <div className="space-y-5 lg:space-y-6">
+            {[0, 1, 2].map((group) => (
+              <div className="surface-card overflow-hidden" key={group}>
+                <div className="bg-muted/25 border-border/80 border-b px-5 py-4">
+                  <Skeleton className="h-4 w-24" />
+                </div>
+                <div className="space-y-5 p-5">
+                  <div className="grid gap-3 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-8">
+                    <Skeleton className="h-4 w-28" />
+                    <Skeleton className="h-8 w-60 max-w-full" />
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-8">
+                    <Skeleton className="h-4 w-32" />
+                    <Skeleton className="h-8 w-full" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </PageContainer>
+    </div>
+  );
+}
+
 const COURSES_SKELETON_CARDS = [0, 1, 2];
 const COURSES_SKELETON_BADGES = [0, 1, 2, 3, 4, 5, 6, 7];
 

@@ -1,7 +1,15 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  redirect,
+  useNavigate,
+} from "@tanstack/react-router";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { OnboardingSlideshow } from "@/components/onboarding-slideshow";
+import {
+  getOnboardingComplete,
+  setOnboardingComplete,
+} from "@/functions/get-onboarding-complete";
 import { hasCompletedOnboarding } from "@/utils/onboarding";
 
 const ONBOARDING_TITLE = "Welcome to Curio";
@@ -18,6 +26,12 @@ function getServerOnboardingSnapshot() {
 }
 
 export const Route = createFileRoute("/")({
+  beforeLoad: async () => {
+    if (await getOnboardingComplete()) {
+      // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects are thrown as control flow
+      throw redirect({ replace: true, to: "/chat" });
+    }
+  },
   component: OnboardingRoute,
   head: () => ({
     meta: [
@@ -41,9 +55,27 @@ function OnboardingRoute() {
   );
 
   useEffect(() => {
-    if (onboardingComplete === true) {
-      void navigate({ replace: true, to: "/chat" });
+    let cancelled = false;
+
+    async function redirectCompletedLearner() {
+      try {
+        await setOnboardingComplete();
+      } catch (error: unknown) {
+        console.warn("Failed to persist onboarding cookie", error);
+      }
+
+      if (!cancelled) {
+        await navigate({ replace: true, to: "/chat" });
+      }
     }
+
+    if (onboardingComplete === true) {
+      void redirectCompletedLearner();
+    }
+
+    return () => {
+      cancelled = true;
+    };
   }, [navigate, onboardingComplete]);
 
   if (onboardingComplete !== false) {

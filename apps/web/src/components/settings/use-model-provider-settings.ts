@@ -1,0 +1,212 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+
+import { getRuntimeSettings } from "@/functions/get-runtime-settings";
+import {
+  customProviderNeedsKey,
+  providerKeyUpdateToInput,
+  resolveProviderKeyUpdate,
+} from "@/routes/_app/-settings-provider-key";
+import type { ProviderChoice } from "@/routes/_app/-settings-provider-key";
+import { playInteractionCue } from "@/utils/sound";
+import { useTRPC } from "@/utils/trpc";
+
+export interface ProviderFormState {
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  provider: ProviderChoice;
+}
+
+export function useModelProviderSettings() {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const settingsQuery = useQuery(trpc.modelSettings.get.queryOptions());
+
+  const runtimeQuery = useQuery({
+    queryFn: async () => await getRuntimeSettings(),
+    queryKey: ["runtime-settings"],
+  });
+
+  const [form, setForm] = useState<ProviderFormState>({
+    apiKey: "",
+    baseUrl: "",
+    model: "",
+    provider: "openai",
+  });
+
+  const [formInitialized, setFormInitialized] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [clearRequested, setClearRequested] = useState(false);
+
+  function updateForm(next: ProviderFormState) {
+    if (next.apiKey !== form.apiKey || next.provider !== form.provider) {
+      setClearRequested(false);
+    }
+
+    setForm(next);
+  }
+
+  const providerSettings = settingsQuery.data;
+  useEffect(() => {
+    let frame: number | undefined;
+
+    if (!formInitialized && providerSettings !== undefined) {
+      const data = providerSettings;
+
+      frame = requestAnimationFrame(() => {
+        setFormInitialized(true);
+
+        if (data === null) {
+          return;
+        }
+
+        const { baseUrl, model, provider } = data;
+        setForm({
+          apiKey: "",
+          baseUrl: baseUrl ?? "",
+          model,
+          provider,
+        });
+      });
+    }
+
+    return () => {
+      if (frame !== undefined) {
+        cancelAnimationFrame(frame);
+      }
+    };
+  }, [formInitialized, providerSettings]);
+
+  const setSettingsMutation = useMutation(
+    trpc.modelSettings.set.mutationOptions()
+  );
+
+  const clearSettingsMutation = useMutation(
+    trpc.modelSettings.clear.mutationOptions()
+  );
+
+  const isBusy =
+    setSettingsMutation.isPending || clearSettingsMutation.isPending;
+
+  const hasSavedKey = settingsQuery.data?.hasApiKey ?? false;
+
+  function saveProvider({
+    clearKey = false,
+  }: {
+    clearKey?: boolean;
+  } = {}) {
+    const keyUpdate = resolveProviderKeyUpdate({
+      clearRequested: clearKey || clearRequested,
+      hasSavedKey,
+      typedKey: form.apiKey,
+    });
+
+    setSettingsMutation.mutate(
+      {
+        apiKey: providerKeyUpdateToInput(keyUpdate),
+        baseUrl: form.baseUrl.trim() === "" ? null : form.baseUrl.trim(),
+        model: form.model.trim(),
+        provider: form.provider,
+      },
+      {
+        onError: (mutationError) => {
+          toast.error(mutationError.message);
+        },
+        onSuccess: (saved) => {
+          setClearRequested(false);
+          setIsEditing(false);
+          setForm((current) => ({ ...current, apiKey: "" }));
+          queryClient.setQueryData(trpc.modelSettings.get.queryKey(), saved);
+          playInteractionCue("success");
+          toast.success("Model provider saved");
+        },
+      }
+    );
+  }
+
+  function removeSavedKey() {
+    setClearRequested(true);
+    saveProvider({ clearKey: true });
+  }
+
+  function resetToDefault() {
+    clearSettingsMutation.mutate(undefined, {
+      onError: (mutationError) => {
+        toast.error(mutationError.message);
+      },
+      onSuccess: () => {
+        setClearRequested(false);
+        setIsEditing(false);
+        setForm({ apiKey: "", baseUrl: "", model: "", provider: "openai" });
+        void queryClient.invalidateQueries({
+          queryKey: trpc.modelSettings.get.queryKey(),
+        });
+        playInteractionCue("close", { emphasis: "subtle" });
+        toast.success("Using the server default provider again");
+      },
+    });
+  }
+
+  const { data: savedSettings } = settingsQuery;
+
+  const isUsingSavedProvider =
+    savedSettings !== null && savedSettings !== undefined;
+
+  const needsCustomKey = customProviderNeedsKey({
+    hasApiKey: hasSavedKey,
+    provider: form.provider,
+    savedSettings,
+    typedKey: form.apiKey,
+  });
+
+  const runtimeSettings = runtimeQuery.isError ? undefined : runtimeQuery.data;
+
+  const activeModel = isUsingSavedProvider
+    ? savedSettings.model
+    : (runtimeSettings?.model ?? "—");
+
+  function startEditing() {
+    setIsEditing(true);
+  }
+
+  function refetchSettings() {
+    void settingsQuery.refetch();
+  }
+
+  function cancelEditing() {
+    setClearRequested(false);
+    setForm(
+      savedSettings === null || savedSettings === undefined
+        ? { apiKey: "", baseUrl: "", model: "", provider: "openai" }
+        : {
+            apiKey: "",
+            baseUrl: savedSettings.baseUrl ?? "",
+            model: savedSettings.model,
+            provider: savedSettings.provider,
+          }
+    );
+    setIsEditing(false);
+  }
+
+  return {
+    activeModel,
+    cancelEditing,
+    clearRequested,
+    form,
+    hasSavedKey,
+    isBusy,
+    isEditing,
+    isError: settingsQuery.isError,
+    isPending: settingsQuery.isPending,
+    isUsingSavedProvider,
+    needsCustomKey,
+    refetchSettings,
+    removeSavedKey,
+    resetToDefault,
+    saveProvider,
+    startEditing,
+    updateForm,
+  };
+}

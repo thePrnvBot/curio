@@ -37,6 +37,9 @@ function AppLayout() {
           queryKey: trpc.chats.get.queryKey({ chatId: finishedChatId }),
         });
         void queryClient.invalidateQueries({
+          queryKey: trpc.chats.usage.queryKey({ chatId: finishedChatId }),
+        });
+        void queryClient.invalidateQueries({
           queryKey: trpc.courses.pathKey(),
         });
       }),

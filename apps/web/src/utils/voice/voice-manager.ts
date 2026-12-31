@@ -1,5 +1,5 @@
 
-import { Effect } from "effect";
+import { Data, Effect } from "effect";
 
 import { logger } from "../logger";
 import { toSpokenNarration } from "./narration-text";
@@ -24,13 +24,26 @@ export type { VoiceGpuPreference, VoicePreferences } from "./voice-cache";
 
 export type { VoiceCatalogEntry } from "./voice-worker-protocol";
 
-export class VoiceSynthesisFailedError extends Error {
-  readonly _tag = "VoiceSynthesisFailedError";
-
+export class VoiceSynthesisFailedError extends Data.TaggedError(
+  "VoiceSynthesisFailedError"
+)<{ readonly message: string }> {
   constructor(params: { message: string }) {
-    super(params.message);
+    super(params);
     this.name = "VoiceSynthesisFailedError";
   }
+}
+
+export function toVoiceSynthesisError(
+  cause: unknown,
+  fallbackMessage: string
+) {
+  if (cause instanceof VoiceSynthesisFailedError) {
+    return cause;
+  }
+
+  return new VoiceSynthesisFailedError({
+    message: cause instanceof Error ? cause.message : fallbackMessage,
+  });
 }
 
 export interface VoiceUtterance {
@@ -325,7 +338,7 @@ export function warmVoiceWorker() {
   } catch (error: unknown) {
     setStatus({
       kind: "voice-failed",
-      message: error instanceof Error ? error.message : "voice worker failed",
+      message: toVoiceSynthesisError(error, "voice worker failed").message,
     });
   }
 }
@@ -347,18 +360,14 @@ function postSynthesizeRequest(request: VoiceWorkerRequest & { type: "synthesize
     (resume) => {
       const worker = ensureWorker();
       pendingRequests.set(request.id, {
-        reject: (error) =>{
+        reject: (error) => {
           resume(
-            Effect.fail(
-              error instanceof VoiceSynthesisFailedError
-                ? error
-                : new VoiceSynthesisFailedError({
-                    message:
-                      error instanceof Error ? error.message : "speech failed",
-                  })
-            )
-          ); },
-        resolve: (response) =>{  resume(Effect.succeed(response)); },
+            Effect.fail(toVoiceSynthesisError(error, "speech failed"))
+          );
+        },
+        resolve: (response) => {
+          resume(Effect.succeed(response));
+        },
       });
 
       try {
@@ -367,12 +376,7 @@ function postSynthesizeRequest(request: VoiceWorkerRequest & { type: "synthesize
       } catch (error: unknown) {
         pendingRequests.delete(request.id);
         resume(
-          Effect.fail(
-            new VoiceSynthesisFailedError({
-              message:
-                error instanceof Error ? error.message : "worker post failed",
-            })
-          )
+          Effect.fail(toVoiceSynthesisError(error, "worker post failed"))
         );
       }
     }
@@ -656,8 +660,7 @@ async function synthesizeUncached(
 
     return { ...utterance, cacheKey: key };
   } catch (error: unknown) {
-    const message =
-      error instanceof Error ? error.message : "speech synthesis failed";
+    const { message } = toVoiceSynthesisError(error, "speech synthesis failed");
 
     setStatus({ kind: "voice-failed", message });
     logger.warn("Voice synthesis failed:", message);

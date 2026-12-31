@@ -1,5 +1,5 @@
 
-import { Effect } from "effect";
+import { Data, Effect } from "effect";
 import { z } from "zod";
 
 export type VoiceProviderId = "kokoro-web-v2";
@@ -7,18 +7,14 @@ export type VoiceProviderId = "kokoro-web-v2";
 /** How the narration engine picks its compute device. WebGPU has no portable
  * way to address a device by name, so `auto` / `high-performance` / `low-power`
  * are the only GPU selectors and `wasm` forces the CPU engine. */
-export type VoiceGpuPreference =
-  | "auto"
-  | "high-performance"
-  | "low-power"
-  | "wasm";
-
-export const VOICE_GPU_PREFERENCES: readonly VoiceGpuPreference[] = [
+export const VOICE_GPU_PREFERENCES = [
   "auto",
   "high-performance",
   "low-power",
   "wasm",
-];
+] as const;
+
+export type VoiceGpuPreference = (typeof VOICE_GPU_PREFERENCES)[number];
 
 export interface VoicePreferences {
   readonly enabled: boolean;
@@ -39,12 +35,7 @@ export const DEFAULT_VOICE_PREFERENCES: VoicePreferences = {
   voiceId: "af_heart",
 };
 
-const voiceGpuPreferenceSchema = z.enum([
-  "auto",
-  "high-performance",
-  "low-power",
-  "wasm",
-]);
+const voiceGpuPreferenceSchema = z.enum(VOICE_GPU_PREFERENCES);
 
 const storedVoicePreferencesSchema = z
   .object({
@@ -118,13 +109,23 @@ export interface CachedUtterance {
   readonly wav: ArrayBuffer;
 }
 
-export class VoiceCacheFailedError extends Error {
-  readonly _tag = "VoiceCacheFailedError";
-
+export class VoiceCacheFailedError extends Data.TaggedError(
+  "VoiceCacheFailedError"
+)<{ readonly message: string }> {
   constructor(params: { message: string }) {
-    super(params.message);
+    super(params);
     this.name = "VoiceCacheFailedError";
   }
+}
+
+export function toVoiceCacheError(cause: unknown, fallbackMessage: string) {
+  if (cause instanceof VoiceCacheFailedError) {
+    return cause;
+  }
+
+  return new VoiceCacheFailedError({
+    message: cause instanceof Error ? cause.message : fallbackMessage,
+  });
 }
 
 const CACHE_DB_NAME = "curio-voice";
@@ -195,13 +196,7 @@ async function openDatabase() {
 
 function openVoiceCache() {
   return Effect.tryPromise({
-    catch: (cause) =>
-      cause instanceof VoiceCacheFailedError
-        ? cause
-        : new VoiceCacheFailedError({
-            message:
-              cause instanceof Error ? cause.message : "failed to open cache",
-          }),
+    catch: (cause) => toVoiceCacheError(cause, "failed to open cache"),
     try: openDatabase,
   });
 }
@@ -342,13 +337,7 @@ export function readCachedUtterance(key: string) {
     const transaction = database.transaction(CACHE_STORE_NAME, "readonly");
 
     const record = yield* Effect.tryPromise({
-      catch: (cause) =>
-        cause instanceof VoiceCacheFailedError
-          ? cause
-          : new VoiceCacheFailedError({
-              message:
-                cause instanceof Error ? cause.message : "cache read failed",
-            }),
+      catch: (cause) => toVoiceCacheError(cause, "cache read failed"),
       try: async () =>
         await cacheRequest<unknown>(
           transaction.objectStore(CACHE_STORE_NAME).get(key)
@@ -375,13 +364,7 @@ export function readCachedUtteranceKeys(keys: readonly string[]) {
     const database = yield* openVoiceCache();
 
     const storedKeys = yield* Effect.tryPromise({
-      catch: (cause) =>
-        cause instanceof VoiceCacheFailedError
-          ? cause
-          : new VoiceCacheFailedError({
-              message:
-                cause instanceof Error ? cause.message : "cache keys failed",
-            }),
+      catch: (cause) => toVoiceCacheError(cause, "cache keys failed"),
       try: async () =>
         await cacheRequest<IDBValidKey[]>(
           database
@@ -433,26 +416,14 @@ export function writeCachedUtterance(record: CachedUtterance) {
     const transaction = database.transaction(CACHE_STORE_NAME, "readwrite");
     transaction.objectStore(CACHE_STORE_NAME).put(record);
     yield* Effect.tryPromise({
-      catch: (cause) =>
-        cause instanceof VoiceCacheFailedError
-          ? cause
-          : new VoiceCacheFailedError({
-              message:
-                cause instanceof Error ? cause.message : "cache write failed",
-            }),
+      catch: (cause) => toVoiceCacheError(cause, "cache write failed"),
       try: async () => {
         await cacheTransaction(transaction);
       },
     });
 
     const transactionCount = yield* Effect.tryPromise({
-      catch: (cause) =>
-        cause instanceof VoiceCacheFailedError
-          ? cause
-          : new VoiceCacheFailedError({
-              message:
-                cause instanceof Error ? cause.message : "cache count failed",
-            }),
+      catch: (cause) => toVoiceCacheError(cause, "cache count failed"),
       try: async () =>
         await cacheRequest<number>(
           database
@@ -470,13 +441,7 @@ export function writeCachedUtterance(record: CachedUtterance) {
 
       const pruneStore = pruneTransaction.objectStore(CACHE_STORE_NAME);
       yield* Effect.tryPromise({
-        catch: (cause) =>
-          cause instanceof VoiceCacheFailedError
-            ? cause
-            : new VoiceCacheFailedError({
-                message:
-                  cause instanceof Error ? cause.message : "cache prune failed",
-              }),
+        catch: (cause) => toVoiceCacheError(cause, "cache prune failed"),
         try: async () => {
           const candidates: Pick<CachedUtterance, "createdAt" | "key">[] = [];
           // oxlint-disable-next-line promise/avoid-new
@@ -488,16 +453,7 @@ export function writeCachedUtterance(record: CachedUtterance) {
                 await cacheTransaction(pruneTransaction);
                 onComplete();
               } catch (error: unknown) {
-                reject(
-                  error instanceof VoiceCacheFailedError
-                    ? error
-                    : new VoiceCacheFailedError({
-                        message:
-                          error instanceof Error
-                            ? error.message
-                            : "cache prune failed",
-                      })
-                );
+                reject(toVoiceCacheError(error, "cache prune failed"));
               }
             };
 

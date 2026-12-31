@@ -14,9 +14,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { isTRPCClientError } from "@trpc/client";
 import {
+  BookOpenIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PlusIcon,
+  SettingsIcon,
   TrashIcon,
   XIcon,
 } from "lucide-react";
@@ -40,6 +42,26 @@ import { useTRPC } from "@/utils/trpc";
 import { useMobileDrawerFocus } from "@/utils/use-mobile-drawer-focus";
 
 import { restoreChatToList } from "./chat-list-cache";
+
+function formatUsageTokens(tokens: number) {
+  if (tokens < 1000) {
+    return String(tokens);
+  }
+
+  const thousands = tokens / 1000;
+
+  return `${thousands < 10 ? thousands.toFixed(1) : Math.round(thousands)}k`;
+}
+
+function formatUsageCost(micros: number) {
+  const usd = micros / 1_000_000;
+
+  if (usd > 0 && usd < 0.01) {
+    return `~$${usd.toFixed(4)}`;
+  }
+
+  return `~$${usd.toFixed(2)}`;
+}
 
 function chatRowClass({
   isActive,
@@ -147,6 +169,22 @@ function CollapsedChatsRail({
         <PlusIcon />
         <span className="sr-only">New chat</span>
       </Button>
+      <nav aria-label="Workspace" className="mt-2 flex flex-col gap-1">
+        <Link
+          aria-label="Courses"
+          className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring inline-flex size-7 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          to="/courses"
+        >
+          <BookOpenIcon aria-hidden="true" className="size-3.5" />
+        </Link>
+        <Link
+          aria-label="Settings"
+          className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring inline-flex size-7 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          to="/settings"
+        >
+          <SettingsIcon aria-hidden="true" className="size-3.5" />
+        </Link>
+      </nav>
       {streamingCount > 0 && (
         <div className="bg-muted relative mx-auto mt-auto h-1 w-6 overflow-hidden rounded-full">
           <span className="sr-only">{`${streamingCount} chat${streamingCount === 1 ? "" : "s"} working`}</span>
@@ -305,6 +343,13 @@ export default function ChatSidebar() {
 
   const chatsQuery = useQuery(trpc.chats.list.queryOptions());
   const chatsListQueryKey = trpc.chats.list.queryOptions().queryKey;
+
+  const activeChatUsageQuery = useQuery({
+    ...trpc.chats.usage.queryOptions({ chatId: activeChatId ?? "" }),
+    enabled: activeChatId !== null,
+  });
+
+  const activeChatUsage = activeChatUsageQuery.data ?? null;
 
   const deleteChatMutation = useMutation(
     trpc.chats.remove.mutationOptions({
@@ -510,6 +555,39 @@ export default function ChatSidebar() {
           }}
           streamingChatIds={streamingChatIds}
         />
+        {activeChatUsage === null ? null : (
+          <p className="text-muted-foreground border-border/70 mx-2 mt-2 border-t px-2 pt-2 text-xs leading-4 tabular-nums">
+            {formatUsageTokens(activeChatUsage.totalTokens)} tokens
+            {activeChatUsage.estimatedCostMicros === null
+              ? ""
+              : ` · ${formatUsageCost(activeChatUsage.estimatedCostMicros)}`}
+          </p>
+        )}
+        <nav
+          aria-label="Workspace"
+          className="border-border/70 mt-auto grid gap-0.5 border-t px-2 py-2"
+        >
+          <Link
+            className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring flex min-h-9 items-center gap-2 rounded-md px-2 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
+            onClick={() => {
+              setIsMobileOpen(false);
+            }}
+            to="/courses"
+          >
+            <BookOpenIcon aria-hidden="true" className="size-4 shrink-0" />
+            Courses
+          </Link>
+          <Link
+            className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring flex min-h-9 items-center gap-2 rounded-md px-2 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
+            onClick={() => {
+              setIsMobileOpen(false);
+            }}
+            to="/settings"
+          >
+            <SettingsIcon aria-hidden="true" className="size-4 shrink-0" />
+            Settings
+          </Link>
+        </nav>
       </aside>
     </>
   );

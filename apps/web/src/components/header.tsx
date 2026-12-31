@@ -11,13 +11,25 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { MenuIcon, SearchIcon } from "lucide-react";
 import type { CSSProperties } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { playInteractionCue } from "@/utils/sound";
 import { useTRPC } from "@/utils/trpc";
 
-import { CommandPalette } from "./command-palette";
 import { ThemeToggle } from "./theme-toggle";
+
+const CommandPalette = lazy(async () => {
+  const module = await import("./command-palette");
+
+  return { default: module.CommandPalette };
+});
 
 interface DockPillStyle extends CSSProperties {
   readonly "--dock-pill-left": string;
@@ -519,7 +531,14 @@ export default function Header() {
           setIsCommandOpen(true);
         }}
       />
-      <CommandPalette onOpenChange={setIsCommandOpen} open={isCommandOpen} />
+      {isCommandOpen ? (
+        <Suspense fallback={null}>
+          <CommandPalette
+            onOpenChange={setIsCommandOpen}
+            open={isCommandOpen}
+          />
+        </Suspense>
+      ) : null}
     </header>
   );
 }

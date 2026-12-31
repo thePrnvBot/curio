@@ -1,6 +1,5 @@
-import { useSyncExternalStore, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, useSyncExternalStore } from "react";
 
-import { RabbitHoleWindow } from "@/components/rabbit-hole/rabbit-hole-window";
 import { fetchActiveRabbitHoleSessionId } from "@/utils/rabbit-hole-client";
 import {
   closeRabbitHole,
@@ -8,6 +7,12 @@ import {
   openRabbitHole,
   subscribeToRabbitHole,
 } from "@/utils/rabbit-hole-ui";
+
+const RabbitHoleWindow = lazy(async () => {
+  const module = await import("@/components/rabbit-hole/rabbit-hole-window");
+
+  return { default: module.RabbitHoleWindow };
+});
 
 /**
  * Mounted once per conversation. Owns whichever Rabbit Hole is open and gives
@@ -59,11 +64,13 @@ export function RabbitHoleHost({
   }
 
   return (
-    <RabbitHoleWindow
-      key={openSessionId}
-      onClose={closeRabbitHole}
-      onSendPrompt={onSendPrompt}
-      sessionId={openSessionId}
-    />
+    <Suspense fallback={null}>
+      <RabbitHoleWindow
+        key={openSessionId}
+        onClose={closeRabbitHole}
+        onSendPrompt={onSendPrompt}
+        sessionId={openSessionId}
+      />
+    </Suspense>
   );
 }
