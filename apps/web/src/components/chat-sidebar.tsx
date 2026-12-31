@@ -150,7 +150,7 @@ function CollapsedChatsRail({
       {streamingCount > 0 && (
         <div className="bg-muted relative mx-auto mt-auto h-1 w-6 overflow-hidden rounded-full">
           <span className="sr-only">{`${streamingCount} chat${streamingCount === 1 ? "" : "s"} working`}</span>
-          <div className="animate-chat-activity-sweep via-brand absolute inset-y-0 left-0 h-full w-1/3 rounded-full bg-gradient-to-r from-transparent to-transparent" />
+          <div className="animate-chat-activity-sweep via-brand absolute inset-y-0 left-0 h-full w-1/3 rounded-full bg-linear-to-r from-transparent to-transparent" />
         </div>
       )}
     </aside>
@@ -224,7 +224,7 @@ function ChatSidebarList({
           >
             {isStreamingRow && (
               <div className="bg-muted/50 absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-full">
-                <div className="animate-chat-activity-sweep via-brand absolute inset-y-0 left-0 h-full w-1/3 bg-gradient-to-r from-transparent to-transparent" />
+                <div className="animate-chat-activity-sweep via-brand absolute inset-y-0 left-0 h-full w-1/3 bg-linear-to-r from-transparent to-transparent" />
               </div>
             )}
             <Link
