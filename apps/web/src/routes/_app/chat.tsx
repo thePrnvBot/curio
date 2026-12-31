@@ -3,7 +3,7 @@ import { Outlet, createFileRoute } from "@tanstack/react-router";
 import ChatSidebar from "@/components/chat-sidebar";
 import { ChatSidebarLayoutProvider } from "@/components/chat-sidebar-layout-provider";
 
-export const Route = createFileRoute("/_auth/chat")({
+export const Route = createFileRoute("/_app/chat")({
   component: ChatLayout,
 });
 

@@ -2,9 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
 import {
-  authenticateRabbitHole,
   rabbitHoleJson,
   readJsonBody,
+  resolveRabbitHoleSession,
 } from "../../utils/rabbit-hole-routes";
 
 const highlightSchema = z.object({
@@ -28,7 +28,7 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/highlight")({
         request: Request;
         params: { sessionId: string };
       }) => {
-        const auth = await authenticateRabbitHole(request, params.sessionId);
+        const auth = resolveRabbitHoleSession(params.sessionId);
 
         if (!auth.ok) {
           return auth.response;

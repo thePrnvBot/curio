@@ -14,8 +14,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   BookOpenIcon,
-  HouseIcon,
-  LogOutIcon,
   MessageSquareIcon,
   MoonStarIcon,
   PlusIcon,
@@ -32,14 +30,12 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { toast } from "sonner";
 
-import { authClient } from "@/lib/auth-client";
 import {
   forgetDeletedChat,
   getChatInstance,
   getStreamingChatsSnapshot,
   isViewingChat,
   markChatStopped,
-  resetChatRuntime,
   requestNewChat,
   startEmptyChat,
   subscribeToChatActivity,
@@ -71,17 +67,12 @@ interface PaletteItem {
 }
 
 const PAGE_LINKS = [
-  { icon: HouseIcon, label: "Home", to: "/" },
   { icon: MessageSquareIcon, label: "Director", to: "/chat" },
   { icon: BookOpenIcon, label: "Courses", to: "/courses" },
   { icon: SettingsIcon, label: "Settings", to: "/settings" },
 ] as const;
 
 function isCurrentPage(to: string, pathname: string) {
-  if (to === "/") {
-    return pathname === "/";
-  }
-
   return pathname === to || pathname.startsWith(`${to}/`);
 }
 
@@ -148,13 +139,11 @@ interface PaletteBuildContext {
     readonly status: string;
     readonly title: string;
   }[];
-  isSignedIn: boolean;
   prefetchChat: (chatId: string) => void;
   prefetchCourse: (courseId: string) => void;
   prefetchPage: (to: string) => void;
   pathname: string;
   requestDeleteChat: (chatId: string) => void;
-  runSignOut: () => void;
   setTheme: (theme: "dark" | "light") => void;
   streamingChats: readonly { readonly chatId: string }[];
   navigate: (options: { to: string }) => void;
@@ -254,7 +243,7 @@ function buildActionItems(context: PaletteBuildContext) {
 
   const viewedChatId = currentChatId(context.pathname);
 
-  if (context.isSignedIn && viewedChatId !== null) {
+  if (viewedChatId !== null) {
     items.push({
       group: "Actions",
       icon: <Trash2Icon />,
@@ -263,19 +252,6 @@ function buildActionItems(context: PaletteBuildContext) {
       label: "Delete this chat",
       run: () => {
         context.requestDeleteChat(viewedChatId);
-      },
-    });
-  }
-
-  if (context.isSignedIn) {
-    items.push({
-      group: "Actions",
-      icon: <LogOutIcon />,
-      id: "action-sign-out",
-      keywords: "logout leave exit account",
-      label: "Sign out",
-      run: () => {
-        context.runSignOut();
       },
     });
   }
@@ -473,9 +449,6 @@ export function CommandPalette({
     select: (state) => state.location.pathname,
   });
 
-  const { data: session } = authClient.useSession();
-  const isSignedIn = session !== null && session !== undefined;
-
   const streamingChats = useSyncExternalStore(
     subscribeToChatActivity,
     getStreamingChatsSnapshot,
@@ -483,7 +456,7 @@ export function CommandPalette({
   );
 
   useEffect(() => {
-    if (!open || !isSignedIn) {
+    if (!open) {
       return;
     }
 
@@ -495,16 +468,16 @@ export function CommandPalette({
       ...trpc.courses.list.queryOptions(),
       staleTime: "static",
     });
-  }, [isSignedIn, open, queryClient, trpc]);
+  }, [open, queryClient, trpc]);
 
   const chatsQuery = useQuery({
     ...trpc.chats.list.queryOptions(),
-    enabled: open && isSignedIn,
+    enabled: open,
   });
 
   const coursesQuery = useQuery({
     ...trpc.courses.list.queryOptions(),
-    enabled: open && isSignedIn,
+    enabled: open,
   });
 
   const [query, setQuery] = useState("");
@@ -549,10 +522,6 @@ export function CommandPalette({
   }
 
   function prefetchPage(to: string) {
-    if (!isSignedIn) {
-      return;
-    }
-
     if (to === "/chat") {
       void queryClient.query(trpc.chats.list.queryOptions());
 
@@ -562,32 +531,6 @@ export function CommandPalette({
     if (to === "/courses") {
       void queryClient.query(trpc.courses.list.queryOptions());
       void queryClient.query(trpc.courses.listBadges.queryOptions());
-    }
-  }
-
-  async function signOut() {
-    try {
-      const { error } = await authClient.signOut();
-
-      if (error !== null) {
-        let errorMessage = error.statusText ?? "";
-
-        if (error.message !== undefined && error.message !== "") {
-          errorMessage = error.message;
-        }
-
-        toast.error(
-          errorMessage === "" ? "Couldn't sign out." : errorMessage
-        );
-
-        return;
-      }
-
-      resetChatRuntime();
-      queryClient.clear();
-      await navigate({ to: "/" });
-    } catch {
-      toast.error("Couldn't sign out. Check your connection and try again.");
     }
   }
 
@@ -635,7 +578,6 @@ export function CommandPalette({
   const items = buildPaletteItems({
     chats: chatsQuery.data ?? [],
     courses: coursesQuery.data ?? [],
-    isSignedIn,
     navigate: (options) => {
       void navigate(options);
     },
@@ -657,9 +599,6 @@ export function CommandPalette({
       setPendingDeleteChatId(chatId);
     },
     resolvedTheme,
-    runSignOut: () => {
-      void signOut();
-    },
     setTheme: (theme) => {
       setTheme(theme);
     },

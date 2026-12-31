@@ -1,18 +1,20 @@
 import type { Database } from "@curio/db";
-import { userModelSettings } from "@curio/db/schema/model-settings";
+import { modelSettings } from "@curio/db/schema/model-settings";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
 import { ModelOperationFailed } from "../domain/model-settings";
 import type {
+  ModelSettingsProvider,
+  ModelSettingsRecord,
   ModelSettingsStoreContract,
-  UserModelProvider,
-  UserModelSettingsRecord,
 } from "../services/model-settings-store";
 import type { ApiKeyCipher } from "./api-key-cipher";
 import { withStoreError } from "./store-errors";
 
-interface UserModelSettingsRow {
+const MODEL_SETTINGS_ID = "default";
+
+interface ModelSettingsRow {
   readonly apiKey: string | null;
   readonly baseUrl: string | null;
   readonly model: string;
@@ -23,7 +25,7 @@ interface ModelSettingsConflictSet {
   apiKey?: string | null;
   baseUrl: string | null;
   model: string;
-  provider: UserModelProvider;
+  provider: ModelSettingsProvider;
 }
 
 function normalizeProvider(provider: string) {
@@ -50,8 +52,8 @@ export function resolveStoredApiKey(
   return resolved;
 }
 
-function rowToRecord(row: UserModelSettingsRow, cipher: ApiKeyCipher) {
-  const record: UserModelSettingsRecord = {
+function rowToRecord(row: ModelSettingsRow, cipher: ApiKeyCipher) {
+  const record: ModelSettingsRecord = {
     apiKey:
       row.apiKey === null || row.apiKey === ""
         ? null
@@ -71,10 +73,10 @@ const withModelError = (operation: string) =>
   });
 
 const settingsSelection = {
-  apiKey: userModelSettings.apiKey,
-  baseUrl: userModelSettings.baseUrl,
-  model: userModelSettings.model,
-  provider: userModelSettings.provider,
+  apiKey: modelSettings.apiKey,
+  baseUrl: modelSettings.baseUrl,
+  model: modelSettings.model,
+  provider: modelSettings.provider,
 } as const;
 
 export function createDrizzleModelSettingsStore(
@@ -82,13 +84,13 @@ export function createDrizzleModelSettingsStore(
   cipher: ApiKeyCipher
 ) {
   return {
-    getUserModelSettings: (userId) =>
-      withModelError("getUserModelSettings")(
+    getModelSettings: () =>
+      withModelError("getModelSettings")(
         Effect.tryPromise(() =>
           database
             .select(settingsSelection)
-            .from(userModelSettings)
-            .where(eq(userModelSettings.userId, userId))
+            .from(modelSettings)
+            .where(eq(modelSettings.id, MODEL_SETTINGS_ID))
             .limit(1)
         )
       ).pipe(
@@ -98,8 +100,8 @@ export function createDrizzleModelSettingsStore(
         Effect.map((row) => (row === null ? null : rowToRecord(row, cipher)))
       ),
 
-    setUserModelSettings: ({ apiKey, baseUrl, model, provider, userId }) =>
-      withModelError("setUserModelSettings")(
+    setModelSettings: ({ apiKey, baseUrl, model, provider }) =>
+      withModelError("setModelSettings")(
         Effect.tryPromise(async () => {
           const storedApiKey = resolveStoredApiKey(apiKey, cipher);
 
@@ -114,17 +116,17 @@ export function createDrizzleModelSettingsStore(
           }
 
           const insertedRows = await database
-            .insert(userModelSettings)
+            .insert(modelSettings)
             .values({
               apiKey: storedApiKey ?? null,
               baseUrl,
+              id: MODEL_SETTINGS_ID,
               model,
               provider,
-              userId,
             })
             .onConflictDoUpdate({
               set: conflictSet,
-              target: userModelSettings.userId,
+              target: modelSettings.id,
             })
             .returning(settingsSelection);
 
@@ -138,12 +140,12 @@ export function createDrizzleModelSettingsStore(
         })
       ),
 
-    clearUserModelSettings: (userId) =>
-      withModelError("clearUserModelSettings")(
+    clearModelSettings: () =>
+      withModelError("clearModelSettings")(
         Effect.tryPromise(() =>
           database
-            .delete(userModelSettings)
-            .where(eq(userModelSettings.userId, userId))
+            .delete(modelSettings)
+            .where(eq(modelSettings.id, MODEL_SETTINGS_ID))
         )
       ).pipe(Effect.asVoid),
   } satisfies ModelSettingsStoreContract;

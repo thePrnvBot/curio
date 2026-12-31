@@ -11,7 +11,7 @@ export interface ChatModelProviderContract {
    * chat id is part of the contract.
    *
    * Fails with `ModelCredentialRequired` when the resolved provider needs a
-   * user credential that is absent — a custom endpoint without a usable key
+   * saved credential that is absent — a custom endpoint without a usable key
    * must fail closed instead of throwing or forwarding a deployment key.
    */
   readonly getChatModel: (

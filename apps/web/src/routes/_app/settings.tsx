@@ -25,14 +25,12 @@ import {
   MonitorIcon,
   MoonStarIcon,
   SunIcon,
-  UserIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useReducer, useState } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { toast } from "sonner";
 
-import { SettingsAccountSection } from "@/components/account/settings-account-section";
 import { PageContainer, PageHeader } from "@/components/page-layout";
 import { AppPageSkeleton } from "@/components/page-skeletons";
 import {
@@ -88,7 +86,7 @@ import {
 import type { ProviderChoice } from "./-settings-provider-key";
 import { soundToggleReducer } from "./-settings-sound-state";
 
-export const Route = createFileRoute("/_auth/settings")({
+export const Route = createFileRoute("/_app/settings")({
   component: SettingsRoute,
   loader: async ({ context }) => {
     await Promise.allSettled([
@@ -103,7 +101,7 @@ export const Route = createFileRoute("/_auth/settings")({
   pendingComponent: () => <AppPageSkeleton />,
   head: createRouteHead({
     description:
-      "Your profile, appearance, narration, and the model that powers the Director.",
+      "Appearance, narration, and the model that powers the Director.",
     title: "Settings",
   }),
 });
@@ -186,11 +184,6 @@ function SettingsGroup({
 }
 
 const SETTINGS_SECTIONS = [
-  {
-    href: "#account",
-    icon: <UserIcon aria-hidden="true" className="size-4 shrink-0" />,
-    label: "Account",
-  },
   {
     href: "#appearance",
     icon: <MonitorIcon aria-hidden="true" className="size-4 shrink-0" />,
@@ -1155,9 +1148,8 @@ function LearningPreferencesSection() {
 
 // oxlint-disable-next-line react-doctor/no-giant-component -- SettingsRoute owns all settings sections, narration controls and sound preferences in one page
 function SettingsRoute() {
-  const { session } = Route.useRouteContext();
   const { theme, setTheme } = useTheme();
-  const [activeSection, setActiveSection] = useState("account");
+  const [activeSection, setActiveSection] = useState("appearance");
 
   const [soundState, dispatchSound] = useReducer(soundToggleReducer, {
     kind: "uninitialized",
@@ -1338,12 +1330,6 @@ function SettingsRoute() {
           </nav>
 
           <div className="min-w-0 space-y-5 lg:space-y-6">
-            <SettingsGroup id="account" label="Account">
-              {session === null ? null : (
-                <SettingsAccountSection session={session} />
-              )}
-            </SettingsGroup>
-
             <SettingsGroup id="appearance" label="Appearance">
               <SettingsRow
                 description="Follow your device's theme, or keep Curio light or dark."

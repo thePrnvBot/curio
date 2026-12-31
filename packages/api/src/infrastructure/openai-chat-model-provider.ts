@@ -8,8 +8,8 @@ import type { ChatModelProviderContract } from "../services/chat-model-provider"
 /**
  * Gateways that route requests per conversation (OpenCode Go expects this
  * header) receive the chat id under this header name. The server default
- * provider and per-user model builders share the constant so both routes
- * behave identically.
+ * provider and saved-settings model builders share the constant so both
+ * routes behave identically.
  */
 export const OPENCODE_SESSION_HEADER_NAME = "x-opencode-session";
 

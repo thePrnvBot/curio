@@ -27,11 +27,10 @@ export interface ChatRunChunkRecord {
   readonly chunk: UIMessageChunk;
 }
 
-/** A stale run candidate, scoped to its owner before recovery begins. */
+/** A stale run candidate, identified by its run and chat before recovery begins. */
 export interface StaleChatRun {
   readonly chatId: string;
   readonly id: string;
-  readonly userId: string;
 }
 
 export interface RecoverStaleChatRunInput extends StaleChatRun {
@@ -47,14 +46,13 @@ export interface RecoverStaleChatRunInput extends StaleChatRun {
  */
 export interface ChatRunStoreContract {
   /**
-   * Atomically admits a new running run for a chat the user owns. Fails with
+   * Atomically admits a new running run for an existing chat. Fails with
    * `ChatRunInFlight` when another run is already running: the partial unique
    * index in the database is the arbiter, so concurrent submits cannot both
    * start generation.
    */
   readonly createRun: (
-    chatId: string,
-    userId: string
+    chatId: string
   ) => Effect.Effect<
     string,
     ChatOperationFailed | ChatRunInFlight | ChatNotFound
@@ -83,12 +81,11 @@ export interface ChatRunStoreContract {
 
   /** The currently running run for a chat, if one exists. */
   readonly findRunningRun: (
-    chatId: string,
-    userId: string
+    chatId: string
   ) => Effect.Effect<Option.Option<ChatRunRecord>, ChatOperationFailed>;
 
-  /** One run by id. Internal callers only; routes must scope by user first
-   * through `findRunningRun`. */
+  /** One run by id. Internal callers only; routes should resolve the chat's
+   * active run through `findRunningRun`. */
   readonly getRun: (
     runId: string
   ) => Effect.Effect<Option.Option<ChatRunRecord>, ChatOperationFailed>;

@@ -7,13 +7,12 @@ import { createRabbitHoleId } from "./types";
 const MAX_SESSION_MS = 45 * 60_000;
 const PURGE_AFTER_END_MS = 30 * 60_000;
 
-const MAX_ACTIVE_SESSIONS_PER_USER = 2;
+const MAX_ACTIVE_SESSIONS = 2;
 
 export interface StoredRabbitHoleSession {
   readonly browser: RabbitHoleProxySession;
   readonly chatId: string;
   readonly createdAt: number;
-  readonly userId: string;
   digest: RabbitHoleDigestResult | null;
   /** Model-polished digest, cached after the first end request. */
   enhancedDigest: string | null;
@@ -34,7 +33,6 @@ export interface OpenRabbitHoleOptions {
   readonly chatId: string;
   readonly seedUrls: readonly string[];
   readonly topic: string | null;
-  readonly userId: string;
 }
 
 function runQuietly(task: () => void) {
@@ -45,27 +43,13 @@ function runQuietly(task: () => void) {
   }
 }
 
-export function getRabbitHoleSession(sessionId: string, userId?: string) {
-  const session = registry.sessions.get(sessionId);
-
-  if (session === undefined) {
-    return null;
-  }
-
-  if (userId !== undefined && session.userId !== userId) {
-    return null;
-  }
-
-  return session;
+export function getRabbitHoleSession(sessionId: string) {
+  return registry.sessions.get(sessionId) ?? null;
 }
 
-export function findActiveRabbitHoleForChat(chatId: string, userId: string) {
+export function findActiveRabbitHoleForChat(chatId: string) {
   for (const session of registry.sessions.values()) {
-    if (
-      session.chatId === chatId &&
-      session.userId === userId &&
-      session.endedAt === null
-    ) {
+    if (session.chatId === chatId && session.endedAt === null) {
       return session;
     }
   }
@@ -150,22 +134,18 @@ export function openRabbitHoleSession(options: OpenRabbitHoleOptions) {
   let activeElsewhere = 0;
 
   for (const session of registry.sessions.values()) {
-    if (
-      session.userId === options.userId &&
-      session.endedAt === null &&
-      session.chatId !== options.chatId
-    ) {
+    if (session.endedAt === null && session.chatId !== options.chatId) {
       activeElsewhere += 1;
     }
   }
 
-  if (activeElsewhere >= MAX_ACTIVE_SESSIONS_PER_USER) {
+  if (activeElsewhere >= MAX_ACTIVE_SESSIONS) {
     throw new Error(
-      "You already have two Rabbit Holes open in other chats — close one before starting another"
+      "Two Rabbit Holes are already open in other chats — close one before starting another"
     );
   }
 
-  const existing = findActiveRabbitHoleForChat(options.chatId, options.userId);
+  const existing = findActiveRabbitHoleForChat(options.chatId);
 
   if (existing !== null) {
     purgeRabbitHoleSession(existing.browser.id);
@@ -196,7 +176,6 @@ export function openRabbitHoleSession(options: OpenRabbitHoleOptions) {
     endedAt: null,
     enhancedDigest: null,
     purgeTimer: null,
-    userId: options.userId,
     watchdog,
   };
 

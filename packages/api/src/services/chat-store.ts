@@ -16,36 +16,30 @@ export interface ChatStoreContract {
    * the same message id is an idempotent no-op. */
   readonly appendMessage: (
     chatId: string,
-    userId: string,
     message: Pick<UIMessage, "id" | "role" | "parts">
   ) => Effect.Effect<void, ChatNotFound | ChatOperationFailed>;
-  readonly listChats: (
-    userId: string
-  ) => Effect.Effect<readonly ChatSummary[], ChatOperationFailed>;
+  readonly listChats: () => Effect.Effect<
+    readonly ChatSummary[],
+    ChatOperationFailed
+  >;
   readonly getChat: (
-    chatId: string,
-    userId: string
+    chatId: string
   ) => Effect.Effect<ChatDetail, ChatNotFound | ChatOperationFailed>;
   readonly deleteChat: (
-    chatId: string,
-    userId: string
+    chatId: string
   ) => Effect.Effect<void, ChatNotFound | ChatOperationFailed>;
-  readonly ensureChatForUser: (
-    chatId: string,
-    userId: string
+  readonly ensureChat: (
+    chatId: string
   ) => Effect.Effect<void, ChatNotFound | ChatOperationFailed>;
   readonly setMessageTitle: (
     chatId: string,
-    userId: string,
     title: string
   ) => Effect.Effect<void, ChatOperationFailed>;
   readonly replaceMessages: (
-    messages: StoredConversationMessages,
-    userId: string
+    messages: StoredConversationMessages
   ) => Effect.Effect<void, ChatNotFound | ChatOperationFailed>;
   readonly listMessageRecords: (
-    chatId: string,
-    userId: string
+    chatId: string
   ) => Effect.Effect<
     readonly ChatMessageRecord[],
     ChatNotFound | ChatOperationFailed

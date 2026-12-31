@@ -52,13 +52,12 @@ import { Effect, Option } from "effect";
 import { z } from "zod";
 
 import {
-  createScopedCourseLesson,
-  createScopedCourseScaffold,
+  createCourseLesson,
+  createCourseScaffold,
   curioRuntime,
-  getScopedLearningPreferences,
-  resolveScopedModel,
+  getLearningPreferences,
+  resolveChatModel,
 } from "../../services";
-import { requestSession, unauthorizedResponse } from "../../utils/api-session";
 import {
   isSupportedChatAttachment,
   normalizeChatAttachmentMediaType,
@@ -328,22 +327,17 @@ async function persistGeneratedMessages({
   chatId,
   chatTitle,
   generatedMessages,
-  userId,
 }: {
   chatId: string;
   chatTitle: string | null;
   generatedMessages: UIMessage[];
-  userId: string;
 }) {
   const persistEffect = Effect.gen(function* persist() {
     const chatStore = yield* ChatStore;
-    yield* chatStore.replaceMessages(
-      { chatId, messages: generatedMessages },
-      userId
-    );
+    yield* chatStore.replaceMessages({ chatId, messages: generatedMessages });
 
     if (chatTitle !== null) {
-      yield* chatStore.setMessageTitle(chatId, userId, chatTitle);
+      yield* chatStore.setMessageTitle(chatId, chatTitle);
     }
   });
 
@@ -353,11 +347,9 @@ async function persistGeneratedMessages({
 async function composeAndPersistChatTitle({
   chatId,
   generatedMessages,
-  userId,
 }: {
   chatId: string;
   generatedMessages: UIMessage[];
-  userId: string;
 }) {
   const firstMessageWithRole = (role: UIMessage["role"]) =>
     generatedMessages.find((message) => message.role === role);
@@ -388,7 +380,7 @@ async function composeAndPersistChatTitle({
         });
 
         const chatStore = yield* ChatStore;
-        yield* chatStore.setMessageTitle(chatId, userId, titleResult.title);
+        yield* chatStore.setMessageTitle(chatId, titleResult.title);
       }).pipe(Effect.timeout("5 seconds"))
     );
   } catch (titleError: unknown) {
@@ -419,7 +411,6 @@ async function createChatResponse({
   rollbackMessages,
   runId,
   tools,
-  userId,
 }: {
   chatId: string;
   chatModel: LanguageModel;
@@ -430,7 +421,6 @@ async function createChatResponse({
   rollbackMessages: UIMessage[];
   runId: string;
   tools: Parameters<typeof streamText>[0]["tools"];
-  userId: string;
 }) {
   const runAbortController = new AbortController();
   registerRunAbortController(runId, runAbortController);
@@ -495,14 +485,12 @@ async function createChatResponse({
               ? deriveFallbackChatTitle(settledMessages)
               : null,
             generatedMessages: settledMessages,
-            userId,
           });
 
           if (isFirstExchange && !failed) {
             await composeAndPersistChatTitle({
               chatId,
               generatedMessages: settledMessages,
-              userId,
             });
           }
         } catch (error: unknown) {
@@ -522,7 +510,6 @@ async function createChatResponse({
         chunkStream: writerStream,
         hasPersistenceFailure: () => persistenceFailure !== null,
         runId,
-        userId,
       }).pipe(Effect.ensuring(releaseRunRegistration(runId)))
     );
 
@@ -540,7 +527,6 @@ async function createChatResponse({
         chatId,
         chatTitle: null,
         generatedMessages: rollbackMessages,
-        userId,
       });
     } catch (rollbackError: unknown) {
       logger.error(
@@ -654,15 +640,7 @@ export const Route = createFileRoute("/api/chat")({
   server: {
     handlers: {
       POST: async ({ request }: { request: Request }) => {
-        const sessionOption = await requestSession(request);
-
-        if (Option.isNone(sessionOption)) {
-          return withSecurityHeaders(unauthorizedResponse());
-        }
-
-        const session = sessionOption.value;
-
-        const rateLimit = checkRateLimit(`chat:${session.user.id}`, {
+        const rateLimit = checkRateLimit("chat", {
           limit: 30,
           windowMs: 60_000,
         });
@@ -702,7 +680,6 @@ export const Route = createFileRoute("/api/chat")({
           trigger,
         } = parsedRequestBody.data;
 
-        const userId = session.user.id;
         const resolvedTrigger = trigger ?? "submit-message";
 
         const messageResolution = await resolveSubmittedMessage({
@@ -720,13 +697,10 @@ export const Route = createFileRoute("/api/chat")({
           Effect.result(
             Effect.gen(function* history() {
               const chatStore = yield* ChatStore;
-              yield* chatStore.ensureChatForUser(chatId, userId);
-              yield* recoverStaleChatRun(chatId, userId);
+              yield* chatStore.ensureChat(chatId);
+              yield* recoverStaleChatRun(chatId);
 
-              const messageRecords = yield* chatStore.listMessageRecords(
-                chatId,
-                userId
-              );
+              const messageRecords = yield* chatStore.listMessageRecords(chatId);
 
               return messageRecords.map(toUIMessage);
             })
@@ -763,16 +737,16 @@ export const Route = createFileRoute("/api/chat")({
           );
         }
 
-        const learningPreferences = await getScopedLearningPreferences(userId);
+        const learningPreferences = await getLearningPreferences();
 
         const artifactTools = createArtifactTool();
 
         const courseTools = createCourseTool(
           {
             createScopedCourseLesson: async (lessonRequest) =>
-              await createScopedCourseLesson(userId, lessonRequest),
+              await createCourseLesson(lessonRequest),
             createScopedCourseScaffold: async (planRequest) =>
-              await createScopedCourseScaffold(userId, planRequest),
+              await createCourseScaffold(planRequest),
           },
           { moduleKinds: learningPreferences.moduleKinds }
         );
@@ -784,7 +758,7 @@ export const Route = createFileRoute("/api/chat")({
           ? createVideoTools()
           : {};
 
-        const rabbitHoleTools = createRabbitHoleTool({ chatId, userId });
+        const rabbitHoleTools = createRabbitHoleTool({ chatId });
 
         const sanitizedConversation =
           sanitizePendingQuestionTools(conversation);
@@ -800,7 +774,7 @@ export const Route = createFileRoute("/api/chat")({
 
         try {
           modelResolution = await curioRuntime.runPromise(
-            Effect.result(resolveScopedModel(userId, chatId))
+            Effect.result(resolveChatModel(chatId))
           );
         } catch (error: unknown) {
           logger.error("Failed to resolve the chat model", error);
@@ -834,7 +808,7 @@ export const Route = createFileRoute("/api/chat")({
         const chatModel = modelResolution.success;
 
         const runAdmission = await curioRuntime.runPromise(
-          Effect.result(createDurableRun(chatId, userId))
+          Effect.result(createDurableRun(chatId))
         );
 
         if (runAdmission._tag === "Failure") {
@@ -869,7 +843,6 @@ export const Route = createFileRoute("/api/chat")({
               ? deriveFallbackChatTitle(sanitizedConversation)
               : null,
             generatedMessages: sanitizedConversation,
-            userId,
           });
         } catch (persistError: unknown) {
           logger.error(
@@ -901,7 +874,6 @@ export const Route = createFileRoute("/api/chat")({
             ...videoTools,
             ...rabbitHoleTools,
           },
-          userId,
         });
       },
     },

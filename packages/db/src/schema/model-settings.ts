@@ -1,21 +1,18 @@
 import { sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-import { user } from "./auth";
 import { currentTimestampMs, timestampMs } from "./columns";
 
-/** Per-user chat model choice. Empty rows (absence of a row) mean "use the
- * server's default provider from the environment". */
-export const userModelSettings = sqliteTable("user_model_settings", {
-  userId: text("user_id")
-    .primaryKey()
-    .references(() => user.id, { onDelete: "cascade" }),
+/** Saved chat model choice. Absence of a row means "use the server's default
+ * provider from the environment". */
+export const modelSettings = sqliteTable("model_settings", {
+  id: text("id").primaryKey().default("default"),
   /** "openai" uses the official OpenAI provider; "openai-compatible" talks
-   * chat-completions at a user-specified base URL (GLM, Kimi, DeepSeek...). */
+   * chat-completions at a saved base URL (GLM, Kimi, DeepSeek...). */
   provider: text("provider").notNull(),
   model: text("model").notNull(),
   /** Required for openai-compatible; ignored for openai. */
   baseUrl: text("base_url"),
-  /** Personal API key; when null the web app falls back to the server
+  /** Saved API key; when null the web app falls back to the server
    * environment key. */
   apiKey: text("api_key"),
   createdAt: timestampMs("created_at").default(currentTimestampMs()).notNull(),

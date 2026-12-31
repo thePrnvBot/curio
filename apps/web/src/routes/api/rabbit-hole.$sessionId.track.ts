@@ -2,9 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
 import {
-  authenticateRabbitHoleFast,
   rabbitHoleJson,
   readJsonBody,
+  resolveRabbitHoleSession,
 } from "../../utils/rabbit-hole-routes";
 
 const mediaSchema = z.object({
@@ -26,8 +26,8 @@ const trackSchema = z.object({
  * Receives the tracker's page snapshots and activity heartbeats.
  *
  * The iframe is cross-origin by design, so the parent is the only component
- * that can talk to this authenticated route. Page text is capped to the same
- * 12k budget the old CDP capture used.
+ * that can talk to this route. Page text is capped to the same 12k budget
+ * the old CDP capture used.
  */
 export const Route = createFileRoute("/api/rabbit-hole/$sessionId/track")({
   server: {
@@ -39,10 +39,7 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/track")({
         request: Request;
         params: { sessionId: string };
       }) => {
-        const auth = await authenticateRabbitHoleFast(
-          request,
-          params.sessionId
-        );
+        const auth = resolveRabbitHoleSession(params.sessionId);
 
         if (!auth.ok) {
           return auth.response;

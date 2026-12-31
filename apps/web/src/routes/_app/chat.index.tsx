@@ -9,7 +9,7 @@ import {
 } from "@/utils/chat-runtime";
 import { createRouteHead } from "@/utils/route-head";
 
-export const Route = createFileRoute("/_auth/chat/")({
+export const Route = createFileRoute("/_app/chat/")({
   component: NewChatRoute,
   head: createRouteHead({
     title: "New chat",

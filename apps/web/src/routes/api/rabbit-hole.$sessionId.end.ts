@@ -3,8 +3,8 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { logger } from "../../utils/logger";
 import {
-  authenticateRabbitHole,
   rabbitHoleJson,
+  resolveRabbitHoleSession,
   summarizeRabbitHoleDigest,
 } from "../../utils/rabbit-hole-routes";
 
@@ -16,14 +16,8 @@ import {
 export const Route = createFileRoute("/api/rabbit-hole/$sessionId/end")({
   server: {
     handlers: {
-      POST: async ({
-        request,
-        params,
-      }: {
-        request: Request;
-        params: { sessionId: string };
-      }) => {
-        const auth = await authenticateRabbitHole(request, params.sessionId);
+      POST: async ({ params }: { params: { sessionId: string } }) => {
+        const auth = resolveRabbitHoleSession(params.sessionId);
 
         if (!auth.ok) {
           return auth.response;
@@ -45,7 +39,6 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/end")({
             text = await summarizeRabbitHoleDigest({
               chatId: auth.session.chatId,
               deterministic: digest.digest,
-              userId: auth.userId,
             });
           } catch (error: unknown) {
             logger.warn("Rabbit Hole digest enhancement failed", error);

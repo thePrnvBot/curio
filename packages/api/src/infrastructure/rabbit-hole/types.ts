@@ -63,7 +63,7 @@ export interface RabbitHoleState {
   readonly endedAt: number | null;
   /**
    * Secret used in the proxied URL. The overlay needs it to build iframe
-   * URLs; it is returned only to the authenticated session owner.
+   * URLs; it is returned only to the local Rabbit Hole session.
    */
   readonly proxyToken: string;
 }

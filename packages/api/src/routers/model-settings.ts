@@ -6,7 +6,7 @@ import { createSlidingWindowLimiter } from "../infrastructure/rate-limiter";
 import { ModelSettingsStore } from "../services/model-settings-store";
 import { resolveProviderCredential } from "./model-settings-credential";
 import {
-  protectedProcedure,
+  publicProcedure,
   respondBadRequest,
   respondInternalError,
   router,
@@ -66,8 +66,8 @@ const modelSettingsMutationLimiter = createSlidingWindowLimiter({
 
 /**
  * The stored API key is a bearer credential: it is only ever needed on the
- * server to build the model. Never send it back over the wire, even to the
- * user who owns it - a stolen session (or any XSS) must not reveal it.
+ * server to build the model. Never send it back over the wire — a stolen
+ * session (or any XSS) must not reveal it.
  */
 export function withoutApiKey<T extends { readonly apiKey: string | null }>(
   settings: T
@@ -79,24 +79,22 @@ export function withoutApiKey<T extends { readonly apiKey: string | null }>(
 
 export function createModelSettingsRouter(runtime: CurioRuntime) {
   return router({
-    get: protectedProcedure.query(async ({ ctx }) =>
+    get: publicProcedure.query(async () =>
       await runtime.runPromise(
         Effect.gen(function* getModelSettings() {
           const modelSettingsStore = yield* ModelSettingsStore;
 
-          const settings = yield* modelSettingsStore.getUserModelSettings(
-            ctx.session.user.id
-          );
+          const settings = yield* modelSettingsStore.getModelSettings();
 
           return settings === null ? null : withoutApiKey(settings);
         }).pipe(modelSettingsErrorMapping)
       )
     ),
 
-    set: protectedProcedure
+    set: publicProcedure
       .input(providerInputWithValidation)
-      .mutation(async ({ ctx, input }) => {
-        enforceRateLimit(modelSettingsMutationLimiter(ctx.session.user.id));
+      .mutation(async ({ input }) => {
+        enforceRateLimit(modelSettingsMutationLimiter("local"));
 
         return await runtime.runPromise(
           Effect.gen(function* setModelSettings() {
@@ -109,9 +107,7 @@ export function createModelSettingsRouter(runtime: CurioRuntime) {
 
             const existingSettings =
               input.apiKey === undefined
-                ? yield* modelSettingsStore.getUserModelSettings(
-                    ctx.session.user.id
-                  )
+                ? yield* modelSettingsStore.getModelSettings()
                 : null;
 
             const credential = resolveProviderCredential({
@@ -125,12 +121,11 @@ export function createModelSettingsRouter(runtime: CurioRuntime) {
               return yield* Effect.fail(credential.error);
             }
 
-            const settings = yield* modelSettingsStore.setUserModelSettings({
+            const settings = yield* modelSettingsStore.setModelSettings({
               apiKey,
               baseUrl: input.baseUrl ?? null,
               model: input.model,
               provider: input.provider,
-              userId: ctx.session.user.id,
             });
 
             return withoutApiKey(settings);
@@ -141,13 +136,13 @@ export function createModelSettingsRouter(runtime: CurioRuntime) {
         );
       }),
 
-    clear: protectedProcedure.mutation(async ({ ctx }) => {
-      enforceRateLimit(modelSettingsMutationLimiter(ctx.session.user.id));
+    clear: publicProcedure.mutation(async () => {
+      enforceRateLimit(modelSettingsMutationLimiter("local"));
 
       return await runtime.runPromise(
         Effect.gen(function* clearModelSettings() {
           const modelSettingsStore = yield* ModelSettingsStore;
-          yield* modelSettingsStore.clearUserModelSettings(ctx.session.user.id);
+          yield* modelSettingsStore.clearModelSettings();
 
           return { restoredDefault: true };
         }).pipe(modelSettingsErrorMapping)

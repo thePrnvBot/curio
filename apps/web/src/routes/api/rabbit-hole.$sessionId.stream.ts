@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import {
-  authenticateRabbitHole,
   createRabbitHoleStreamResponse,
+  resolveRabbitHoleSession,
 } from "../../utils/rabbit-hole-routes";
 
 /**
@@ -14,14 +14,14 @@ import {
 export const Route = createFileRoute("/api/rabbit-hole/$sessionId/stream")({
   server: {
     handlers: {
-      GET: async ({
+      GET: ({
         request,
         params,
       }: {
         request: Request;
         params: { sessionId: string };
       }) => {
-        const auth = await authenticateRabbitHole(request, params.sessionId);
+        const auth = resolveRabbitHoleSession(params.sessionId);
 
         if (!auth.ok) {
           return auth.response;

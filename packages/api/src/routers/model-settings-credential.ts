@@ -1,7 +1,7 @@
 import { ModelCredentialRequired } from "../domain/model-settings";
 import type {
-  UserModelProvider,
-  UserModelSettingsRecord,
+  ModelSettingsProvider,
+  ModelSettingsRecord,
 } from "../services/model-settings-store";
 
 export interface ProviderCredentialInput {
@@ -9,10 +9,10 @@ export interface ProviderCredentialInput {
   readonly apiKey: string | null | undefined;
   readonly baseUrl: string | null;
   readonly existingSettings: Pick<
-    UserModelSettingsRecord,
+    ModelSettingsRecord,
     "apiKey" | "provider"
   > | null;
-  readonly provider: UserModelProvider;
+  readonly provider: ModelSettingsProvider;
 }
 
 export type ProviderCredentialResolution =
@@ -20,8 +20,8 @@ export type ProviderCredentialResolution =
   | { readonly error: ModelCredentialRequired; readonly ok: false };
 
 /**
- * Credential rule for saving model settings: a user-chosen base URL may only
- * be used with a user-supplied key. The deployment key is never a fallback for
+ * Credential rule for saving model settings: a custom base URL may only be
+ * used with a supplied key. The deployment key is never a fallback for
  * `openai-compatible`, which is why a custom endpoint without a usable key
  * fails before anything is written.
  */

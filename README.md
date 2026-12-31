@@ -14,7 +14,7 @@
 
 Curio is an AI-powered learning app built around a conversational agent called **the Director**. You tell it what you want to learn; it asks a few questions about your level and goals, plans a course, and then writes the lessons — video prose, card decks, interactive animations, graded quizzes and narrated code walkthroughs — directly in the chat.
 
-Everything is self-hosted and open source. You can run it with your own model key, or let each user plug in their own OpenAI-compatible provider.
+Everything is self-hosted and open source. You can run it with your own model key, or plug in an OpenAI-compatible provider from Settings.
 
 > **Status:** active MVP. Expect rough edges, especially around deployment and the optional third-party integrations described below.
 
@@ -53,10 +53,9 @@ Everything is self-hosted and open source. You can run it with your own model ke
 - **Rabbit Hole** — a disposable, proxied browser the learner drives themselves, with per-page capture and Director notes, digested into recap notes or a course on exit.
 - **Artifacts** — the Director builds compact interactive HTML tools directly in the chat: engineering labs, calculators, simulators, visualizers and audio demos. Each artifact is stored with the transcript and rendered inline in a sandboxed frame, with Curio's baseline stylesheet and design primitives so every tool feels native to the app.
 - **Guided explanations** — step-by-step narrated explanations with code focus, a moving cursor and optional local text-to-speech.
-- **Bring your own model** — use the server default or save a per-user OpenAI or OpenAI-compatible provider from Settings.
-- **Accounts that behave like accounts** — email/password sign-in with password reset (self-hosted: the reset link is written to the server log unless you wire your own email sender), password changes, session revocation and account deletion from Settings → Account. Links you open while signed out survive the login redirect and land where you were going.
-- **Learning preferences** — free-text guidance for how the Director should teach you — pace, depth, tone, examples, study strategies — saved per user and added to the chat instructions.
-- **Multi-user auth** — Better Auth email/password sessions backed by SQLite, with explicit session lifetimes and per-endpoint sign-in/sign-up rate limits.
+- **Bring your own model** — use the server default or save an OpenAI or OpenAI-compatible provider from Settings.
+- **One-time onboarding** — a short first-run slideshow introduces the Director, lesson formats and settings, then takes you straight to chat.
+- **Learning preferences** — free-text guidance for how the Director should teach you — pace, depth, tone, examples, study strategies — added to the chat instructions.
 - **Theming and polish** — light/dark/system themes with a pre-paint theme script (no flash), interaction sounds (opt-in), and a responsive mobile dock with proper drawer focus management.
 
 ## Lesson formats
@@ -120,7 +119,6 @@ Read the [Rabbit Hole deep dive](docs/rabbit-hole.md) for the proxy rewriting, c
 | AI | [Vercel AI SDK](https://sdk.vercel.ai) |
 | Effects / DI | [Effect](https://effect.website) v4 |
 | Database | SQLite (libSQL) + [Drizzle ORM](https://orm.drizzle.team) |
-| Auth | [Better Auth](https://www.better-auth.com) |
 | UI | Tailwind CSS v4, shadcn/ui primitives, Base UI |
 | Markdown / code | [Streamdown](https://streamdown.ai) + Shiki |
 | Tooling | pnpm workspaces, Vite 8 (Rolldown), Oxlint/Oxfmt (Ultracite) |
@@ -139,7 +137,6 @@ curio/
 │   │       ├── infrastructure/  # Drizzle, AI SDK, web adapters
 │   │       ├── routers/         # tRPC procedures
 │   │       └── composition/     # Runtime/Layer wiring
-│   ├── auth/                # Better Auth configuration
 │   ├── db/                  # Drizzle schema, migrations, seed scripts
 │   ├── ui/                  # Shared shadcn/ui + AI Elements components
 │   └── config/              # Shared TypeScript config
@@ -159,7 +156,7 @@ pnpm db:push
 pnpm dev
 ```
 
-Open <http://localhost:3001> and sign up. The detailed steps below explain each part.
+Open <http://localhost:3001> and follow the short onboarding tour. The detailed steps below explain each part.
 
 ### Prerequisites
 
@@ -179,7 +176,7 @@ pnpm install
 cp apps/web/.env.example apps/web/.env
 ```
 
-On Windows, copy the file with `Copy-Item apps/web/.env.example apps/web/.env` or in Explorer. Then fill in `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and the AI provider variables. See [Environment variables](#environment-variables).
+On Windows, copy the file with `Copy-Item apps/web/.env.example apps/web/.env` or in Explorer. Then fill in `DATABASE_URL`, `MODEL_SETTINGS_ENCRYPTION_KEY` and the AI provider variables. See [Environment variables](#environment-variables).
 
 Generate a secret with:
 
@@ -211,11 +208,11 @@ pnpm db:migrate
 pnpm dev
 ```
 
-Open <http://localhost:3001>. Register an account, then open **Chat** and ask the Director to build a course. The web app is pinned to port `3001` in `apps/web/vite.config.ts`.
+Open <http://localhost:3001>. The first visit shows a one-time onboarding slideshow and then opens **Chat**, where you can ask the Director to build a course. The web app is pinned to port `3001` in `apps/web/vite.config.ts`.
 
 ### 5. Point it at a model (optional)
 
-The server default provider comes from `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL`. To use a different provider per user, open **Settings → Model provider**, choose OpenAI or OpenAI-compatible, and save a key. Per-user keys are encrypted at rest.
+The server default provider comes from `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL`. To use a different provider, open **Settings → Model provider**, choose OpenAI or OpenAI-compatible, and save a key. Saved keys are encrypted at rest.
 
 ### Troubleshooting
 
@@ -233,22 +230,16 @@ Core server configuration is validated in `apps/web/src/env.server.ts`.
 | Variable | Required | Description |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | SQLite file URL, e.g. `file:./local.db`. Relative paths resolve from the workspace root. |
-| `BETTER_AUTH_SECRET` | yes | Session secret, at least 32 characters. |
-| `BETTER_AUTH_URL` | yes | Public origin of the app, e.g. `http://localhost:3001`. Better Auth defaults its base path to `/api/auth`; a URL that already includes it is also accepted. |
+| `MODEL_SETTINGS_ENCRYPTION_KEY` | no | At least 32 chars. Encrypts saved model keys at rest; defaults to a built-in local key when unset. Set a dedicated value in production and keep it stable. |
 | `AI_BASE_URL` | yes | Base URL of an OpenAI or OpenAI-compatible API. |
 | `AI_API_KEY` | yes | Server default model API key. |
 | `AI_MODEL` | yes | Model ID used by default, e.g. `gpt-4o-mini`. |
 | `AI_PROTOCOL` | no | `chat-completions` (default) or `responses`. |
 | `AI_STRUCTURED_OUTPUTS` | no | `true` (default) sends JSON Schema response formats. Set `false` for gateways that reject them. |
-| `MODEL_SETTINGS_ENCRYPTION_KEY` | no | At least 32 chars. Encrypts per-user model keys at rest; defaults to `BETTER_AUTH_SECRET` when unset. |
 | `OBSCURA_BIN` | no | Path/name of the Obscura CLI used by `web_read`. |
 | `OBSCURA_STEALTH` | no | Set to `1` to pass `--stealth` to Obscura. |
 
-Per-user model settings are stored in the `user_model_settings` table. API keys are encrypted at rest with AES-256-GCM (versioned `enc:v1:` values; legacy plaintext rows are read and re-encrypted on the next save) and are never returned by the API; responses expose only `hasApiKey`. A custom OpenAI-compatible `baseUrl` requires a per-user API key: the server `AI_API_KEY` is never sent to user-supplied hosts.
-
-### Password reset
-
-Curio ships without SMTP wiring. Requesting a reset from the sign-in page writes a clearly formatted reset link to the server log (the callback lives in `packages/auth/src/index.ts`); replace that callback with your own delivery code to send real email. Changing a password requires the current password and revokes other sessions. Deleting an account removes its chats, courses and settings through the database's cascading foreign keys.
+Model settings are stored in the `model_settings` table. API keys are encrypted at rest with AES-256-GCM (versioned `enc:v1:` values; legacy plaintext rows are read and re-encrypted on the next save) and are never returned by the API; responses expose only `hasApiKey`. A custom OpenAI-compatible `baseUrl` requires a saved API key: the server `AI_API_KEY` is never sent to user-supplied hosts.
 
 ### Optional integrations
 
@@ -276,24 +267,22 @@ HTML artifacts receive `CURIO_BASELINE_STYLE` at preview time and render inside 
 | `pnpm db:generate`   | Generate a migration from schema changes.   |
 | `pnpm db:migrate`    | Apply checked-in migrations.                |
 | `pnpm db:studio`     | Open Drizzle Studio.                        |
-| `pnpm auth:generate` | Regenerate the Better Auth Drizzle schema.  |
 
 ## Deployment notes
 
 - Curio is a long-running Node server, not a set of stateless edge functions. Durable agent runs keep process-local abort controllers/registrations in memory, so prefer a single persistent instance (or sticky sessions) unless you add shared coordination.
-- Set `BETTER_AUTH_URL` to the exact public origin; it is the only trusted origin configured for Better Auth.
 - Run migrations before starting the app: `pnpm db:migrate`. Keep the SQLite database file on persistent storage in production.
-- Email verification is not enabled, and Better Auth's rate limiter does not cover the AI routes. Add signup controls and per-user request/usage limits before exposing a public instance, especially if you pay for model usage.
+- Curio has no account or login layer and is meant for a single local user. Put it behind your own access control before exposing it publicly, especially if you pay for model usage.
 - Generated artifacts and lesson animations render in an iframe sandboxed with `allow-scripts allow-forms` and a null origin. They cannot read Curio cookies or storage, but they can still make outbound network requests. Treat model-generated HTML as untrusted content.
 - Rabbit Hole sessions live in the server process. Restarting the server drops open sessions, and the proxy is intended for local or single-user deployments.
 
 ## Security
 
 - Never commit `apps/web/.env`; only `.env.example` belongs in git.
-- Chat, course and artifact routes require an authenticated session and scope reads/writes to the session user.
+- Curio is single-user and ships without an account layer. Chat, course, artifact and settings routes are unauthenticated; do not expose the app to untrusted networks without an access proxy or your own auth.
 - `web_read` rejects loopback, private, link-local and reserved addresses. It validates the initial URL and every HTTP redirect hop, and rejects hostnames that resolve to private addresses. It still cannot see JavaScript/meta-refresh redirects or DNS rebinding between the check and the browser fetch. If you need strong isolation, run the reader behind egress filtering or in a network-restricted sandbox.
-- Per-user API keys are encrypted with AES-256-GCM before they are stored in SQLite. Set a dedicated `MODEL_SETTINGS_ENCRYPTION_KEY` in production and keep it stable: rotating it makes previously saved keys unreadable (users can re-enter them).
-- A custom OpenAI-compatible `baseUrl` requires a per-user API key. The server `AI_API_KEY` is never sent to user-supplied hosts. Use the server default provider if you want to rely on the deployment key.
+- Saved API keys are encrypted with AES-256-GCM before they are stored in SQLite. Set a dedicated `MODEL_SETTINGS_ENCRYPTION_KEY` in production and keep it stable: rotating it makes previously saved keys unreadable (re-enter them in Settings).
+- A custom OpenAI-compatible `baseUrl` requires a saved API key. The server `AI_API_KEY` is never sent to user-supplied hosts. Use the server default provider if you want to rely on the deployment key.
 - Model-rendered markdown does not load remote images by default; `data:` and `blob:` images are allowed. The document CSP is intentionally image-only (`img-src 'self' data: blob:`) so narration model downloads and lesson video/media embeds keep working, while the `SafeMarkdownImage` component adds a second image layer. Use an inline `data:` image or a local asset for rich media; do not add remote origins to `img-src` without an explicit allowlist/proxy.
 - Rabbit Hole proxies real pages for the learner. The proxy can reach localhost and internal hosts, and the iframe is sandboxed without same-origin access. Treat the feature as trusted-local until an egress proxy or host allowlist is added.
 
@@ -303,7 +292,7 @@ Curio is an active MVP built for local and single-user deployments first:
 
 - Single server process: durable run coordination, Rabbit Hole sessions, rate-limit buckets and abort controllers are in memory.
 - CI runs lint and type-check on push and pull request; automated tests are currently not maintained.
-- AI routes and every mutating tRPC procedure are rate limited per user (the limiter is in-memory, so a multi-instance deployment needs a shared store).
+- AI routes and every mutating tRPC procedure are rate limited in memory (a multi-instance deployment needs a shared store).
 - Optional integrations (Obscura) degrade gracefully but are not required for the core flow.
 - The UI and content schemas are still moving; breaking changes are possible.
 

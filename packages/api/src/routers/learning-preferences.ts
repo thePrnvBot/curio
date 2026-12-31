@@ -10,7 +10,7 @@ import {
 import { createSlidingWindowLimiter } from "../infrastructure/rate-limiter";
 import { LearningPreferencesStore } from "../services/learning-preferences-store";
 import {
-  protectedProcedure,
+  publicProcedure,
   respondInternalError,
   router,
   enforceRateLimit,
@@ -42,22 +42,20 @@ const learningPreferencesMutationLimiter = createSlidingWindowLimiter({
 
 export function createLearningPreferencesRouter(runtime: CurioRuntime) {
   return router({
-    get: protectedProcedure.query(async ({ ctx }) =>
+    get: publicProcedure.query(async () =>
       await runtime.runPromise(
         Effect.gen(function* getLearningPreferences() {
           const store = yield* LearningPreferencesStore;
 
-          return yield* store.get(ctx.session.user.id);
+          return yield* store.get();
         }).pipe(learningPreferencesErrorMapping)
       )
     ),
 
-    set: protectedProcedure
+    set: publicProcedure
       .input(customInstructionsInputSchema)
-      .mutation(async ({ ctx, input }) => {
-        enforceRateLimit(
-          learningPreferencesMutationLimiter(ctx.session.user.id)
-        );
+      .mutation(async ({ input }) => {
+        enforceRateLimit(learningPreferencesMutationLimiter("local"));
 
         return await runtime.runPromise(
           Effect.gen(function* setLearningPreferences() {
@@ -66,7 +64,6 @@ export function createLearningPreferencesRouter(runtime: CurioRuntime) {
             return yield* store.set({
               customInstructions: input.customInstructions.trim(),
               moduleKinds: normalizeModuleKinds(input.moduleKinds),
-              userId: ctx.session.user.id,
             });
           }).pipe(learningPreferencesErrorMapping)
         );

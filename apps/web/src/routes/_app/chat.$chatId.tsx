@@ -6,7 +6,7 @@ import Chat, { ChatSkeleton } from "@/components/chat";
 import { forgetDeletedChat, startEmptyChat } from "@/utils/chat-runtime";
 import { createRouteHead } from "@/utils/route-head";
 
-export const Route = createFileRoute("/_auth/chat/$chatId")({
+export const Route = createFileRoute("/_app/chat/$chatId")({
   loader: async ({ context, params }) => {
     const queryOptions = context.trpc.chats.get.queryOptions({
       chatId: params.chatId,

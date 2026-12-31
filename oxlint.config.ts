@@ -30,7 +30,6 @@ export default defineConfig({
     ...(core.ignorePatterns ?? []),
     "apps/web/.tanstack/**",
     "apps/web/.vinxi/**",
-    "packages/db/src/schema/auth.ts",
     "artifact-server/**",
   ],
   jsPlugins: [

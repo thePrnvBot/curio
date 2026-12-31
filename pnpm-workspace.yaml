@@ -34,7 +34,6 @@ catalog:
   tailwindcss: ^4.3.5
   "@trpc/server": ^11.29.5
   "@trpc/client": ^11.29.5
-  better-auth: ^1.7.26
   "@types/react": ^19.3.0
   "@types/react-dom": ^19.3.0
   drizzle-orm: 1.0.0-rc.4

@@ -182,7 +182,7 @@ function syncNavigation(current: NavigationState, url: string) {
  * The page itself is a live iframe through the local proxy, not a screencast:
  * native scroll, selection, links, forms and keyboard input all work. A tiny
  * injected script posts the trail and selection back to this component, which
- * is the only side allowed to write the authenticated session.
+ * is the only side allowed to write the session.
  */
 // oxlint-disable react-doctor/prefer-useReducer -- the overlay's session snapshot, stream and local UI state are updated from independent async sources
 // oxlint-disable-next-line complexity, react-doctor/no-giant-component -- one dialog owns the proxied browser wiring; splitting it would thread a dozen refs through props

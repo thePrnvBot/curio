@@ -146,7 +146,6 @@ export interface CourseChunkPlanInput {
   readonly description: string;
   readonly sections: readonly CourseChunkPlanSection[];
   readonly title: string;
-  readonly userId: string;
 }
 
 /** What the plan tool hands back so the model can fill lessons one at a
@@ -173,7 +172,6 @@ export interface CourseLessonContentInput {
   readonly content: LessonContent;
   readonly courseId: string;
   readonly lessonId: string;
-  readonly userId: string;
   /** Leave an already-filled lesson untouched (background prefetch). */
   readonly onlyIfEmpty?: boolean;
 }
@@ -226,7 +224,6 @@ export interface CourseLessonDetail {
 export interface LessonGenerationFailureInput {
   readonly courseId: string;
   readonly lessonId: string;
-  readonly userId: string;
   readonly failed: boolean;
 }
 
@@ -240,28 +237,23 @@ export interface LessonCompletionResult {
 export interface LessonCompletionInput {
   readonly courseId: string;
   readonly lessonId: string;
-  readonly userId: string;
 }
 
 export interface CourseDeletionInput {
   readonly courseId: string;
-  readonly userId: string;
 }
 
 export interface CourseLookupInput {
   readonly courseId: string;
-  readonly userId: string;
 }
 
 export interface CourseLessonLookupInput {
   readonly courseId: string;
   readonly lessonId: string;
-  readonly userId: string;
 }
 
 export interface BadgeDeletionInput {
   readonly badgeId: string;
-  readonly userId: string;
 }
 
 /**
@@ -271,5 +263,4 @@ export interface BadgeDeletionInput {
 export interface BadgeAwardInput {
   readonly courseId: string;
   readonly label: string;
-  readonly userId: string;
 }

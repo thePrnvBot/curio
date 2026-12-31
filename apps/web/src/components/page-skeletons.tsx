@@ -3,9 +3,8 @@ import { Skeleton } from "@curio/ui/components/skeleton";
 import { PageContainer } from "@/components/page-layout";
 
 /**
- * Universal full-page skeleton shown while a route's async gate (e.g. the
- * authenticated layout's session check) resolves, for any page that has no
- * section-specific skeleton of its own.
+ * Universal full-page skeleton shown while a route's async gate resolves,
+ * for any page that has no section-specific skeleton of its own.
  */
 export function AppPageSkeleton() {
   return (

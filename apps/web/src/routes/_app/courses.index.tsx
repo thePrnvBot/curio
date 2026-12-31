@@ -19,7 +19,7 @@ import { CoursesPageSkeleton } from "@/components/page-skeletons";
 import { createRouteHead } from "@/utils/route-head";
 import { useTRPC } from "@/utils/trpc";
 
-export const Route = createFileRoute("/_auth/courses/")({
+export const Route = createFileRoute("/_app/courses/")({
   component: CoursesRoute,
   loader: async ({ context }) => {
     await Promise.allSettled([

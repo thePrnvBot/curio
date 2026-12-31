@@ -26,7 +26,6 @@ export function createCourseStoreLessonCompletion(
               .awardBadge({
                 courseId: completion.course.id,
                 label: completion.course.title,
-                userId: completionInput.userId,
               })
               .pipe(Effect.map(Option.some))
           : Option.none();

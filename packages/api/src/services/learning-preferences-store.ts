@@ -11,16 +11,13 @@ export interface LearningPreferencesRecord {
 }
 
 export interface LearningPreferencesInput {
-  readonly userId: string;
   readonly customInstructions: string;
   readonly moduleKinds: readonly CourseLessonKind[];
 }
 
 export interface LearningPreferencesStoreContract {
-  /** Null when the user has not saved any preferences yet. */
-  readonly get: (
-    userId: string
-  ) => Effect.Effect<
+  /** Null when no preferences have been saved yet. */
+  readonly get: () => Effect.Effect<
     LearningPreferencesRecord | null,
     LearningPreferencesOperationFailed
   >;

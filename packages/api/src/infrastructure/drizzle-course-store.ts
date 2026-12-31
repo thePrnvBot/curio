@@ -161,19 +161,18 @@ const lessonContentSelection = {
 
 export function createDrizzleCourseStore(database: Database) {
   return {
-    listCourses: (userId) =>
+    listCourses: () =>
       withCourseError("listCourses")(
         Effect.tryPromise(() =>
           database
             .select(courseSelection)
             .from(course)
-            .where(eq(course.userId, userId))
             .orderBy(desc(course.updatedAt))
             .limit(COURSE_LIST_LIMIT)
         )
       ).pipe(Effect.map((rows) => rows.map(toCourseSummary))),
 
-    listBadges: (userId) =>
+    listBadges: () =>
       withCourseError("listBadges")(
         Effect.tryPromise(() =>
           database
@@ -184,19 +183,18 @@ export function createDrizzleCourseStore(database: Database) {
               label: courseBadge.label,
             })
             .from(courseBadge)
-            .where(eq(courseBadge.userId, userId))
             .orderBy(desc(courseBadge.earnedAt))
             .limit(COURSE_LIST_LIMIT)
         )
       ).pipe(Effect.map((rows) => rows.map(toBadgeRecord))),
 
-    deleteCourse: ({ courseId, userId }) =>
+    deleteCourse: ({ courseId }) =>
       withCourseError("deleteCourse")(
         Effect.gen(function* removeCourse() {
           const deletedRows = yield* Effect.tryPromise(() =>
             database
               .delete(course)
-              .where(and(eq(course.id, courseId), eq(course.userId, userId)))
+              .where(eq(course.id, courseId))
               .returning({ id: course.id })
           );
 
@@ -208,7 +206,7 @@ export function createDrizzleCourseStore(database: Database) {
         })
       ),
 
-    createCourseScaffold: ({ description, sections, title, userId }) =>
+    createCourseScaffold: ({ description, sections, title }) =>
       withCourseError("createCourseScaffold")(
         Effect.tryPromise(async () => {
           const courseId = generateId("course");
@@ -227,7 +225,6 @@ export function createDrizzleCourseStore(database: Database) {
                   lessonCount: lessonInputs.length,
                   title,
                   updatedAt: now,
-                  userId,
                 })
                 .returning(courseSelection);
 
@@ -337,7 +334,6 @@ export function createDrizzleCourseStore(database: Database) {
       courseId,
       lessonId,
       onlyIfEmpty = false,
-      userId,
     }) =>
       withCourseError("writeCourseLessonContent")(
         Effect.gen(function* writeLessonContent() {
@@ -345,7 +341,7 @@ export function createDrizzleCourseStore(database: Database) {
             database
               .select({ id: course.id })
               .from(course)
-              .where(and(eq(course.id, courseId), eq(course.userId, userId)))
+              .where(eq(course.id, courseId))
               .limit(1)
           );
 
@@ -417,14 +413,14 @@ export function createDrizzleCourseStore(database: Database) {
         })
       ),
 
-    getCourseStructure: ({ courseId, userId }) =>
+    getCourseStructure: ({ courseId }) =>
       withCourseError("getCourseStructure")(
         Effect.gen(function* readStructure() {
           const courseRows = yield* Effect.tryPromise(() =>
             database
               .select(courseSelection)
               .from(course)
-              .where(and(eq(course.id, courseId), eq(course.userId, userId)))
+              .where(eq(course.id, courseId))
               .limit(1)
           );
 
@@ -503,14 +499,14 @@ export function createDrizzleCourseStore(database: Database) {
         })
       ),
 
-    getLesson: ({ courseId, lessonId, userId }) =>
+    getLesson: ({ courseId, lessonId }) =>
       withCourseError("getLesson")(
         Effect.gen(function* readLesson() {
           const courseRows = yield* Effect.tryPromise(() =>
             database
               .select({ id: course.id })
               .from(course)
-              .where(and(eq(course.id, courseId), eq(course.userId, userId)))
+              .where(eq(course.id, courseId))
               .limit(1)
           );
 
@@ -553,14 +549,14 @@ export function createDrizzleCourseStore(database: Database) {
         })
       ),
 
-    setLessonGenerationFailed: ({ courseId, failed, lessonId, userId }) =>
+    setLessonGenerationFailed: ({ courseId, failed, lessonId }) =>
       withCourseError("setLessonGenerationFailed")(
         Effect.gen(function* recordGenerationFailure() {
           const courseRows = yield* Effect.tryPromise(() =>
             database
               .select({ id: course.id })
               .from(course)
-              .where(and(eq(course.id, courseId), eq(course.userId, userId)))
+              .where(eq(course.id, courseId))
               .limit(1)
           );
 
@@ -589,14 +585,14 @@ export function createDrizzleCourseStore(database: Database) {
         })
       ),
 
-    completeLesson: ({ courseId, lessonId, userId }) =>
+    completeLesson: ({ courseId, lessonId }) =>
       withCourseError("completeLesson")(
         Effect.gen(function* markLessonComplete() {
           const courseRows = yield* Effect.tryPromise(() =>
             database
               .select(courseSelection)
               .from(course)
-              .where(and(eq(course.id, courseId), eq(course.userId, userId)))
+              .where(eq(course.id, courseId))
               .limit(1)
           );
 
@@ -657,9 +653,7 @@ export function createDrizzleCourseStore(database: Database) {
                 const currentRows = await transactionDatabase
                   .select(courseSelection)
                   .from(course)
-                  .where(
-                    and(eq(course.id, courseId), eq(course.userId, userId))
-                  )
+                  .where(eq(course.id, courseId))
                   .limit(1);
 
                 const currentRow = currentRows.at(0);
@@ -677,7 +671,7 @@ export function createDrizzleCourseStore(database: Database) {
                   completedLessonCount: sql`min(${course.completedLessonCount} + 1, ${course.lessonCount})`,
                   status: sql`case when ${course.completedLessonCount} + 1 >= ${course.lessonCount} and ${course.lessonCount} > 0 then 'completed' else 'active' end`,
                 })
-                .where(and(eq(course.id, courseId), eq(course.userId, userId)))
+                .where(eq(course.id, courseId))
                 .returning(courseSelection);
 
               const updatedRow = updatedRows.at(0);
@@ -701,18 +695,18 @@ export function createDrizzleCourseStore(database: Database) {
         })
       ),
 
-    awardBadge: ({ courseId, label, userId }) =>
+    awardBadge: ({ courseId, label }) =>
       withCourseError("awardBadge")(
         Effect.gen(function* awardCourseBadge() {
-          const ownedCourseRows = yield* Effect.tryPromise(() =>
+          const courseRows = yield* Effect.tryPromise(() =>
             database
               .select({ id: course.id })
               .from(course)
-              .where(and(eq(course.id, courseId), eq(course.userId, userId)))
+              .where(eq(course.id, courseId))
               .limit(1)
           );
 
-          if (ownedCourseRows.at(0) === undefined) {
+          if (courseRows.at(0) === undefined) {
             return yield* Effect.fail(new CourseNotFound({ courseId }));
           }
 
@@ -730,7 +724,6 @@ export function createDrizzleCourseStore(database: Database) {
                 courseId,
                 id: generateId("badge"),
                 label,
-                userId,
               })
               .onConflictDoNothing()
               .returning(badgeSelection)
@@ -746,12 +739,7 @@ export function createDrizzleCourseStore(database: Database) {
             database
               .select(badgeSelection)
               .from(courseBadge)
-              .where(
-                and(
-                  eq(courseBadge.userId, userId),
-                  eq(courseBadge.courseId, courseId)
-                )
-              )
+              .where(eq(courseBadge.courseId, courseId))
               .limit(1)
           );
 
@@ -765,15 +753,13 @@ export function createDrizzleCourseStore(database: Database) {
         })
       ),
 
-    deleteBadge: ({ badgeId, userId }) =>
+    deleteBadge: ({ badgeId }) =>
       withCourseError("deleteBadge")(
         Effect.gen(function* removeBadge() {
           const deletedBadgeRows = yield* Effect.tryPromise(() =>
             database
               .delete(courseBadge)
-              .where(
-                and(eq(courseBadge.id, badgeId), eq(courseBadge.userId, userId))
-              )
+              .where(eq(courseBadge.id, badgeId))
               .returning({ id: courseBadge.id })
           );
 

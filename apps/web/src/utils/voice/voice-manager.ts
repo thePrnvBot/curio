@@ -309,8 +309,8 @@ function terminateWorker(reason: string) {
 }
 
 /** Starts the worker (and therefore the model download) without speaking,
- * so narration is ready before the learner opens a lesson. The auth layout
- * calls this for the whole logged-in session. */
+ * so narration is ready before the learner opens a lesson. The app layout
+ * calls this for the whole app session. */
 export function warmVoiceWorker() {
   try {
     const worker = ensureWorker();
@@ -336,9 +336,9 @@ export function restartVoiceWorker(reason = "gpu preference changed") {
   terminateWorker(reason);
 }
 
-/** Used when the authenticated shell unmounts (logout) so background
- * synthesis does not keep running for a signed-out user. */
-export function stopVoiceWorker(reason = "signed out") {
+/** Used when the app shell unmounts so background synthesis does not keep
+ * running. */
+export function stopVoiceWorker(reason = "app closed") {
   terminateWorker(reason);
 }
 

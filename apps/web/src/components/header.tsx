@@ -13,13 +13,11 @@ import { MenuIcon, SearchIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { authClient } from "@/lib/auth-client";
 import { playInteractionCue } from "@/utils/sound";
 import { useTRPC } from "@/utils/trpc";
 
 import { CommandPalette } from "./command-palette";
 import { ThemeToggle } from "./theme-toggle";
-import UserMenu from "./user-menu";
 
 interface DockPillStyle extends CSSProperties {
   readonly "--dock-pill-left": string;
@@ -27,7 +25,6 @@ interface DockPillStyle extends CSSProperties {
 }
 
 const NAV_LINKS = [
-  { match: (pathname: string) => pathname === "/", label: "Home", to: "/" },
   {
     match: (pathname: string) =>
       pathname === "/chat" || pathname.startsWith("/chat/"),
@@ -56,13 +53,8 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
   const activeIndex = NAV_LINKS.findIndex((navLink) => navLink.match(pathname));
   const queryClient = useQueryClient();
   const trpc = useTRPC();
-  const { data: session } = authClient.useSession();
 
   async function prefetchForPath(to: string) {
-    if (session === null || session === undefined) {
-      return;
-    }
-
     try {
       if (to === "/chat") {
         await queryClient.query(trpc.chats.list.queryOptions());
@@ -288,7 +280,6 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
           <SearchIcon />
         </Button>
         <ThemeToggle />
-        <UserMenu />
       </div>
     </nav>
   );
@@ -366,7 +357,6 @@ function MobileDock({
       </DropdownMenu>
       <div className="flex items-center gap-1">
         <ThemeToggle />
-        <UserMenu compact />
       </div>
     </nav>
   );

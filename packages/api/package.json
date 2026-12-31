@@ -16,7 +16,6 @@
   "dependencies": {
     "@ai-sdk/openai": "catalog:",
     "@ai-sdk/openai-compatible": "catalog:",
-    "@curio/auth": "workspace:*",
     "@curio/db": "workspace:*",
     "@trpc/client": "catalog:",
     "@trpc/server": "catalog:",

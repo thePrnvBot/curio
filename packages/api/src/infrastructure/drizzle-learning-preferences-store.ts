@@ -1,5 +1,5 @@
 import type { Database } from "@curio/db";
-import { userLearningPreferences } from "@curio/db/schema/learning-preferences";
+import { learningPreferences } from "@curio/db/schema/learning-preferences";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
@@ -10,6 +10,8 @@ import {
 import type { LearningPreferencesStoreContract } from "../services/learning-preferences-store";
 import { withStoreError } from "./store-errors";
 
+const LEARNING_PREFERENCES_ID = "default";
+
 const withLearningError = (operation: string) =>
   withStoreError({
     errorConstructor: LearningPreferencesOperationFailed,
@@ -17,8 +19,8 @@ const withLearningError = (operation: string) =>
   });
 
 const preferencesSelection = {
-  customInstructions: userLearningPreferences.customInstructions,
-  moduleKinds: userLearningPreferences.moduleKinds,
+  customInstructions: learningPreferences.customInstructions,
+  moduleKinds: learningPreferences.moduleKinds,
 } as const;
 
 function toRecord(row: {
@@ -33,13 +35,13 @@ function toRecord(row: {
 
 export function createDrizzleLearningPreferencesStore(database: Database) {
   return {
-    get: (userId) =>
+    get: () =>
       withLearningError("getLearningPreferences")(
         Effect.tryPromise(() =>
           database
             .select(preferencesSelection)
-            .from(userLearningPreferences)
-            .where(eq(userLearningPreferences.userId, userId))
+            .from(learningPreferences)
+            .where(eq(learningPreferences.id, LEARNING_PREFERENCES_ID))
             .limit(1)
         )
       ).pipe(
@@ -49,17 +51,21 @@ export function createDrizzleLearningPreferencesStore(database: Database) {
         Effect.map((row) => (row === null ? null : toRecord(row)))
       ),
 
-    set: ({ customInstructions, moduleKinds, userId }) =>
+    set: ({ customInstructions, moduleKinds }) =>
       withLearningError("setLearningPreferences")(
         Effect.tryPromise(async () => {
           const storedKinds = normalizeModuleKinds(moduleKinds);
 
           const insertedRows = await database
-            .insert(userLearningPreferences)
-            .values({ customInstructions, moduleKinds: storedKinds, userId })
+            .insert(learningPreferences)
+            .values({
+              customInstructions,
+              id: LEARNING_PREFERENCES_ID,
+              moduleKinds: storedKinds,
+            })
             .onConflictDoUpdate({
               set: { customInstructions, moduleKinds: storedKinds },
-              target: userLearningPreferences.userId,
+              target: learningPreferences.id,
             })
             .returning(preferencesSelection);
 

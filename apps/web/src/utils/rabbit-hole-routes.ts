@@ -1,37 +1,23 @@
 import type { StoredRabbitHoleSession } from "@curio/api/infrastructure/rabbit-hole/sessions";
 import { getRabbitHoleSession } from "@curio/api/infrastructure/rabbit-hole/sessions";
 import { generateText } from "ai";
-import { Option } from "effect";
 
 import { readLimitedJsonBody } from "../routes/api/-json-body";
-import { createScopedModel } from "../services";
-import { requestSession, unauthorizedResponse } from "./api-session";
+import { createChatModel } from "../services";
 import { logger } from "./logger";
 import { withSecurityHeaders } from "./security-headers";
 
-
 const MAX_BODY_BYTES = 64_000;
 
-export type RabbitHoleRouteAuth =
+export type RabbitHoleRouteSession =
   | {
       readonly ok: true;
       readonly session: StoredRabbitHoleSession;
-      readonly userId: string;
     }
   | { readonly ok: false; readonly response: Response };
 
-export const authenticateRabbitHole: (
-  request: Request,
-  sessionId: string
-) => Promise<RabbitHoleRouteAuth> = async (request, sessionId) => {
-  const sessionOption = await requestSession(request);
-
-  if (Option.isNone(sessionOption)) {
-    return { ok: false, response: withSecurityHeaders(unauthorizedResponse()) };
-  }
-
-  const userId = sessionOption.value.user.id;
-  const session = getRabbitHoleSession(sessionId, userId);
+export function resolveRabbitHoleSession(sessionId: string) {
+  const session = getRabbitHoleSession(sessionId);
 
   if (session === null) {
     return {
@@ -42,78 +28,11 @@ export const authenticateRabbitHole: (
           { status: 404 }
         )
       ),
-    };
+    } satisfies RabbitHoleRouteSession;
   }
 
-  return { ok: true, session, userId };
-};
-
-const AUTH_CACHE_MS = 20_000;
-const AUTH_CACHE_MAX_ENTRIES = 500;
-const authCache = new Map<string, { expiresAt: number; userId: string }>();
-
-function rabbitHoleSessionCookie(request: Request) {
-  const header = request.headers.get("cookie");
-
-  if (header === null) {
-    return null;
-  }
-
-  for (const part of header.split(";")) {
-    const trimmed = part.trim();
-    const separator = trimmed.indexOf("=");
-
-    if (separator === -1) {
-      continue;
-    }
-
-    const name = trimmed.slice(0, separator);
-
-    if (name.endsWith("better-auth.session_token")) {
-      return trimmed.slice(separator + 1);
-    }
-  }
-
-  return null;
+  return { ok: true, session } satisfies RabbitHoleRouteSession;
 }
-
-export const authenticateRabbitHoleFast: (
-  request: Request,
-  sessionId: string
-) => Promise<RabbitHoleRouteAuth> = async (request, sessionId) => {
-  const cookie = rabbitHoleSessionCookie(request);
-
-  if (cookie !== null) {
-    const cached = authCache.get(cookie);
-
-    if (cached !== undefined && cached.expiresAt > Date.now()) {
-      const session = getRabbitHoleSession(sessionId, cached.userId);
-
-      if (session !== null) {
-        return { ok: true, session, userId: cached.userId };
-      }
-    }
-  }
-
-  const auth = await authenticateRabbitHole(request, sessionId);
-
-  if (auth.ok && cookie !== null) {
-    authCache.set(cookie, {
-      expiresAt: Date.now() + AUTH_CACHE_MS,
-      userId: auth.userId,
-    });
-
-    if (authCache.size > AUTH_CACHE_MAX_ENTRIES) {
-      const oldest = authCache.keys().next().value;
-
-      if (oldest !== undefined) {
-        authCache.delete(oldest);
-      }
-    }
-  }
-
-  return auth;
-};
 
 export type RabbitHoleReadJsonBodyResult =
   | { readonly ok: true; readonly body: unknown }
@@ -282,14 +201,12 @@ const DIGEST_INSTRUCTIONS =
 export async function summarizeRabbitHoleDigest({
   chatId,
   deterministic,
-  userId,
 }: {
   readonly chatId: string;
   readonly deterministic: string;
-  readonly userId: string;
 }) {
   try {
-    const model = await createScopedModel(userId, chatId);
+    const model = await createChatModel(chatId);
 
     const result = await generateText({
       abortSignal: AbortSignal.timeout(25_000),
@@ -324,17 +241,15 @@ export async function acknowledgeRabbitHoleNote({
   note,
   title,
   url,
-  userId,
 }: {
   readonly chatId: string;
   readonly excerpt: string;
   readonly note: string;
   readonly title: string;
   readonly url: string;
-  readonly userId: string;
 }) {
   try {
-    const model = await createScopedModel(userId, chatId);
+    const model = await createChatModel(chatId);
 
     const result = await generateText({
       abortSignal: AbortSignal.timeout(10_000),

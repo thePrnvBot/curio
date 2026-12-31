@@ -25,7 +25,6 @@ import { ChatModelProvider } from "@curio/api/services/chat-model-provider";
 import { CourseStore } from "@curio/api/services/course-store";
 import { LearningPreferencesStore } from "@curio/api/services/learning-preferences-store";
 import { ModelSettingsStore } from "@curio/api/services/model-settings-store";
-import { createAuth } from "@curio/auth";
 import { createDb } from "@curio/db";
 import { Effect } from "effect";
 
@@ -34,14 +33,16 @@ import { recoverStaleChatRuns } from "./utils/durable-chat";
 import { logger } from "./utils/logger";
 
 export const db = createDb(ENV);
-export const auth = createAuth(ENV, db);
 
 const chatStore = createDrizzleChatStore(db);
 const chatRunStore = createDrizzleChatRunStore(db);
 const courseStore = createDrizzleCourseStore(db);
 
+const LOCAL_MODEL_SETTINGS_ENCRYPTION_KEY =
+  "curio-local-model-settings-key-v1";
+
 const apiKeyCipher = createApiKeyCipher(
-  ENV.MODEL_SETTINGS_ENCRYPTION_KEY ?? ENV.BETTER_AUTH_SECRET
+  ENV.MODEL_SETTINGS_ENCRYPTION_KEY ?? LOCAL_MODEL_SETTINGS_ENCRYPTION_KEY
 );
 
 const chatModelProvider = createOpenAiCompatibleChatModelProvider({
@@ -90,12 +91,11 @@ void (async () => {
  * Streamed chunk 1: creates the course shell (sections + empty lesson
  * placeholders) for the Director's `create_course` plan call.
  */
-export async function createScopedCourseScaffold(
-  userId: string,
+export async function createCourseScaffold(
   planRequest: CourseChunkPlanToolRequest
 ) {
   const scaffold = await curioRuntime.runPromise(
-    Effect.gen(function* createScopedScaffold() {
+    Effect.gen(function* createScaffold() {
       const courseStoreService = yield* CourseStore;
 
       return yield* courseStoreService.createCourseScaffold({
@@ -108,7 +108,6 @@ export async function createScopedCourseScaffold(
           title: section.title,
         })),
         title: planRequest.title,
-        userId,
       });
     })
   );
@@ -120,8 +119,7 @@ export async function createScopedCourseScaffold(
  * Streamed chunk 2..N: fills one lesson's finished content for the
  * Director's `create_lesson` calls.
  */
-export async function createScopedCourseLesson(
-  userId: string,
+export async function createCourseLesson(
   createLessonRequest: CreateLessonToolRequest
 ) {
   const storedContent = toStoredLessonContent(createLessonRequest.content);
@@ -139,14 +137,13 @@ export async function createScopedCourseLesson(
   }
 
   const written = await curioRuntime.runPromise(
-    Effect.gen(function* createScopedLesson() {
+    Effect.gen(function* createLesson() {
       const courseStoreService = yield* CourseStore;
 
       return yield* courseStoreService.writeCourseLessonContent({
         content: storedContent,
         courseId: createLessonRequest.courseId,
         lessonId: createLessonRequest.lessonId,
-        userId,
       });
     })
   );
@@ -160,16 +157,16 @@ export async function createScopedCourseLesson(
 }
 
 /**
- * Loads the learner's Director preferences: custom instructions and the module
- * kinds a course may use. A settings read failure must never block chat, so it
+ * Loads the Director preferences: custom instructions and the module kinds a
+ * course may use. A settings read failure must never block chat, so it
  * degrades to "no custom instructions" and every module kind.
  */
-export async function getScopedLearningPreferences(userId: string) {
+export async function getLearningPreferences() {
   try {
     return await curioRuntime.runPromise(
       Effect.gen(function* resolveLearningPreferences() {
         const store = yield* LearningPreferencesStore;
-        const preferences = yield* store.get(userId);
+        const preferences = yield* store.get();
         const customInstructions = preferences?.customInstructions.trim() ?? "";
 
         return {
@@ -187,36 +184,36 @@ export async function getScopedLearningPreferences(userId: string) {
 }
 
 /**
- * Resolves the chat model for one conversation: the user's saved provider
- * choice (OpenAI or OpenAI-compatible, from the settings dashboard) wins;
- * without one the server default provider applies.
+ * Resolves the chat model for one conversation: the saved provider choice
+ * (OpenAI or OpenAI-compatible, from the settings dashboard) wins; without
+ * one the server default provider applies.
  *
  * The credential guard fails with `ModelCredentialRequired` (a custom
  * endpoint without a usable key must fail closed, never forwarding the
  * deployment key), and a settings read failure surfaces unchanged.
  */
-export function resolveScopedModel(userId: string, chatId: string) {
-  return Effect.gen(function* resolveUserScopedModel() {
+export function resolveChatModel(chatId: string) {
+  return Effect.gen(function* resolveConfiguredModel() {
     const modelSettingsStore = yield* ModelSettingsStore;
-    const userSettings = yield* modelSettingsStore.getUserModelSettings(userId);
+    const modelSettings = yield* modelSettingsStore.getModelSettings();
 
-    if (userSettings !== null) {
-      if (userSettings.provider === "openai-compatible") {
-        if (userSettings.apiKey === null || userSettings.baseUrl === null) {
+    if (modelSettings !== null) {
+      if (modelSettings.provider === "openai-compatible") {
+        if (modelSettings.apiKey === null || modelSettings.baseUrl === null) {
           return yield* Effect.fail(
             new ModelCredentialRequired({
-              baseUrl: userSettings.baseUrl ?? "",
-              provider: userSettings.provider,
+              baseUrl: modelSettings.baseUrl ?? "",
+              provider: modelSettings.provider,
             })
           );
         }
 
         return yield* createUserChatModel(
           {
-            apiKey: userSettings.apiKey,
-            baseUrl: userSettings.baseUrl,
-            model: userSettings.model,
-            provider: userSettings.provider,
+            apiKey: modelSettings.apiKey,
+            baseUrl: modelSettings.baseUrl,
+            model: modelSettings.model,
+            provider: modelSettings.provider,
             sessionHeaderName: OPENCODE_SESSION_HEADER_NAME,
           },
           chatId
@@ -225,9 +222,9 @@ export function resolveScopedModel(userId: string, chatId: string) {
 
       return yield* createUserChatModel(
         {
-          apiKey: userSettings.apiKey,
-          model: userSettings.model,
-          provider: userSettings.provider,
+          apiKey: modelSettings.apiKey,
+          model: modelSettings.model,
+          provider: modelSettings.provider,
           sessionHeaderName: OPENCODE_SESSION_HEADER_NAME,
         },
         chatId,
@@ -242,6 +239,6 @@ export function resolveScopedModel(userId: string, chatId: string) {
 }
 
 /** Promise-facing wrapper for callers outside Effect (Rabbit Hole helpers). */
-export async function createScopedModel(userId: string, chatId: string) {
-  return await curioRuntime.runPromise(resolveScopedModel(userId, chatId));
+export async function createChatModel(chatId: string) {
+  return await curioRuntime.runPromise(resolveChatModel(chatId));
 }

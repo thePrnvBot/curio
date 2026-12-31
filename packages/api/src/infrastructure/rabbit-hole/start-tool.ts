@@ -20,10 +20,8 @@ export interface StartRabbitHoleToolResult {
  */
 export function createRabbitHoleTool({
   chatId,
-  userId,
 }: {
   readonly chatId: string;
-  readonly userId: string;
 }) {
   return {
     [START_RABBIT_HOLE_TOOL_NAME]: tool({
@@ -58,7 +56,6 @@ export function createRabbitHoleTool({
             chatId,
             seedUrls,
             topic: normalizedTopic === "" ? null : normalizedTopic,
-            userId,
           });
 
           const result: StartRabbitHoleToolResult = {

@@ -17,9 +17,9 @@ export class ModelOperationFailed extends Data.TaggedError(
 }
 
 /**
- * A user-chosen OpenAI-compatible endpoint has no user-supplied API key.
- * The server key is never a fallback for a host the user controls, so this
- * fails closed instead of forwarding the deployment credential.
+ * A custom OpenAI-compatible endpoint has no supplied API key. The server
+ * key is never a fallback for a user-controlled host, so this fails closed
+ * instead of forwarding the deployment credential.
  */
 export class ModelCredentialRequired extends Data.TaggedError(
   "ModelCredentialRequired"
@@ -28,6 +28,6 @@ export class ModelCredentialRequired extends Data.TaggedError(
   readonly baseUrl: string;
 }> {
   override get message() {
-    return `A personal API key is required for the custom ${this.provider} endpoint ${this.baseUrl}.`;
+    return `An API key is required for the custom ${this.provider} endpoint ${this.baseUrl}.`;
   }
 }

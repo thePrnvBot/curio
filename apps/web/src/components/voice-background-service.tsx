@@ -22,7 +22,7 @@ import { narrationLog } from "@/utils/voice/voice-playback";
 const RESWEEP_INTERVAL_MS = 10 * 60 * 1000;
 
 /**
- * Keeps narration alive outside the course page. Mounted in the authenticated
+ * Keeps narration alive outside the course page. Mounted in the app
  * layout, so navigating between chats, courses, settings and the dashboard
  * never tears down the worker or the prefill queue. It also owns the GPU
  * preference lifecycle: changing the adapter restarts the worker so the next
@@ -69,7 +69,7 @@ export function VoiceBackgroundService() {
 
   useEffect(
     () => () => {
-      stopVoiceWorker("authenticated shell unmounted");
+      stopVoiceWorker("app shell unmounted");
     },
     []
   );

@@ -103,11 +103,11 @@ The overlay renders a sandboxed iframe (scripts, forms, popups, downloads and mo
 - `selection` answers the overlay's highlight request with `window.getSelection()`,
 - commands from the parent handle back, forward, reload and navigation.
 
-The parent validates `event.source` plus the session id and proxy token before writing a tracker update to the authenticated `/track` route.
+The parent validates `event.source` plus the session id and proxy token before writing a tracker update to the `/track` route.
 
 ### Cookie isolation
 
-The iframe request carries Curio's auth cookie because it is same-site. The proxy **never forwards it upstream**. Target-site cookies are rewritten with a per-origin name prefix and a proxy-scoped `Path`; only those namespaced cookies are sent back to the target. This keeps the ephemeral site session separate from the learner's Curio account.
+The proxy **never forwards Curio cookies upstream**. Target-site cookies are rewritten with a per-origin name prefix and a proxy-scoped `Path`; only those namespaced cookies are sent back to the target. This keeps the ephemeral site session separate from the rest of the app.
 
 ## Limits and caveats
 

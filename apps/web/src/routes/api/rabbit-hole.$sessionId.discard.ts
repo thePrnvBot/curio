@@ -2,22 +2,16 @@ import { purgeRabbitHoleSession } from "@curio/api/infrastructure/rabbit-hole/se
 import { createFileRoute } from "@tanstack/react-router";
 
 import {
-  authenticateRabbitHole,
   rabbitHoleJson,
+  resolveRabbitHoleSession,
 } from "../../utils/rabbit-hole-routes";
 
 /** Discards a finished session: kills the browser profile and forgets the trail. */
 export const Route = createFileRoute("/api/rabbit-hole/$sessionId/discard")({
   server: {
     handlers: {
-      POST: async ({
-        request,
-        params,
-      }: {
-        request: Request;
-        params: { sessionId: string };
-      }) => {
-        const auth = await authenticateRabbitHole(request, params.sessionId);
+      POST: ({ params }: { params: { sessionId: string } }) => {
+        const auth = resolveRabbitHoleSession(params.sessionId);
 
         if (!auth.ok) {
           return auth.response;

@@ -1,15 +1,10 @@
 import type { Context as ApiContext } from "@curio/api/context";
 
-import { db, auth } from "./services";
+import { db } from "./services";
 
-export async function createContext({ req }: { req: Request }) {
-  const session = await auth.api.getSession({
-    headers: req.headers,
-  });
-
+export function createContext() {
   const context: ApiContext = {
     db,
-    session,
   };
 
   return context;

@@ -3,18 +3,17 @@ import { Context } from "effect";
 
 import type { ModelOperationFailed } from "../domain/model-settings";
 
-export type UserModelProvider = "openai" | "openai-compatible";
+export type ModelSettingsProvider = "openai" | "openai-compatible";
 
-export interface UserModelSettingsRecord {
-  readonly provider: UserModelProvider;
+export interface ModelSettingsRecord {
+  readonly provider: ModelSettingsProvider;
   readonly model: string;
   readonly baseUrl: string | null;
   readonly apiKey: string | null;
 }
 
-export interface UserModelSettingsInput {
-  readonly userId: string;
-  readonly provider: UserModelProvider;
+export interface ModelSettingsInput {
+  readonly provider: ModelSettingsProvider;
   readonly model: string;
   readonly baseUrl: string | null;
   /** undefined = leave the stored key unchanged; null = clear it. */
@@ -22,17 +21,16 @@ export interface UserModelSettingsInput {
 }
 
 export interface ModelSettingsStoreContract {
-  /** Null when the user has not overridden the server default. */
-  readonly getUserModelSettings: (
-    userId: string
-  ) => Effect.Effect<UserModelSettingsRecord | null, ModelOperationFailed>;
-  readonly setUserModelSettings: (
-    settingsInput: UserModelSettingsInput
-  ) => Effect.Effect<UserModelSettingsRecord, ModelOperationFailed>;
+  /** Null when no settings override the server default. */
+  readonly getModelSettings: () => Effect.Effect<
+    ModelSettingsRecord | null,
+    ModelOperationFailed
+  >;
+  readonly setModelSettings: (
+    settingsInput: ModelSettingsInput
+  ) => Effect.Effect<ModelSettingsRecord, ModelOperationFailed>;
   /** Restores the server default provider. */
-  readonly clearUserModelSettings: (
-    userId: string
-  ) => Effect.Effect<void, ModelOperationFailed>;
+  readonly clearModelSettings: () => Effect.Effect<void, ModelOperationFailed>;
 }
 
 export class ModelSettingsStore extends Context.Service<

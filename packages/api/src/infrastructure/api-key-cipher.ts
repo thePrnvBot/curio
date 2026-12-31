@@ -6,14 +6,14 @@ import {
 } from "node:crypto";
 
 /**
- * Encrypts per-user model API keys before they touch SQLite. Values are
+ * Encrypts stored model API keys before they touch SQLite. Values are
  * versioned so plaintext rows written before this change still decrypt
  * (i.e. are read as-is) and can be re-encrypted on the next save.
  *
  * AES-256-GCM with a random 96-bit IV per value; the auth tag is stored
  * alongside the ciphertext. The key is derived with scrypt from the explicit
  * `MODEL_SETTINGS_ENCRYPTION_KEY` when configured, otherwise from the app's
- * auth secret so a fresh deployment is protected by default.
+ * deployment secret so a fresh deployment is protected by default.
  */
 export interface ApiKeyCipher {
   readonly decrypt: (storedValue: string) => string | null;

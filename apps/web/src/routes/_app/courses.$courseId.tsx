@@ -48,7 +48,7 @@ const courseSearchSchema = z.object({
   }, z.string().min(1).optional()),
 });
 
-export const Route = createFileRoute("/_auth/courses/$courseId")({
+export const Route = createFileRoute("/_app/courses/$courseId")({
   validateSearch: courseSearchSchema,
   loader: async ({ context, params }) => {
     try {
@@ -441,7 +441,7 @@ function CourseQueryError({
     <MissingCourseNotice
       description={
         courseIsMissing
-          ? "This course does not exist or is not available to your account."
+          ? "This course does not exist or is not available."
           : "The course could not be loaded. Check your connection and try again."
       }
       isRetrying={isRetrying}

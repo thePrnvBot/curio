@@ -128,18 +128,18 @@ export function createDrizzleChatRunStore(database: Database) {
   };
 
   return {
-    createRun: (chatId, userId) =>
+    createRun: (chatId) =>
       withChatRunAdmissionError("createRun")(
         Effect.gen(function* admitRun() {
-          const ownedChatRows = yield* Effect.tryPromise(() =>
+          const chatRows = yield* Effect.tryPromise(() =>
             database
               .select({ id: chat.id })
               .from(chat)
-              .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
+              .where(eq(chat.id, chatId))
               .limit(1)
           );
 
-          if (ownedChatRows.at(0) === undefined) {
+          if (chatRows.at(0) === undefined) {
             return yield* Effect.fail(new ChatNotFound({ chatId }));
           }
 
@@ -218,7 +218,6 @@ export function createDrizzleChatRunStore(database: Database) {
       id: runId,
       partialMessage,
       stalenessMs,
-      userId,
     }) =>
       withChatRunError("recoverStaleRun")(
         Effect.tryPromise(async () => {
@@ -226,13 +225,13 @@ export function createDrizzleChatRunStore(database: Database) {
 
           const recovered = await database.transaction(
             async (transactionDatabase) => {
-              const ownedChatRows = await transactionDatabase
+              const chatRows = await transactionDatabase
                 .select({ id: chat.id })
                 .from(chat)
-                .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
+                .where(eq(chat.id, chatId))
                 .limit(1);
 
-              if (ownedChatRows.at(0) === undefined) {
+              if (chatRows.at(0) === undefined) {
                 return false;
               }
 
@@ -296,7 +295,7 @@ export function createDrizzleChatRunStore(database: Database) {
         })
       ),
 
-    findRunningRun: (chatId, userId) =>
+    findRunningRun: (chatId) =>
       withChatRunError("findRunningRun")(
         Effect.tryPromise(() =>
           database
@@ -308,12 +307,9 @@ export function createDrizzleChatRunStore(database: Database) {
               updatedAt: chatRun.updatedAt,
             })
             .from(chatRun)
-            .innerJoin(chat, eq(chatRun.chatId, chat.id))
             .where(
               and(
                 eq(chatRun.chatId, chatId),
-                eq(chat.id, chatId),
-                eq(chat.userId, userId),
                 eq(chatRun.status, "running")
               )
             )
@@ -384,10 +380,8 @@ export function createDrizzleChatRunStore(database: Database) {
             .select({
               chatId: chatRun.chatId,
               id: chatRun.id,
-              userId: chat.userId,
             })
-            .from(chat)
-            .innerJoin(chatRun, eq(chatRun.chatId, chat.id))
+            .from(chatRun)
             .where(
               and(
                 eq(chatRun.status, "running"),

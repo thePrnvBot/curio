@@ -7,7 +7,7 @@ import { CourseStore } from "../services/course-store";
 import { LessonCompletion } from "../services/lesson-completion";
 import { LessonGenerator } from "../services/lesson-generator";
 import {
-  protectedProcedure,
+  publicProcedure,
   respondInternalError,
   respondNotFound,
   router,
@@ -47,37 +47,36 @@ const lessonScheduleLimiter = createSlidingWindowLimiter({
 
 export function createCoursesRouter(runtime: CurioRuntime) {
   return router({
-    list: protectedProcedure.query(async ({ ctx }) =>
+    list: publicProcedure.query(async () =>
       await runtime.runPromise(
         Effect.gen(function* listCourses() {
           const courseStore = yield* CourseStore;
 
-          return [...(yield* courseStore.listCourses(ctx.session.user.id))];
+          return [...(yield* courseStore.listCourses())];
         }).pipe(coursesErrorMapping)
       )
     ),
 
-    listBadges: protectedProcedure.query(async ({ ctx }) =>
+    listBadges: publicProcedure.query(async () =>
       await runtime.runPromise(
         Effect.gen(function* listBadges() {
           const courseStore = yield* CourseStore;
 
-          return [...(yield* courseStore.listBadges(ctx.session.user.id))];
+          return [...(yield* courseStore.listBadges())];
         }).pipe(coursesErrorMapping)
       )
     ),
 
-    delete: protectedProcedure
+    delete: publicProcedure
       .input(courseIdInputSchema)
-      .mutation(async ({ ctx, input }) => {
-        enforceRateLimit(courseMutationLimiter(ctx.session.user.id));
+      .mutation(async ({ input }) => {
+        enforceRateLimit(courseMutationLimiter("local"));
 
         return await runtime.runPromise(
           Effect.gen(function* deleteCourse() {
             const courseStore = yield* CourseStore;
             yield* courseStore.deleteCourse({
               courseId: input.courseId,
-              userId: ctx.session.user.id,
             });
 
             return { deleted: true };
@@ -85,22 +84,23 @@ export function createCoursesRouter(runtime: CurioRuntime) {
         );
       }),
 
-    get: protectedProcedure.input(courseIdInputSchema).query(async ({ ctx, input }) =>
-      await runtime.runPromise(
-        Effect.gen(function* getCourse() {
-          const courseStore = yield* CourseStore;
+    get: publicProcedure
+      .input(courseIdInputSchema)
+      .query(async ({ input }) =>
+        await runtime.runPromise(
+          Effect.gen(function* getCourse() {
+            const courseStore = yield* CourseStore;
 
-          return yield* courseStore.getCourseStructure({
-            courseId: input.courseId,
-            userId: ctx.session.user.id,
-          });
-        }).pipe(coursesErrorMapping)
-      )
-    ),
+            return yield* courseStore.getCourseStructure({
+              courseId: input.courseId,
+            });
+          }).pipe(coursesErrorMapping)
+        )
+      ),
 
-    getLesson: protectedProcedure
+    getLesson: publicProcedure
       .input(courseLessonLookupSchema)
-      .query(async ({ ctx, input }) =>
+      .query(async ({ input }) =>
         await runtime.runPromise(
           Effect.gen(function* getLesson() {
             const courseStore = yield* CourseStore;
@@ -108,16 +108,15 @@ export function createCoursesRouter(runtime: CurioRuntime) {
             return yield* courseStore.getLesson({
               courseId: input.courseId,
               lessonId: input.lessonId,
-              userId: ctx.session.user.id,
             });
           }).pipe(coursesErrorMapping)
         )
       ),
 
-    scheduleNextLessonModule: protectedProcedure
+    scheduleNextLessonModule: publicProcedure
       .input(courseLessonLookupSchema)
-      .mutation(async ({ ctx, input }) => {
-        enforceRateLimit(lessonScheduleLimiter(ctx.session.user.id));
+      .mutation(async ({ input }) => {
+        enforceRateLimit(lessonScheduleLimiter("local"));
 
         return await runtime.runPromise(
           Effect.gen(function* scheduleNextLessonModule() {
@@ -126,16 +125,15 @@ export function createCoursesRouter(runtime: CurioRuntime) {
             return yield* lessonGenerator.scheduleNextLessonModule({
               courseId: input.courseId,
               currentLessonId: input.lessonId,
-              userId: ctx.session.user.id,
             });
           }).pipe(coursesErrorMapping)
         );
       }),
 
-    completeLesson: protectedProcedure
+    completeLesson: publicProcedure
       .input(courseLessonLookupSchema)
-      .mutation(async ({ ctx, input }) => {
-        enforceRateLimit(courseMutationLimiter(ctx.session.user.id));
+      .mutation(async ({ input }) => {
+        enforceRateLimit(courseMutationLimiter("local"));
 
         return await runtime.runPromise(
           Effect.gen(function* completeLesson() {
@@ -145,7 +143,6 @@ export function createCoursesRouter(runtime: CurioRuntime) {
               yield* lessonCompletion.completeLesson({
                 courseId: input.courseId,
                 lessonId: input.lessonId,
-                userId: ctx.session.user.id,
               });
 
             return {
@@ -156,17 +153,16 @@ export function createCoursesRouter(runtime: CurioRuntime) {
         );
       }),
 
-    deleteBadge: protectedProcedure
+    deleteBadge: publicProcedure
       .input(badgeIdInputSchema)
-      .mutation(async ({ ctx, input }) => {
-        enforceRateLimit(courseMutationLimiter(ctx.session.user.id));
+      .mutation(async ({ input }) => {
+        enforceRateLimit(courseMutationLimiter("local"));
 
         return await runtime.runPromise(
           Effect.gen(function* deleteBadge() {
             const courseStore = yield* CourseStore;
             yield* courseStore.deleteBadge({
               badgeId: input.badgeId,
-              userId: ctx.session.user.id,
             });
 
             return { deleted: true };

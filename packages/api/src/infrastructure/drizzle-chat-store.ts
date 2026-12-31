@@ -1,7 +1,7 @@
 import type { Database } from "@curio/db";
 import { chat, chatMessage } from "@curio/db/schema/chat";
 import type { UIMessage } from "ai";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { Effect, Option, Predicate } from "effect";
 
 import type {
@@ -55,7 +55,7 @@ function rowToChatSummary(row: ChatRow) {
 }
 
 export function createDrizzleChatStore(database: Database) {
-  const requireChatRow = (chatId: string, userId: string) =>
+  const requireChatRow = (chatId: string) =>
     withChatError("requireChatRow")(
       Effect.tryPromise(() =>
         database
@@ -66,7 +66,7 @@ export function createDrizzleChatStore(database: Database) {
             updatedAt: chat.updatedAt,
           })
           .from(chat)
-          .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
+          .where(eq(chat.id, chatId))
           .limit(1)
       )
     ).pipe(
@@ -112,18 +112,18 @@ export function createDrizzleChatStore(database: Database) {
     );
 
   return {
-    appendMessage: (chatId, userId, message) =>
+    appendMessage: (chatId, message) =>
       withChatLookupError("appendMessage")(
         Effect.gen(function* appendRecoveredMessage() {
-          const ownedChat = yield* Effect.tryPromise(async () =>
+          const chatExists = yield* Effect.tryPromise(async () =>
             await database.transaction(async (transactionDatabase) => {
-              const ownedChatRows = await transactionDatabase
+              const chatRows = await transactionDatabase
                 .select({ id: chat.id })
                 .from(chat)
-                .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
+                .where(eq(chat.id, chatId))
                 .limit(1);
 
-              if (ownedChatRows.at(0) === undefined) {
+              if (chatRows.at(0) === undefined) {
                 return false;
               }
 
@@ -149,13 +149,13 @@ export function createDrizzleChatStore(database: Database) {
             })
           );
 
-          if (!ownedChat) {
+          if (!chatExists) {
             yield* Effect.fail(new ChatNotFound({ chatId }));
           }
         })
       ),
 
-    listChats: (userId) =>
+    listChats: () =>
       withChatError("listChats")(
         Effect.tryPromise(() =>
           database
@@ -166,14 +166,13 @@ export function createDrizzleChatStore(database: Database) {
               updatedAt: chat.updatedAt,
             })
             .from(chat)
-            .where(eq(chat.userId, userId))
             .orderBy(desc(chat.updatedAt))
             .limit(CHAT_LIST_LIMIT)
         )
       ).pipe(Effect.map((rows) => rows.map(rowToChatSummary))),
 
-    getChat: (chatId, userId) =>
-      requireChatRow(chatId, userId).pipe(
+    getChat: (chatId) =>
+      requireChatRow(chatId).pipe(
         Effect.flatMap((row) =>
           listMessageRecordsFor(chatId).pipe(
             Effect.map((messages) => {
@@ -188,12 +187,12 @@ export function createDrizzleChatStore(database: Database) {
         )
       ),
 
-    deleteChat: (chatId, userId) =>
+    deleteChat: (chatId) =>
       withChatError("deleteChat")(
         Effect.tryPromise(() =>
           database
             .delete(chat)
-            .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
+            .where(eq(chat.id, chatId))
             .returning({ id: chat.id })
         )
       ).pipe(
@@ -204,62 +203,38 @@ export function createDrizzleChatStore(database: Database) {
         )
       ),
 
-    ensureChatForUser: (chatId, userId) =>
-      withChatLookupError("ensureChatForUser")(
-        Effect.gen(function* ensureChat() {
-          const insertedRows = yield* Effect.tryPromise(() =>
-            database
-              .insert(chat)
-              .values({ id: chatId, userId })
-              .onConflictDoNothing({ target: chat.id })
-              .returning({ id: chat.id })
-          );
-
-          if (insertedRows.at(0) !== undefined) {
-            return;
-          }
-
-          const existingRows = yield* Effect.tryPromise(() =>
-            database
-              .select({ userId: chat.userId })
-              .from(chat)
-              .where(eq(chat.id, chatId))
-              .limit(1)
-          );
-
-          const existingRow = existingRows.at(0);
-
-          if (existingRow === undefined || existingRow.userId !== userId) {
-            yield* Effect.fail(new ChatNotFound({ chatId }));
-          }
+    ensureChat: (chatId) =>
+      withChatError("ensureChat")(
+        Effect.tryPromise(async () => {
+          await database
+            .insert(chat)
+            .values({ id: chatId })
+            .onConflictDoNothing({ target: chat.id });
         })
       ),
 
-    setMessageTitle: (chatId, userId, title) =>
+    setMessageTitle: (chatId, title) =>
       withChatError("setMessageTitle")(
         Effect.tryPromise(() =>
           database
             .update(chat)
             .set({ title })
-            .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
+            .where(eq(chat.id, chatId))
         )
       ).pipe(Effect.asVoid),
 
-    replaceMessages: (
-      { chatId, messages }: StoredConversationMessages,
-      userId
-    ) =>
+    replaceMessages: ({ chatId, messages }: StoredConversationMessages) =>
       withChatLookupError("replaceMessages")(
         Effect.gen(function* replaceTranscript() {
-          const replaced = yield* Effect.tryPromise(async () =>
+          const chatExists = yield* Effect.tryPromise(async () =>
             await database.transaction(async (transactionDatabase) => {
-              const ownedChatRows = await transactionDatabase
+              const chatRows = await transactionDatabase
                 .select({ id: chat.id })
                 .from(chat)
-                .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
+                .where(eq(chat.id, chatId))
                 .limit(1);
 
-              if (ownedChatRows.at(0) === undefined) {
+              if (chatRows.at(0) === undefined) {
                 return false;
               }
 
@@ -288,14 +263,14 @@ export function createDrizzleChatStore(database: Database) {
             })
           );
 
-          if (!replaced) {
+          if (!chatExists) {
             yield* Effect.fail(new ChatNotFound({ chatId }));
           }
         })
       ),
 
-    listMessageRecords: (chatId, userId) =>
-      requireChatRow(chatId, userId).pipe(
+    listMessageRecords: (chatId) =>
+      requireChatRow(chatId).pipe(
         Effect.flatMap(() => listMessageRecordsFor(chatId))
       ),
   } satisfies ChatStoreContract;

@@ -72,8 +72,8 @@ export interface CreateLessonToolResult {
 
 /**
  * Wires the Director's chunked course creation into the chat toolset. The
- * callbacks are provided by the web app, which scopes the CourseStore to the
- * logged-in user through the Curio runtime.
+ * callbacks are provided by the web app, which wires the CourseStore through
+ * the Curio runtime.
  */
 export function createCourseTool(
   chunks: {

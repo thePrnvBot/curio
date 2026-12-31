@@ -5,7 +5,7 @@ import type { CurioRuntime } from "../composition/runtime";
 import { createSlidingWindowLimiter } from "../infrastructure/rate-limiter";
 import { ChatStore } from "../services/chat-store";
 import {
-  protectedProcedure,
+  publicProcedure,
   respondInternalError,
   respondNotFound,
   router,
@@ -28,15 +28,12 @@ const chatMutationLimiter = createSlidingWindowLimiter({
 
 export function createChatsRouter(runtime: CurioRuntime) {
   return router({
-    get: protectedProcedure.input(chatIdInputSchema).query(async ({ ctx, input }) =>
+    get: publicProcedure.input(chatIdInputSchema).query(async ({ input }) =>
       await runtime.runPromise(
         Effect.gen(function* get() {
           const chatStore = yield* ChatStore;
 
-          const detail = yield* chatStore.getChat(
-            input.chatId,
-            ctx.session.user.id
-          );
+          const detail = yield* chatStore.getChat(input.chatId);
 
           return {
             messages: [...detail.messages],
@@ -46,27 +43,27 @@ export function createChatsRouter(runtime: CurioRuntime) {
       )
     ),
 
-    list: protectedProcedure.query(async ({ ctx }) =>
+    list: publicProcedure.query(async () =>
       await runtime.runPromise(
         Effect.gen(function* list() {
           const chatStore = yield* ChatStore;
-          const chats = yield* chatStore.listChats(ctx.session.user.id);
+          const chats = yield* chatStore.listChats();
 
           return [...chats];
         }).pipe(chatsErrorMapping)
       )
     ),
 
-    remove: protectedProcedure
+    remove: publicProcedure
       .input(chatIdInputSchema)
-      .mutation(async ({ ctx, input }) => {
-        enforceRateLimit(chatMutationLimiter(ctx.session.user.id));
+      .mutation(async ({ input }) => {
+        enforceRateLimit(chatMutationLimiter("local"));
 
         await runtime.runPromise(
           Effect.gen(function* remove() {
             const chatStore = yield* ChatStore;
 
-            yield* chatStore.deleteChat(input.chatId, ctx.session.user.id);
+            yield* chatStore.deleteChat(input.chatId);
           }).pipe(chatsErrorMapping)
         );
       }),

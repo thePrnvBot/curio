@@ -8,7 +8,6 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-import { user } from "./auth";
 import { currentTimestampMs, timestampMs } from "./columns";
 
 /** Structured content shown in the center pane of a course lesson page.
@@ -123,9 +122,6 @@ export const course = sqliteTable(
   "course",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
     status: text("status").notNull().default("active"),
@@ -140,7 +136,7 @@ export const course = sqliteTable(
       .notNull(),
   },
   (table) => [
-    index("course_userId_updatedAt_idx").on(table.userId, table.updatedAt),
+    index("course_updatedAt_idx").on(table.updatedAt),
     check(
       "course_lesson_count_nonnegative_check",
       sql`${table.lessonCount} >= 0`
@@ -208,9 +204,6 @@ export const courseBadge = sqliteTable(
   "course_badge",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
     courseId: text("course_id").references(() => course.id, {
       onDelete: "set null",
     }),
@@ -218,11 +211,7 @@ export const courseBadge = sqliteTable(
     earnedAt: timestampMs("earned_at").default(currentTimestampMs()).notNull(),
   },
   (table) => [
-    index("course_badge_userId_earnedAt_idx").on(table.userId, table.earnedAt),
-    index("course_badge_courseId_idx").on(table.courseId),
-    uniqueIndex("course_badge_user_course_idx").on(
-      table.userId,
-      table.courseId
-    ),
+    index("course_badge_earnedAt_idx").on(table.earnedAt),
+    uniqueIndex("course_badge_courseId_idx").on(table.courseId),
   ]
 );

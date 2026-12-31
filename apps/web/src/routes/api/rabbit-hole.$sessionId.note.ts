@@ -4,9 +4,9 @@ import { z } from "zod";
 import { logger } from "../../utils/logger";
 import {
   acknowledgeRabbitHoleNote,
-  authenticateRabbitHole,
   rabbitHoleJson,
   readJsonBody,
+  resolveRabbitHoleSession,
 } from "../../utils/rabbit-hole-routes";
 
 const noteSchema = z.object({
@@ -27,7 +27,7 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/note")({
         request: Request;
         params: { sessionId: string };
       }) => {
-        const auth = await authenticateRabbitHole(request, params.sessionId);
+        const auth = resolveRabbitHoleSession(params.sessionId);
 
         if (!auth.ok) {
           return auth.response;
@@ -59,7 +59,6 @@ export const Route = createFileRoute("/api/rabbit-hole/$sessionId/note")({
             note: parsed.data.text.trim(),
             title: state.title,
             url: state.url,
-            userId: auth.userId,
           });
         } catch (error: unknown) {
           logger.warn("Rabbit Hole note acknowledgement failed", error);

@@ -211,9 +211,8 @@ export function markChatIdle(chatId: string) {
 }
 
 /**
- * Drops every user-scoped chat instance and marker. Call on sign-out or when
- * the authenticated user changes; component subscriptions are left intact so
- * their existing cleanup can run.
+ * Drops every chat instance and marker. Component subscriptions are left
+ * intact so their existing cleanup can run.
  */
 export function resetChatRuntime() {
   for (const timer of resumeTimers.values()) {

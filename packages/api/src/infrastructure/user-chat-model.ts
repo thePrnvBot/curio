@@ -17,7 +17,8 @@ export interface OpenAiChatModelConfig {
   /** Personal key; null falls back to the fixed OpenAI deployment key. */
   readonly apiKey: string | null;
   /** Gateways that route per conversation receive the chat id under this
-   * header, making per-user models behave exactly like the server default. */
+   * header, making saved-settings models behave exactly like the server
+   * default. */
   readonly sessionHeaderName: string;
 }
 
@@ -43,7 +44,7 @@ export interface ServerFallbacks {
 }
 
 /**
- * Builds the LanguageModel for one user's provider choice as an Effect, so
+ * Builds the LanguageModel for the saved provider choice as an Effect, so
  * the credential guard surfaces as a typed failure instead of a throw: a
  * thrown ModelCredentialRequired inside a gen would become a defect and
  * answer 500 instead of the actionable 400.

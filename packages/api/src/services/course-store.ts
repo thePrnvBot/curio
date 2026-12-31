@@ -21,14 +21,16 @@ import type {
   LessonGenerationFailureInput,
 } from "../domain/course";
 
-/** Storage for the user's courses, sections, lessons and badges. */
+/** Storage for courses, sections, lessons and badges. */
 export interface CourseStoreContract {
-  readonly listCourses: (
-    userId: string
-  ) => Effect.Effect<readonly CourseSummary[], CourseStoreFailure>;
-  readonly listBadges: (
-    userId: string
-  ) => Effect.Effect<readonly CourseBadgeRecord[], CourseStoreFailure>;
+  readonly listCourses: () => Effect.Effect<
+    readonly CourseSummary[],
+    CourseStoreFailure
+  >;
+  readonly listBadges: () => Effect.Effect<
+    readonly CourseBadgeRecord[],
+    CourseStoreFailure
+  >;
   readonly deleteCourse: (
     deletion: CourseDeletionInput
   ) => Effect.Effect<void, CourseStoreFailure>;
@@ -42,7 +44,7 @@ export interface CourseStoreContract {
   readonly writeCourseLessonContent: (
     writeInput: CourseLessonContentInput
   ) => Effect.Effect<CourseLessonWrittenResult, CourseStoreFailure>;
-  /** Sidebar structure for the course page; empty for unknown/no-owner. */
+  /** Sidebar structure for the course page. */
   readonly getCourseStructure: (
     lookup: CourseLookupInput
   ) => Effect.Effect<CourseDetail, CourseStoreFailure>;

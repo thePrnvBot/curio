@@ -35,14 +35,12 @@ export function createCourseStoreLessonGenerator(
   const resolveTarget = Effect.fnUntraced(function* resolveLessonTarget({
     courseId,
     currentLessonId,
-    userId,
   }: {
     courseId: string;
     currentLessonId: string;
-    userId: string;
   }) {
     const detail = yield* config.courseStore
-      .getCourseStructure({ courseId, userId })
+      .getCourseStructure({ courseId })
       .pipe(Effect.mapError(mapStoreError("the course outline")));
 
     const ordered = detail.sections.flatMap((section) =>
@@ -100,7 +98,7 @@ export function createCourseStoreLessonGenerator(
 
   const generateTarget = Effect.fnUntraced(function* generateLesson(
     target: LessonGenerationTarget,
-    scope: { readonly courseId: string; readonly userId: string }
+    scope: { readonly courseId: string }
   ) {
     const payload = yield* config.generateLessonContent(target.brief);
     const content = toStoredLessonContent(payload);
@@ -123,25 +121,23 @@ export function createCourseStoreLessonGenerator(
         courseId: scope.courseId,
         lessonId: target.lessonId,
         onlyIfEmpty: true,
-        userId: scope.userId,
       })
       .pipe(Effect.mapError(mapStoreError(target.title)));
   });
 
   return {
-    scheduleNextLessonModule: ({ courseId, currentLessonId, userId }) =>
+    scheduleNextLessonModule: ({ courseId, currentLessonId }) =>
       Effect.gen(function* scheduleNextLessonModule() {
         const resolution = yield* resolveTarget({
           courseId,
           currentLessonId,
-          userId,
         });
 
         if (resolution.kind !== "target") {
           return resolution;
         }
 
-        const generationKey = `${userId}:${courseId}`;
+        const generationKey = courseId;
 
         if (inFlight.has(generationKey)) {
           return { kind: "already-generating" } as const;
@@ -154,7 +150,6 @@ export function createCourseStoreLessonGenerator(
             courseId,
             failed: false,
             lessonId: resolution.target.lessonId,
-            userId,
           })
           .pipe(
             Effect.mapError(mapStoreError(resolution.target.title)),
@@ -166,7 +161,7 @@ export function createCourseStoreLessonGenerator(
           );
 
         yield* Effect.forkDetach(
-          generateTarget(resolution.target, { courseId, userId }).pipe(
+          generateTarget(resolution.target, { courseId }).pipe(
             Effect.tapError((generationError) =>
               Effect.gen(function* recordGenerationFailure() {
                 yield* Effect.logError(
@@ -184,7 +179,6 @@ export function createCourseStoreLessonGenerator(
                     courseId,
                     failed: true,
                     lessonId: resolution.target.lessonId,
-                    userId,
                   })
                   .pipe(
                     Effect.catch((recordError) =>

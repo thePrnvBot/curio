@@ -17,7 +17,6 @@ export interface LessonGeneratorContract {
   readonly scheduleNextLessonModule: (input: {
     readonly courseId: string;
     readonly currentLessonId: string;
-    readonly userId: string;
   }) => Effect.Effect<
     LessonGenerationSchedule,
     LessonGenerationFailed | CourseNotFound

@@ -1,6 +1,0 @@
-{
-  "extends": "@curio/config/tsconfig.base.json",
-  "compilerOptions": {
-    "noEmit": true
-  }
-}

@@ -1,8 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Option } from "effect";
 
 import { curioRuntime } from "../../services";
-import { requestSession, unauthorizedResponse } from "../../utils/api-session";
 import { resumeChatStreamResponse } from "../../utils/durable-chat";
 import { checkRateLimit } from "../../utils/rate-limit";
 import { withSecurityHeaders } from "../../utils/security-headers";
@@ -48,21 +46,12 @@ export const Route = createFileRoute("/api/chat/$chatId/stream")({
   server: {
     handlers: {
       GET: async ({
-        request,
         params,
       }: {
         request: Request;
         params: { chatId: string };
       }) => {
-        const sessionOption = await requestSession(request);
-
-        if (Option.isNone(sessionOption)) {
-          return withSecurityHeaders(unauthorizedResponse());
-        }
-
-        const session = sessionOption.value;
-
-        const rateLimit = checkRateLimit(`stream:${session.user.id}`, {
+        const rateLimit = checkRateLimit("stream", {
           limit: 20,
           windowMs: 60_000,
         });
@@ -74,7 +63,6 @@ export const Route = createFileRoute("/api/chat/$chatId/stream")({
         return await curioRuntime.runPromise(
           resumeChatStreamResponse({
             chatId: params.chatId,
-            userId: session.user.id,
           })
         );
       },

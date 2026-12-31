@@ -1,12 +1,12 @@
 /**
- * Per-user sliding-window rate limiter for mutating tRPC procedures.
+ * Sliding-window rate limiter for mutating tRPC procedures.
  *
  * Personal-app scale: one process, one database, so an in-memory window per
- * (procedure, user) key is honest accounting. The window is a list of
- * timestamps — the Nth request inside `windowMs` is denied until the oldest
- * timestamp ages out, which is a true sliding window, not fixed buckets that
- * let a burst through at each bucket boundary. For a multi-instance
- * deployment swap the map for a shared store.
+ * (procedure, key) is honest accounting. The window is a list of timestamps —
+ * the Nth request inside `windowMs` is denied until the oldest timestamp ages
+ * out, which is a true sliding window, not fixed buckets that let a burst
+ * through at each bucket boundary. For a multi-instance deployment swap the
+ * map for a shared store.
  */
 
 export interface SlidingWindowRateLimitOptions {

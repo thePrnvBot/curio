@@ -105,12 +105,11 @@ export function markRunAborted(runId: string) {
  * instead of re-requesting the model.
  */
 export const createDurableRun = Effect.fnUntraced(function* admitDurableRun(
-  chatId: string,
-  userId: string
+  chatId: string
 ) {
   const chatRunStore = yield* ChatRunStore;
 
-  return yield* chatRunStore.createRun(chatId, userId);
+  return yield* chatRunStore.createRun(chatId);
 });
 
 function isStaleRun(run: ChatRunRecord) {
@@ -197,11 +196,7 @@ interface ChatRunRecordChunk {
  * process stopped. Idempotent: an already-persisted message id is skipped.
  */
 export const persistCommittedPartial = Effect.fnUntraced(
-  function* persistRunPartial(
-    runId: string,
-    chatId: string,
-    userId: string
-  ) {
+  function* persistRunPartial(runId: string, chatId: string) {
     const chatRunStore = yield* ChatRunStore;
     const chunks = yield* chatRunStore.listChunks(runId);
     const partialMessage = extractPartialAssistantMessage(chunks);
@@ -211,7 +206,7 @@ export const persistCommittedPartial = Effect.fnUntraced(
     }
 
     const chatStore = yield* ChatStore;
-    yield* chatStore.appendMessage(chatId, userId, partialMessage);
+    yield* chatStore.appendMessage(chatId, partialMessage);
   }
 );
 
@@ -263,14 +258,11 @@ export const recoverStaleChatRuns = Effect.fnUntraced(
  * up to the staleness window after a crash.
  */
 export const recoverStaleChatRun = Effect.fnUntraced(
-  function* recoverStaleRunForChat(
-    chatId: string,
-    userId: string
-  ) {
+  function* recoverStaleRunForChat(chatId: string) {
     const chatRunStore = yield* ChatRunStore;
 
     const foundOutcome = yield* Effect.result(
-      chatRunStore.findRunningRun(chatId, userId)
+      chatRunStore.findRunningRun(chatId)
     );
 
     if (foundOutcome._tag === "Failure") {
@@ -293,7 +285,10 @@ export const recoverStaleChatRun = Effect.fnUntraced(
       return;
     }
 
-    yield* recoverStaleRun({ ...run, userId }, STALE_RUN_THRESHOLD_MS).pipe(
+    yield* recoverStaleRun(
+      { chatId: run.chatId, id: run.id },
+      STALE_RUN_THRESHOLD_MS
+    ).pipe(
       Effect.catch((error) =>
         Effect.logError("Failed to recover stale chat run", error)
       )
@@ -358,7 +353,6 @@ export const commitChatRunChunks = Effect.fn("durable-chat.commitChunks")(
     chunkStream,
     hasPersistenceFailure,
     runId,
-    userId,
   }: {
     chatId: string;
     chunkStream: ReadableStream<UIMessageChunk>;
@@ -366,7 +360,6 @@ export const commitChatRunChunks = Effect.fn("durable-chat.commitChunks")(
      * there must make the run terminal status `error`, not `done`. */
     hasPersistenceFailure?: () => boolean;
     runId: string;
-    userId: string;
   }) {
     const chatRunStore = yield* ChatRunStore;
     let commitOutcome: CommitOutcome = { _tag: "ok" };
@@ -418,7 +411,7 @@ export const commitChatRunChunks = Effect.fn("durable-chat.commitChunks")(
     const wasAborted = abortedRunIds.has(runId);
 
     if (wasAborted) {
-      yield* persistCommittedPartial(runId, chatId, userId).pipe(
+      yield* persistCommittedPartial(runId, chatId).pipe(
         Effect.catch((partialError) =>
           Effect.logError(
             "Failed to persist the stopped run's committed partial",
@@ -513,13 +506,7 @@ function buildReplayStream(
  * what it was working on.
  */
 export const resumeChatStreamResponse = Effect.fn("durable-chat.resume")(
-  function* resumeFromCommittedChunks({
-    chatId,
-    userId,
-  }: {
-    chatId: string;
-    userId: string;
-  }) {
+  function* resumeFromCommittedChunks({ chatId }: { chatId: string }) {
     if (!chatIdSchema.safeParse(chatId).success) {
       return withSecurityHeaders(
         Response.json({ error: "Invalid chat id" }, { status: 400 })
@@ -529,7 +516,7 @@ export const resumeChatStreamResponse = Effect.fn("durable-chat.resume")(
     const chatRunStore = yield* ChatRunStore;
 
     const foundRunOutcome = yield* Effect.result(
-      chatRunStore.findRunningRun(chatId, userId)
+      chatRunStore.findRunningRun(chatId)
     );
 
     if (foundRunOutcome._tag === "Failure") {
@@ -551,7 +538,7 @@ export const resumeChatStreamResponse = Effect.fn("durable-chat.resume")(
 
     if (Option.isSome(foundRun) && isStaleRun(foundRun.value)) {
       yield* recoverStaleRun(
-        { ...foundRun.value, userId },
+        { chatId: foundRun.value.chatId, id: foundRun.value.id },
         STALE_RUN_THRESHOLD_MS
       ).pipe(
         Effect.catch((error) =>
@@ -561,7 +548,7 @@ export const resumeChatStreamResponse = Effect.fn("durable-chat.resume")(
     }
 
     const activeRunOutcome = yield* Effect.result(
-      chatRunStore.findRunningRun(chatId, userId)
+      chatRunStore.findRunningRun(chatId)
     );
 
     if (activeRunOutcome._tag === "Failure") {
@@ -627,13 +614,7 @@ const waitForRunEnd = Effect.fnUntraced(function* waitForRunSettle(
  * process died (the resume responder recovers those once stale).
  */
 export const abortChatRunResponse = Effect.fn("durable-chat.abort")(
-  function* abortInFlightRun({
-    chatId,
-    userId,
-  }: {
-    chatId: string;
-    userId: string;
-  }) {
+  function* abortInFlightRun({ chatId }: { chatId: string }) {
     if (!chatIdSchema.safeParse(chatId).success) {
       return withSecurityHeaders(
         Response.json({ error: "Invalid chat id" }, { status: 400 })
@@ -643,7 +624,7 @@ export const abortChatRunResponse = Effect.fn("durable-chat.abort")(
     const chatRunStore = yield* ChatRunStore;
 
     const runningRunOutcome = yield* Effect.result(
-      chatRunStore.findRunningRun(chatId, userId)
+      chatRunStore.findRunningRun(chatId)
     );
 
     if (runningRunOutcome._tag === "Failure") {

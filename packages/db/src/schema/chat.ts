@@ -8,7 +8,6 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-import { user } from "./auth";
 import { currentTimestampMs, timestampMs } from "./columns";
 
 export const chat = sqliteTable(
@@ -16,18 +15,13 @@ export const chat = sqliteTable(
   {
     id: text("id").primaryKey(),
     title: text("title").notNull().default("New chat"),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
     createdAt: timestampMs("created_at").default(currentTimestampMs()).notNull(),
     updatedAt: timestampMs("updated_at")
       .default(currentTimestampMs())
       .$onUpdate(() => new Date())
       .notNull(),
   },
-  (table) => [
-    index("chat_userId_updatedAt_idx").on(table.userId, table.updatedAt),
-  ]
+  (table) => [index("chat_updatedAt_idx").on(table.updatedAt)]
 );
 
 export const chatMessage = sqliteTable(
