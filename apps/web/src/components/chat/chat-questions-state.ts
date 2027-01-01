@@ -1,4 +1,3 @@
-
 import { ASK_USER_TOOL_NAME } from "@curio/api/domain/tool-contracts";
 import { isToolUIPart } from "ai";
 import type { UIMessage } from "ai";

@@ -36,7 +36,7 @@ export function GitHubRepoChip({
   const content: ReactNode = (
     <>
       <GitHubMarkIcon className="size-3.5 shrink-0" />
-      <span className="truncate">{repo.slug}</span>
+      <span className="min-w-0 truncate">{repo.slug}</span>
     </>
   );
 
@@ -46,7 +46,7 @@ export function GitHubRepoChip({
         {content}
         <button
           aria-label={`Remove ${repo.slug}`}
-          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring -m-1 rounded-sm p-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring -m-1 shrink-0 rounded-sm p-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
           onClick={() => {
             onRemove(repo);
           }}
@@ -81,14 +81,22 @@ type GitHubRepoLinkProps = ComponentProps<"a"> & {
 
 export function GitHubRepoLink({
   children,
+  className,
   href,
   node: _node,
+  ...props
 }: GitHubRepoLinkProps) {
   const repo = href === undefined ? null : parseGitHubRepoRef(href);
 
   if (repo === null) {
     return (
-      <a href={href} rel="noreferrer noopener" target="_blank">
+      <a
+        {...props}
+        className={className}
+        href={href}
+        rel="noreferrer noopener"
+        target="_blank"
+      >
         {children}
       </a>
     );

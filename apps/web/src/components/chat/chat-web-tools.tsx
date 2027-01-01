@@ -10,6 +10,7 @@ import { SourceStack } from "@curio/ui/components/micro/source-stack";
 import type { ToolUIPart } from "ai";
 import { Option } from "effect";
 import { GlobeIcon, SearchIcon } from "lucide-react";
+
 import { toolFailureMessage } from "@/utils/chat-error-state";
 import {
   toWebReadToolOutput,
@@ -26,7 +27,6 @@ import {
   groupedToolTitle,
 } from "@/utils/chat-tool-groups";
 
-
 const WEB_MAX_RESULTS_SHOWN = 8;
 const WEB_READ_MARKDOWN_PREVIEW_CHARS = 6000;
 
@@ -35,44 +35,51 @@ const WEB_TOOL_LABELS = new Map<string, string>([
   ["web_search", "Web search"],
 ]);
 
-function WebSearchResults({
-  output,
-}: {
-  output: WebSearchToolOutputView;
-}) {
+function optionText(value: Option.Option<string>, fallback: string) {
+  const text = Option.getOrElse(value, () => "").trim();
+
+  return text.length > 0 ? text : fallback;
+}
+
+function nonEmptyOptionText(value: Option.Option<string>) {
+  if (Option.isNone(value)) {
+    return null;
+  }
+
+  return value.value.trim().length > 0 ? value.value : null;
+}
+
+function WebSearchResults({ output }: { output: WebSearchToolOutputView }) {
   if (output.blocked) {
     return (
-      <p className="text-muted-foreground text-xs">
-        {Option.getOrElse(
-          output.note,
-          () => "DuckDuckGo temporarily blocked the search."
-        )}
+      <p className="text-muted-foreground text-sm leading-5 break-words">
+        {optionText(output.note, "DuckDuckGo temporarily blocked the search.")}
       </p>
     );
   }
 
   if (output.results.length === 0) {
     return (
-      <p className="text-muted-foreground text-xs">
-        {Option.getOrElse(output.error, () => "No results.")}
+      <p className="text-muted-foreground text-sm leading-5 break-words">
+        {optionText(output.error, "No results.")}
       </p>
     );
   }
 
   return (
-    <SourceStack
-      sources={output.results.slice(0, WEB_MAX_RESULTS_SHOWN)}
-    />
+    <SourceStack sources={output.results.slice(0, WEB_MAX_RESULTS_SHOWN)} />
   );
 }
 
-function WebReadContent({
-  output,
-}: {
-  output: WebReadToolOutputView;
-}) {
-  if (Option.isSome(output.error)) {
-    return <p className="text-destructive text-xs">{output.error.value}</p>;
+function WebReadContent({ output }: { output: WebReadToolOutputView }) {
+  const errorText = nonEmptyOptionText(output.error);
+
+  if (errorText !== null) {
+    return (
+      <p className="text-destructive text-sm leading-5 break-words whitespace-pre-wrap">
+        {errorText}
+      </p>
+    );
   }
 
   if (output.markdown === "") {
@@ -84,11 +91,13 @@ function WebReadContent({
       ? `${output.markdown.slice(0, WEB_READ_MARKDOWN_PREVIEW_CHARS)}…`
       : output.markdown;
 
+  const noteText = nonEmptyOptionText(output.note);
+
   return (
-    <div className="space-y-2">
+    <div className="min-w-0 space-y-2">
       <CodeBlock code={markdownPreview} language="markdown" />
-      {Option.isSome(output.note) && (
-        <p className="text-muted-foreground text-xs">{output.note.value}</p>
+      {noteText !== null && (
+        <p className="text-muted-foreground text-xs break-words">{noteText}</p>
       )}
     </div>
   );
@@ -138,7 +147,7 @@ function webToolContent(part: ToolUIPart, toolName: string) {
       )}
       <div className="min-w-0 flex-1">
         {Option.getOrElse(body, () => (
-          <p className="text-muted-foreground text-xs">
+          <p className="text-muted-foreground text-sm leading-5 break-words">
             {toolName === "web_search"
               ? "The search result could not be read."
               : "The page result could not be read."}

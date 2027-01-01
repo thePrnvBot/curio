@@ -13,6 +13,7 @@ const DRAFT_SAVE_DELAY_MS = 250;
 export function ChatDraftSync({ draftKey }: { draftKey: string }) {
   const { setInput, value } = usePromptInputController().textInput;
   const restoredKeyRef = useRef<string | null>(null);
+  const pendingWriteRef = useRef<{ key: string; value: string } | null>(null);
 
   useEffect(() => {
     let frame: number | undefined;
@@ -41,7 +42,15 @@ export function ChatDraftSync({ draftKey }: { draftKey: string }) {
     let timer: number | undefined;
 
     if (restoredKeyRef.current === draftKey) {
+      const pending = { key: draftKey, value };
+
+      pendingWriteRef.current = pending;
+
       timer = window.setTimeout(() => {
+        if (pendingWriteRef.current === pending) {
+          pendingWriteRef.current = null;
+        }
+
         writeComposerDraft(draftKey, value);
       }, DRAFT_SAVE_DELAY_MS);
     }
@@ -52,6 +61,18 @@ export function ChatDraftSync({ draftKey }: { draftKey: string }) {
       }
     };
   }, [draftKey, value]);
+
+  useEffect(
+    () => () => {
+      const pending = pendingWriteRef.current;
+
+      if (pending !== null) {
+        pendingWriteRef.current = null;
+        writeComposerDraft(pending.key, pending.value);
+      }
+    },
+    []
+  );
 
   return null;
 }

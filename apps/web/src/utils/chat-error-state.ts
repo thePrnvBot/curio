@@ -1,9 +1,8 @@
+import { isRunTailCapSignal } from "@curio/api/domain/chat-stream-signals";
 import { ASK_USER_TOOL_NAME } from "@curio/api/domain/tool-contracts";
 import { isToolUIPart } from "ai";
 import type { DynamicToolUIPart, ToolUIPart, UIMessage } from "ai";
 import { z } from "zod";
-
-import { isRunTailCapSignal } from "@curio/api/domain/chat-stream-signals";
 
 const errorPayloadSchema = z.object({
   error: z.string().optional(),
@@ -50,16 +49,6 @@ function readableErrorCopy(rawMessage: string) {
     return null;
   }
 
-  const lowered = trimmed.toLowerCase();
-
-  if (
-    CONNECTION_FAILURE_FRAGMENTS.some((fragment) =>
-      lowered.includes(fragment)
-    )
-  ) {
-    return CHAT_CONNECTION_FAILURE_TEXT;
-  }
-
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
       const parsed: unknown = JSON.parse(trimmed);
@@ -87,6 +76,14 @@ function readableErrorCopy(rawMessage: string) {
 
   if (trimmed.startsWith("<")) {
     return null;
+  }
+
+  const lowered = trimmed.toLowerCase();
+
+  if (
+    CONNECTION_FAILURE_FRAGMENTS.some((fragment) => lowered.includes(fragment))
+  ) {
+    return CHAT_CONNECTION_FAILURE_TEXT;
   }
 
   return clampErrorCopy(trimmed);
@@ -171,10 +168,8 @@ export function settleInterruptedToolParts(
   messages: readonly UIMessage[],
   options: SettleInterruptedToolPartsOptions = {}
 ) {
-  const {
-    keepLastAssistantActive = false,
-    preservePendingQuestions = true,
-  } = options;
+  const { keepLastAssistantActive = false, preservePendingQuestions = true } =
+    options;
 
   let changedAny = false;
 
@@ -235,9 +230,7 @@ export function appendAssistantFailureNote(
     return [...messages];
   }
 
-  if (
-    last.parts.some((part) => part.type === "text" && part.text === note)
-  ) {
+  if (last.parts.some((part) => part.type === "text" && part.text === note)) {
     return [...messages];
   }
 

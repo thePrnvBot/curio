@@ -1,3 +1,4 @@
+import { isRunTailCapSignal } from "@curio/api/domain/chat-stream-signals";
 import { deriveFallbackChatTitle } from "@curio/api/domain/chat-title";
 import type { PromptInputMessage } from "@curio/ui/components/ai-elements/prompt-input";
 import { useQueryClient } from "@tanstack/react-query";
@@ -7,8 +8,12 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { pruneNewChatDrafts } from "@/utils/chat-drafts";
-import { markChatIdle, markChatStreaming } from "@/utils/chat-runtime";
-import { isRunTailCapSignal } from "@curio/api/domain/chat-stream-signals";
+import { userFacingStreamError } from "@/utils/chat-error-state";
+import {
+  markChatIdle,
+  markChatStreaming,
+  subscribeToChatStop,
+} from "@/utils/chat-runtime";
 import { playInteractionCue } from "@/utils/sound";
 import { shouldShowToast } from "@/utils/toast-dedupe";
 import { useTRPC } from "@/utils/trpc";
@@ -63,37 +68,58 @@ function useMessageQueue({
   >([]);
 
   const queuedMessagesRef = useRef<readonly PromptInputMessage[]>([]);
+  const drainingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const sendQueuedMessageRef = useRef(sendQueuedMessage);
 
   useEffect(() => {
-    let cancelled = false;
-    const pending = [...queuedMessagesRef.current];
+    sendQueuedMessageRef.current = sendQueuedMessage;
+  }, [sendQueuedMessage]);
 
-    if (!isStreaming && pending.length > 0) {
-      queuedMessagesRef.current = [];
-      void (async () => {
-        await Promise.resolve();
-
-        if (cancelled) {
-          return;
-        }
-
-        setQueuedMessages(queuedMessagesRef.current);
-
-        for (const message of pending) {
-          if (cancelled) {
-            break;
-          }
-
-          // oxlint-disable-next-line eslint/no-await-in-loop, react-doctor/async-await-in-loop -- queued turns must send one after another so each stream settles before the next starts
-          await sendQueuedMessage(message);
-        }
-      })();
-    }
+  useEffect(() => {
+    mountedRef.current = true;
 
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
-  }, [isStreaming, sendQueuedMessage]);
+  }, []);
+
+  async function drainQueue() {
+    if (drainingRef.current) {
+      return;
+    }
+
+    drainingRef.current = true;
+
+    while (mountedRef.current) {
+      const [nextMessage, ...remainingMessages] = queuedMessagesRef.current;
+
+      if (nextMessage === undefined) {
+        break;
+      }
+
+      queuedMessagesRef.current = remainingMessages;
+      setQueuedMessages(remainingMessages);
+
+      try {
+        // oxlint-disable-next-line eslint/no-await-in-loop, react-doctor/async-await-in-loop -- queued turns must send one after another so each stream settles before the next starts
+        await sendQueuedMessageRef.current(nextMessage);
+      } catch (sendError: unknown) {
+        console.warn("Failed to send queued message", sendError);
+      }
+    }
+
+    drainingRef.current = false;
+  }
+
+  useEffect(() => {
+    if (isStreaming || queuedMessages.length === 0) {
+      return;
+    }
+
+    void drainQueue();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- drainQueue reads the queue and sender through refs
+  }, [isStreaming, queuedMessages]);
 
   function enqueueMessage(message: PromptInputMessage) {
     queuedMessagesRef.current = [...queuedMessagesRef.current, message];
@@ -156,6 +182,15 @@ export function useChatRuntimeEffects({
     useMessageQueue({ isStreaming, sendQueuedMessage });
 
   const streamSoundStateRef = useRef<"idle" | "running" | "stopped">("idle");
+  useEffect(
+    () =>
+      subscribeToChatStop((stoppedChatId, stopped) => {
+        if (stoppedChatId === chatId && stopped) {
+          streamSoundStateRef.current = "idle";
+        }
+      }),
+    [chatId]
+  );
   useEffect(() => {
     if (isStreaming) {
       streamSoundStateRef.current = "running";
@@ -184,9 +219,10 @@ export function useChatRuntimeEffects({
     }
 
     playInteractionCue("error");
+    const message = userFacingStreamError(error);
 
-    if (shouldShowToast(error.message)) {
-      toast.error(error.message);
+    if (message !== null && shouldShowToast(message)) {
+      toast.error(message);
     }
   }, [error]);
 

@@ -30,7 +30,7 @@ export function PromptInputAttachmentsDisplay() {
   }
 
   return (
-    <PromptInputHeader>
+    <PromptInputHeader aria-label="Staged attachments">
       <Attachments>
         {stagedAttachments.files.map((stagedFile) => (
           <ChatAttachment

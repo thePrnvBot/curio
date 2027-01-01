@@ -5,6 +5,7 @@ import {
   artifactToolInputViewSchema,
   askUserInputSchema,
   courseCreatedViewSchema,
+  courseScaffoldResultSchema,
   inlineArtifactViewSchema,
   lessonChunkOutputSchema,
   startRabbitHoleOutputSchema,
@@ -14,7 +15,7 @@ import {
   webSearchToolOutputSchema,
 } from "@curio/api/domain/tool-contracts";
 import { Option, Schema, SchemaTransformation } from "effect";
-import type { z } from "zod";
+import { z } from "zod";
 
 // oxlint-disable-next-line anti-slop/no-unknown-type-aliases -- decoders accept untrusted tool inputs at the boundary
 type UntrustedInput = unknown;
@@ -104,14 +105,20 @@ export function toCourseCreatedData(input: UntrustedInput) {
 }
 
 export interface LessonChunkView {
+  readonly lessonId: Option.Option<string>;
   readonly position: number;
   readonly title: string;
 }
 
+const lessonChunkWithIdSchema = lessonChunkOutputSchema.extend({
+  lessonId: z.string().optional(),
+});
+
 export function toLessonChunkData(input: UntrustedInput) {
   return Option.map(
-    parseAsOption(lessonChunkOutputSchema, input),
+    parseAsOption(lessonChunkWithIdSchema, input),
     (decoded) => ({
+      lessonId: Option.fromNullishOr(decoded.lessonId),
       position: Option.getOrElse(
         Option.fromNullishOr(decoded.position),
         () => 0
@@ -119,6 +126,75 @@ export function toLessonChunkData(input: UntrustedInput) {
       title: Option.getOrElse(Option.fromNullishOr(decoded.title), () => ""),
     })
   );
+}
+
+export interface CourseOutlineInputView {
+  readonly sections: readonly {
+    readonly lessons: readonly {
+      readonly kind: string;
+      readonly title: string;
+    }[];
+    readonly title: string;
+  }[];
+  readonly title: string;
+}
+
+const courseOutlineInputSchema = z.object({
+  sections: z.array(
+    z.object({
+      lessons: z.array(
+        z.object({
+          kind: z.string(),
+          title: z.string(),
+        })
+      ),
+      title: z.string(),
+    })
+  ),
+  title: z.string(),
+});
+
+export function toCourseOutlineInput(input: UntrustedInput) {
+  return parseAsOption(courseOutlineInputSchema, input);
+}
+
+export interface CourseScaffoldLessonView {
+  readonly id: string;
+  readonly kind: string;
+  readonly sectionTitle: string;
+  readonly title: string;
+}
+
+export interface CourseScaffoldView {
+  readonly courseId: Option.Option<string>;
+  readonly lessonCount: number;
+  readonly lessons: readonly CourseScaffoldLessonView[];
+  readonly title: string;
+}
+
+export function toCourseScaffoldData(input: UntrustedInput) {
+  return Option.map(
+    parseAsOption(courseScaffoldResultSchema, input),
+    (decoded) => ({
+      courseId: Option.fromNullishOr(decoded.course.id),
+      lessonCount: decoded.course.lessonCount,
+      lessons: decoded.lessons.map((lesson) => ({
+        id: lesson.id,
+        kind: lesson.kind,
+        sectionTitle: lesson.sectionTitle,
+        title: lesson.title,
+      })),
+      title: decoded.course.title,
+    })
+  );
+}
+
+const lessonToolInputSchema = z.object({
+  lessonId: z.string().min(1),
+});
+
+export function toLessonToolInput(input: UntrustedInput) {
+  return parseAsOption(lessonToolInputSchema, input);
 }
 
 export function decodeArtifactHeight(input: UntrustedInput) {
@@ -180,7 +256,10 @@ export function toWebSearchToolOutput(input: UntrustedInput) {
       ),
       error: Option.fromNullishOr(decoded.error),
       note: Option.fromNullishOr(decoded.note),
-      results: Option.getOrElse(Option.fromNullishOr(decoded.results), () => []),
+      results: Option.getOrElse(
+        Option.fromNullishOr(decoded.results),
+        () => []
+      ),
     })
   );
 }

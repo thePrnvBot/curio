@@ -78,14 +78,14 @@ export function ChatHistoryError({ onRetry }: { onRetry: () => void }) {
         className="surface-card w-full max-w-sm p-6 text-center"
         role="alert"
       >
-        <h1 className="text-lg font-semibold">
+        <h1 className="text-lg font-medium tracking-tight">
           Couldn’t load this conversation
         </h1>
         <p className="text-muted-foreground mt-2 text-sm leading-6">
           Your saved messages have not been replaced. Retry to restore the
           transcript before continuing.
         </p>
-        <Button className="mt-5" onClick={onRetry} size="sm">
+        <Button className="mt-5" onClick={onRetry}>
           Retry loading history
         </Button>
       </div>

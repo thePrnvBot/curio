@@ -60,18 +60,19 @@ function ChatConversation({
   };
 
   return (
-    <div className="flex size-full">
+    <div className="flex size-full min-h-0 min-w-0">
       <output aria-atomic="true" className="sr-only">
         {conversation.streamAnnouncement}
       </output>
       <div
-        className="chat-gutter-padding flex min-w-0 flex-1 flex-col"
+        className="chat-gutter-padding flex min-h-0 min-w-0 flex-1 flex-col"
         style={chatGutterStyle}
       >
         <ChatTranscript
           chatId={chatId}
           hasMessages={conversation.hasMessages}
           hiddenMessageCount={conversation.hiddenMessageCount}
+          isStopped={conversation.isStopped}
           isStreaming={conversation.isStreaming}
           lastTextAssistantIndex={conversation.lastTextAssistantIndex}
           onLoadEarlierMessages={conversation.handleLoadEarlierMessages}

@@ -34,15 +34,19 @@ export function scrollToSessionMessage(messageId: string) {
   const scroller = findScrollableAncestor(target);
 
   if (scroller !== null) {
+    const scrollMarginTop =
+      Number(getComputedStyle(target).scrollMarginTop.replace(/px$/u, "")) || 0;
+
     const targetTop =
       scroller.scrollTop +
       target.getBoundingClientRect().top -
       scroller.getBoundingClientRect().top -
-      MESSAGE_SCROLL_EDGE_PADDING_PX;
+      MESSAGE_SCROLL_EDGE_PADDING_PX -
+      scrollMarginTop;
 
-    const reduceMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
+    const motionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+
+    const reduceMotion = motionQuery?.matches ?? false;
 
     scroller.scrollTo({
       behavior: reduceMotion ? "instant" : "smooth",

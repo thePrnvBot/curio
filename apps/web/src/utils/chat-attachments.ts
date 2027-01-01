@@ -1,4 +1,3 @@
-
 /** Keep request bodies, data URLs and provider payloads bounded. */
 export const MAX_CHAT_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 export const MAX_CHAT_ATTACHMENTS = 5;
@@ -368,10 +367,7 @@ function dataUrlByteLength(url: string) {
 export const validateChatAttachments: (
   files: readonly { readonly filename?: string; readonly url: string }[],
   limits?: ChatAttachmentSizeLimits
-) => ChatAttachmentValidation = (
-  files,
-  limits = CHAT_ATTACHMENT_LIMITS
-) => {
+) => ChatAttachmentValidation = (files, limits = CHAT_ATTACHMENT_LIMITS) => {
   if (files.length > limits.maxCount) {
     return {
       error: `A message can include at most ${limits.maxCount} attachments`,

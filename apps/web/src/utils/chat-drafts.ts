@@ -1,4 +1,3 @@
-
 const COMPOSER_DRAFT_PREFIX = "curio:composer:";
 
 const MAX_DRAFT_LENGTH = 16_000;

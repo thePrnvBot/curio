@@ -1,3 +1,11 @@
+import {
+  createDurableRun,
+  commitChatRunChunks,
+  markRunAborted,
+  recoverStaleChatRun,
+  registerRunAbortController,
+  releaseRunRegistration,
+} from "@curio/api/composition/durable-chat";
 import { toUIMessage } from "@curio/api/domain/chat";
 import { deriveFallbackChatTitle } from "@curio/api/domain/chat-title";
 import type { CourseLessonKind } from "@curio/api/domain/course";
@@ -61,19 +69,11 @@ import {
   settleInterruptedToolParts,
 } from "../../utils/chat-error-state";
 import { toCourseCreatedData } from "../../utils/chat-schemas";
-import {
-  createDurableRun,
-  commitChatRunChunks,
-  markRunAborted,
-  recoverStaleChatRun,
-  registerRunAbortController,
-  releaseRunRegistration,
-} from "@curio/api/composition/durable-chat";
+import { readLimitedJsonBody } from "../../utils/json-body";
 import { logger } from "../../utils/logger";
 import { checkRateLimit, rateLimitResponse } from "../../utils/rate-limit";
 import { withSecurityHeaders } from "../../utils/security-headers";
 import { buildChatInstructions } from "./-chat-instructions";
-import { readLimitedJsonBody } from "../../utils/json-body";
 
 function sanitizePendingQuestionTools(conversation: readonly UIMessage[]) {
   const pendingAnswerNote =
@@ -126,6 +126,74 @@ function sanitizePendingQuestionTools(conversation: readonly UIMessage[]) {
 
     return mutated ? { ...message, parts: sanitizedParts } : message;
   });
+}
+
+type ReasoningUIPart = Extract<
+  UIMessage["parts"][number],
+  { type: "reasoning" }
+>;
+
+function mergeAssistantReasoning(message: UIMessage) {
+  if (message.role !== "assistant") {
+    return message;
+  }
+
+  const reasoningParts = message.parts.filter(
+    (part): part is ReasoningUIPart => part.type === "reasoning"
+  );
+
+  if (reasoningParts.length <= 1) {
+    return message;
+  }
+
+  const [firstReasoning] = reasoningParts;
+
+  if (firstReasoning === undefined) {
+    return message;
+  }
+
+  let mergedText = "";
+
+  for (const part of reasoningParts) {
+    const trimmed = part.text.trim();
+
+    if (trimmed === "") {
+      continue;
+    }
+
+    mergedText = mergedText === "" ? trimmed : `${mergedText}\n\n${trimmed}`;
+  }
+
+  if (mergedText === "") {
+    return message;
+  }
+
+  const mergedReasoning: ReasoningUIPart = {
+    ...firstReasoning,
+    state: "done",
+    text: mergedText,
+  };
+
+  const parts: UIMessage["parts"][number][] = [];
+  let inserted = false;
+
+  for (const part of message.parts) {
+    if (part.type !== "reasoning") {
+      parts.push(part);
+      continue;
+    }
+
+    if (!inserted) {
+      parts.push(mergedReasoning);
+      inserted = true;
+    }
+  }
+
+  return { ...message, parts };
+}
+
+function mergeSequentialReasoningParts(messages: readonly UIMessage[]) {
+  return messages.map(mergeAssistantReasoning);
 }
 
 const MAX_STREAM_STEPS = 60;
@@ -433,10 +501,12 @@ async function createChatResponse({
 
         const failed = outcome.status === "failed";
 
+        const failedMessages = failed
+          ? appendAssistantFailureNote(generatedMessages)
+          : generatedMessages;
+
         const settledMessages = settleInterruptedToolParts(
-          failed
-            ? appendAssistantFailureNote(generatedMessages)
-            : generatedMessages,
+          mergeSequentialReasoningParts(failedMessages),
           { preservePendingQuestions: !failed }
         );
 
@@ -520,10 +590,7 @@ type SubmittedMessageResolution =
 const resolveSubmittedMessage: (options: {
   readonly rawMessage: unknown;
   readonly trigger: "submit-message" | "regenerate-message";
-}) => Promise<SubmittedMessageResolution> = async ({
-  rawMessage,
-  trigger,
-}) => {
+}) => Promise<SubmittedMessageResolution> = async ({ rawMessage, trigger }) => {
   if (trigger === "regenerate-message") {
     return { message: undefined, ok: true };
   }
@@ -669,7 +736,8 @@ export const Route = createFileRoute("/api/chat")({
               yield* chatStore.ensureChat(chatId);
               yield* recoverStaleChatRun(chatId);
 
-              const messageRecords = yield* chatStore.listMessageRecords(chatId);
+              const messageRecords =
+                yield* chatStore.listMessageRecords(chatId);
 
               return messageRecords.map(toUIMessage);
             })

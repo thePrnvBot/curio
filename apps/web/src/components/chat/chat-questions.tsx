@@ -38,7 +38,8 @@ function FreeTextAnswer({
     <div className="mt-3 flex w-full items-center gap-2">
       <input
         aria-label="Write your own answer"
-        className="border-border bg-background text-foreground focus-visible:ring-ring w-full min-w-0 flex-1 rounded-lg border px-3 py-2 text-sm leading-5 focus-visible:ring-2 focus-visible:outline-none"
+        className="border-border bg-background text-foreground placeholder:text-muted-foreground focus-visible:ring-ring w-full min-w-0 flex-1 rounded-lg border px-3 py-2 text-sm leading-5 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+        disabled={busy}
         onChange={(event) => {
           setText(event.currentTarget.value);
         }}
@@ -117,6 +118,7 @@ export function PendingQuestionsPanel({
 
   const currentQuestion = questions[currentStep];
   const { picks } = state;
+  const controlsDisabled = busy || state.kind === "submitted";
   const pickedChoiceIndex = Option.fromNullishOr(picks.get(currentStep));
   const questionHeadingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -135,16 +137,16 @@ export function PendingQuestionsPanel({
 
   return (
     <div
-      className="flex min-h-[280px] w-full flex-col px-5 py-5"
+      className="flex min-h-72 w-full flex-col px-5 py-5"
       data-align="block-start"
     >
       <div className="mb-3 flex items-start justify-between gap-3">
-        <p className="text-muted-foreground text-sm leading-6">
+        <p className="text-muted-foreground min-w-0 text-sm leading-6 wrap-anywhere">
           {pendingQuestions.intro}
         </p>
         <output
           aria-live="polite"
-          className="text-muted-foreground shrink-0 text-xs tabular-nums"
+          className="text-muted-foreground shrink-0 text-xs whitespace-nowrap tabular-nums"
         >
           {state.kind === "submitted"
             ? "Sending answers…"
@@ -152,9 +154,9 @@ export function PendingQuestionsPanel({
         </output>
       </div>
 
-      <div className="min-h-[190px] w-full flex-1 [scrollbar-width:thin] overflow-y-auto overscroll-none pr-1">
+      <div className="max-h-64 min-h-48 w-full flex-1 overflow-y-auto overscroll-none pr-1">
         <h3
-          className="text-foreground w-full text-base font-medium outline-none"
+          className="text-foreground w-full text-lg leading-snug font-medium wrap-anywhere outline-none"
           ref={questionHeadingRef}
           tabIndex={-1}
         >
@@ -174,8 +176,8 @@ export function PendingQuestionsPanel({
                   isPicked
                     ? "bg-primary text-primary-foreground border-primary/60"
                     : "hover:bg-muted hover:text-foreground text-muted-foreground border-border transition-colors"
-                } focus-visible:ring-ring w-full rounded-lg border px-4 py-3 text-left text-sm font-medium focus-visible:ring-2 focus-visible:outline-none`}
-                disabled={busy}
+                } focus-visible:ring-ring w-full rounded-lg border px-4 py-3 text-left text-sm font-medium wrap-anywhere focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50`}
+                disabled={controlsDisabled}
                 key={`${optionIndex}-${option}`}
                 onClick={() => {
                   pickOption(optionIndex);
@@ -188,7 +190,7 @@ export function PendingQuestionsPanel({
           })}
         </div>
         <FreeTextAnswer
-          busy={busy}
+          busy={controlsDisabled}
           initial={state.freeTexts.get(currentStep) ?? ""}
           key={currentStep}
           onAnswer={(text) => {
@@ -197,11 +199,11 @@ export function PendingQuestionsPanel({
         />
       </div>
 
-      <div className="mt-4 flex items-center justify-between">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1">
           <button
             className="text-muted-foreground hover:text-foreground focus-visible:ring-ring rounded-md px-2 py-1 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
-            disabled={currentStep === 0 || busy}
+            disabled={currentStep === 0 || controlsDisabled}
             onClick={() => {
               dispatch({ type: "back" });
             }}
@@ -211,7 +213,7 @@ export function PendingQuestionsPanel({
           </button>
           <button
             className="text-muted-foreground/80 hover:text-foreground focus-visible:ring-ring rounded-md px-2 py-1 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
-            disabled={busy}
+            disabled={controlsDisabled}
             onClick={() => {
               dispatch({ type: "skip" });
             }}
@@ -220,9 +222,9 @@ export function PendingQuestionsPanel({
             Skip this question
           </button>
         </div>
-        <fieldset
-          className="m-0 flex items-center gap-1.5 border-0 p-0"
-          aria-label={`Question ${currentStep + 1} of ${questions.length}`}
+        <div
+          aria-hidden="true"
+          className="flex max-w-full flex-wrap items-center gap-1.5"
         >
           {questions.map((question, questionIndex) => {
             const isAnswered =
@@ -235,11 +237,11 @@ export function PendingQuestionsPanel({
             return (
               <span
                 className={progressDotClass(isAnswered, isCurrent)}
-                key={question.question}
+                key={`${questionIndex}-${question.question}`}
               />
             );
           })}
-        </fieldset>
+        </div>
       </div>
     </div>
   );

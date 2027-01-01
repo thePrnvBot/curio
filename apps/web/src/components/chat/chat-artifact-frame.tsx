@@ -11,14 +11,13 @@ interface ArtifactFrameStyle extends CSSProperties {
   readonly "--frame-height": string;
 }
 
-
 const MIN_FRAME_HEIGHT_PX = 120;
 const MAX_FRAME_HEIGHT_PX = 10_000;
 
 const BODY_CLOSING_TAG = /<\/body>/giu;
 
 const ARTIFACT_HEIGHT_PROBE_SCRIPT =
-  "<script>(function(){var lastHeight=0,post=function(){var height=document.documentElement.scrollHeight;if(height!==lastHeight){lastHeight=height;parent.postMessage(JSON.stringify({type:'curio-artifact-height',height:height}),'*')}};window.addEventListener('load',post);if(document.readyState!=='loading'){post()}if('ResizeObserver' in window){new ResizeObserver(post).observe(document.documentElement)}})();</script>";
+  "<script>(function(){var lastHeight=-1,post=function(){var height=document.body?document.body.scrollHeight:document.documentElement.scrollHeight;if(height!==lastHeight){lastHeight=height;parent.postMessage(JSON.stringify({type:'curio-artifact-height',height:height}),'*')}};window.addEventListener('load',post);window.addEventListener('resize',post);if(document.readyState!=='loading'){post()}if('ResizeObserver' in window){var observer=new ResizeObserver(post);observer.observe(document.documentElement);if(document.body){observer.observe(document.body)}}})();</script>";
 
 function injectSandboxedHeightProbe(htmlContent: string) {
   let closingIndex = -1;
@@ -117,14 +116,16 @@ export function ArtifactHtmlFrame({
     "--frame-height": `${frameHeight}px`,
   };
 
+  const frameTitle = Option.getOrElse(title, () => "").trim();
+
   return (
     <iframe
-      className="artifact-frame-height bg-background w-full rounded-md border-x border-b"
+      className="artifact-frame-height bg-background border-border block w-full max-w-full rounded-xl border"
       ref={htmlFrameRef}
       sandbox="allow-scripts allow-forms"
       srcDoc={framedContent}
       style={frameStyle}
-      title={Option.getOrElse(title, () => "Artifact preview")}
+      title={frameTitle.length > 0 ? frameTitle : "Artifact preview"}
     />
   );
 }

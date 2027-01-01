@@ -5,7 +5,7 @@ import {
 } from "@curio/ui/components/ai-elements/prompt-input";
 import type { PromptInputTextareaProps } from "@curio/ui/components/ai-elements/prompt-input";
 import { useCallback } from "react";
-import type { ClipboardEvent } from "react";
+import type { ClipboardEvent, KeyboardEvent } from "react";
 
 import { GitHubRepoChip } from "@/components/chat/github-repo-chip";
 import { extractGitHubRepoRefs } from "@/utils/github-repos";
@@ -28,12 +28,10 @@ export function PromptInputReposDisplay({
   }
 
   return (
-    <PromptInputHeader>
-      <div className="flex flex-wrap items-center gap-1.5 px-2 pt-1">
-        {repos.map((repo) => (
-          <GitHubRepoChip key={repo.slug} onRemove={onRemove} repo={repo} />
-        ))}
-      </div>
+    <PromptInputHeader aria-label="Staged repositories">
+      {repos.map((repo) => (
+        <GitHubRepoChip key={repo.slug} onRemove={onRemove} repo={repo} />
+      ))}
     </PromptInputHeader>
   );
 }
@@ -44,12 +42,35 @@ export function PromptInputReposDisplay({
  * textarea; the staged link is appended to the message on submit.
  */
 export function PromptInputTextareaWithGitHubRepos({
+  hasContent = true,
+  onKeyDown,
   onStageRepos,
   ...props
 }: PromptInputTextareaProps & {
+  readonly hasContent?: boolean;
   readonly onStageRepos: (repos: readonly GitHubRepoRef[]) => void;
 }) {
   const controller = usePromptInputController();
+
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLTextAreaElement>) => {
+      onKeyDown?.(event);
+
+      if (event.defaultPrevented) {
+        return;
+      }
+
+      if (
+        !hasContent &&
+        event.key === "Enter" &&
+        !event.shiftKey &&
+        !event.nativeEvent.isComposing
+      ) {
+        event.preventDefault();
+      }
+    },
+    [hasContent, onKeyDown]
+  );
 
   const handlePaste = useCallback(
     (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -68,13 +89,14 @@ export function PromptInputTextareaWithGitHubRepos({
       event.preventDefault();
       onStageRepos(repos);
 
-      if (remainingText.length === 0) {
-        return;
-      }
-
       const textarea = event.currentTarget;
       const { selectionEnd, selectionStart, value } = textarea;
       const nextValue = `${value.slice(0, selectionStart)}${remainingText}${value.slice(selectionEnd)}`;
+
+      if (nextValue === value) {
+        return;
+      }
+
       controller.textInput.setInput(nextValue);
 
       const caret = selectionStart + remainingText.length;
@@ -85,5 +107,11 @@ export function PromptInputTextareaWithGitHubRepos({
     [controller, onStageRepos]
   );
 
-  return <PromptInputTextarea onPaste={handlePaste} {...props} />;
+  return (
+    <PromptInputTextarea
+      onKeyDown={handleKeyDown}
+      onPaste={handlePaste}
+      {...props}
+    />
+  );
 }

@@ -11,6 +11,10 @@ import { createRouteHead } from "@/utils/route-head";
 
 export const Route = createFileRoute("/_app/chat/")({
   component: NewChatRoute,
+  loader: () => ({
+    chatId:
+      typeof window === "undefined" ? crypto.randomUUID() : getUnsavedChatId(),
+  }),
   head: createRouteHead({
     title: "New chat",
     description: "Start a new conversation with the Curio Director.",
@@ -19,7 +23,13 @@ export const Route = createFileRoute("/_app/chat/")({
 });
 
 function NewChatRoute() {
-  const [newChatId, setNewChatId] = useState(() => getUnsavedChatId());
+  const { chatId: initialChatId } = Route.useLoaderData();
+
+  const [newChatId, setNewChatId] = useState(() =>
+    typeof window === "undefined"
+      ? initialChatId
+      : getUnsavedChatId(initialChatId)
+  );
 
   useEffect(
     () =>

@@ -2,30 +2,15 @@ import {
   CREATE_COURSE_TOOL_NAME,
   CREATE_LESSON_TOOL_NAME,
 } from "@curio/api/domain/tool-contracts";
-import {
-  Tool,
-  ToolContent,
-  ToolErrorDisplay,
-  ToolHeader,
-} from "@curio/ui/components/ai-elements/tool";
 import { isToolUIPart } from "ai";
 import type { ToolUIPart, UIMessage } from "ai";
 import { Option } from "effect";
 
 import { ArtifactInlineView } from "@/components/chat/chat-artifact-card";
 import { ArtifactToolView } from "@/components/chat/chat-artifact-tool-card";
-import {
-  CourseCreatedNote,
-  LessonChunkNote,
-} from "@/components/chat/chat-notes";
 import { WebToolView } from "@/components/chat/chat-web-tools";
 import { RabbitHoleToolCard } from "@/components/rabbit-hole/rabbit-hole-tool-card";
-import { toolFailureMessage } from "@/utils/chat-error-state";
-import {
-  toArtifactData,
-  toCourseCreatedData,
-  toLessonChunkData,
-} from "@/utils/chat-schemas";
+import { toArtifactData } from "@/utils/chat-schemas";
 import type { ArtifactUIData } from "@/utils/ui-messages";
 
 type MessagePart = UIMessage["parts"][number];
@@ -42,81 +27,41 @@ const GROUPABLE_TOOL_TYPES: ReadonlySet<string> = new Set([
   TOOL_CREATE_ARTIFACT,
 ]);
 
-function CourseToolFailureCard({
-  part,
-  title,
-}: {
-  part: ToolUIPart;
-  title: string;
-}) {
+type CourseCreationToolType =
+  | `tool-${typeof CREATE_COURSE_TOOL_NAME}`
+  | `tool-${typeof CREATE_LESSON_TOOL_NAME}`;
+
+export function isCourseCreationToolPart(
+  part: MessagePart
+): part is ToolUIPart & { readonly type: CourseCreationToolType } {
   return (
-    <Tool defaultOpen={false} key={part.toolCallId}>
-      <ToolHeader state={part.state} title={title} type={part.type} />
-      <ToolContent>
-        <ToolErrorDisplay>
-          {toolFailureMessage(part, {
-            denied: `${title} was not approved.`,
-            error: `${title} failed before the course could be updated.`,
-          })}
-        </ToolErrorDisplay>
-      </ToolContent>
-    </Tool>
+    isToolUIPart(part) &&
+    (part.type === `tool-${CREATE_COURSE_TOOL_NAME}` ||
+      part.type === `tool-${CREATE_LESSON_TOOL_NAME}`)
   );
 }
 
-function renderCreateCoursePart(part: ToolUIPart, structuralKey: string) {
-  if (part.state === "output-error" || part.state === "output-denied") {
-    return (
-      <div className="w-full" key={structuralKey}>
-        <CourseToolFailureCard part={part} title="Create course" />
-      </div>
-    );
+export function groupCourseCreationParts(parts: readonly MessagePart[]) {
+  const groups = new Map<number, ToolUIPart[]>();
+  let currentGroup: ToolUIPart[] | null = null;
+
+  for (const [partIndex, part] of parts.entries()) {
+    if (!isCourseCreationToolPart(part)) {
+      continue;
+    }
+
+    if (
+      part.type === `tool-${CREATE_COURSE_TOOL_NAME}` ||
+      currentGroup === null
+    ) {
+      currentGroup = [];
+      groups.set(partIndex, currentGroup);
+    }
+
+    currentGroup.push(part);
   }
 
-  if (part.state !== "output-available") {
-    return null;
-  }
-
-  const createdCourseData = toCourseCreatedData(part.output);
-
-  if (Option.isNone(createdCourseData)) {
-    return null;
-  }
-
-  return (
-    <div className="w-full" key={structuralKey}>
-      <CourseCreatedNote courseData={createdCourseData.value} />
-    </div>
-  );
-}
-
-function renderCreateLessonPart(part: ToolUIPart, structuralKey: string) {
-  if (part.state === "output-error" || part.state === "output-denied") {
-    return (
-      <div className="w-full" key={structuralKey}>
-        <CourseToolFailureCard part={part} title="Fill lesson" />
-      </div>
-    );
-  }
-
-  if (part.state !== "output-available") {
-    return null;
-  }
-
-  const lessonChunkData = toLessonChunkData(part.output);
-
-  if (Option.isNone(lessonChunkData)) {
-    return null;
-  }
-
-  return (
-    <div className="w-full" key={structuralKey}>
-      <LessonChunkNote
-        position={lessonChunkData.value.position}
-        title={lessonChunkData.value.title}
-      />
-    </div>
-  );
+  return groups;
 }
 
 export function isGroupableToolPart(part: MessagePart): part is ToolUIPart {
@@ -124,12 +69,8 @@ export function isGroupableToolPart(part: MessagePart): part is ToolUIPart {
 }
 
 export function renderToolPart(part: ToolUIPart, structuralKey: string) {
-  if (part.type === `tool-${CREATE_COURSE_TOOL_NAME}`) {
-    return renderCreateCoursePart(part, structuralKey);
-  }
-
-  if (part.type === `tool-${CREATE_LESSON_TOOL_NAME}`) {
-    return renderCreateLessonPart(part, structuralKey);
+  if (isCourseCreationToolPart(part)) {
+    return null;
   }
 
   if (part.type === TOOL_WEB_SEARCH || part.type === TOOL_WEB_READ) {

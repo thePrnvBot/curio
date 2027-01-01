@@ -1,12 +1,11 @@
 import { CodeBlock } from "@curio/ui/components/ai-elements/code-block";
-import { MessageResponse } from "@/components/lazy-markdown";
 import { Option } from "effect";
 
+import { MessageResponse } from "@/components/lazy-markdown";
 import { toArtifactRenderPlan } from "@/utils/chat-schemas";
 import type { ArtifactUIData } from "@/utils/ui-messages";
 
 import { ArtifactHtmlFrame } from "./chat-artifact-frame";
-
 
 const UNHIGHLIGHTED_LANGUAGE = "text";
 
@@ -21,10 +20,12 @@ export function ArtifactPreviewer({ data }: { data: ArtifactUIData }) {
     }
 
     case "svg": {
+      const svgTitle = Option.getOrElse(data.title, () => "").trim();
+
       return (
         <img
-          alt={Option.getOrElse(data.title, () => "Artifact preview")}
-          className="h-auto max-h-[420px] w-full rounded-md"
+          alt={svgTitle.length > 0 ? svgTitle : "Artifact preview"}
+          className="h-auto max-h-[420px] w-full rounded-lg object-contain"
           decoding="async"
           loading="lazy"
           src={`data:image/svg+xml;utf8,${encodeURIComponent(data.content)}`}
@@ -34,7 +35,7 @@ export function ArtifactPreviewer({ data }: { data: ArtifactUIData }) {
 
     case "markdown": {
       return (
-        <div className="text-sm">
+        <div className="min-w-0 text-sm">
           <MessageResponse>{data.content}</MessageResponse>
         </div>
       );

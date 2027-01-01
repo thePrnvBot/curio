@@ -30,28 +30,35 @@ export const ChatMessageRow = memo(
       .join("\n\n");
 
     return (
-      <Message data-message-id={message.id} from={message.role} tabIndex={-1}>
+      <Message
+        className="min-w-0 scroll-mt-24 md:scroll-mt-20"
+        data-message-id={message.id}
+        from={message.role}
+        tabIndex={-1}
+      >
         {renderMessageParts(message, isStreaming)}
 
         {isAssistant && isLastTextAssistant && !isStreaming && (
           <MessageActions>
-            <MessageAction
-              label="Copy response"
-              onClick={() => {
-                void (async () => {
-                  try {
-                    await navigator.clipboard.writeText(messageText);
-                    playInteractionCue("tap", { emphasis: "subtle" });
-                    toast.success("Copied to clipboard");
-                  } catch {
-                    toast.error("Copy failed");
-                  }
-                })();
-              }}
-              tooltip="Copy response"
-            >
-              <CopyIcon />
-            </MessageAction>
+            {messageText.trim().length > 0 ? (
+              <MessageAction
+                label="Copy response"
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      await navigator.clipboard.writeText(messageText);
+                      playInteractionCue("tap", { emphasis: "subtle" });
+                      toast.success("Copied to clipboard");
+                    } catch {
+                      toast.error("Copy failed");
+                    }
+                  })();
+                }}
+                tooltip="Copy response"
+              >
+                <CopyIcon />
+              </MessageAction>
+            ) : null}
             <MessageAction
               label="Regenerate"
               onClick={() => {

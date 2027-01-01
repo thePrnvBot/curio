@@ -1,26 +1,34 @@
 import type { MessageResponseProps } from "@curio/ui/components/ai-elements/message-response";
 import type { ReasoningContentProps } from "@curio/ui/components/ai-elements/reasoning-content";
+import { cn } from "@curio/ui/lib/utils";
 import { lazy, Suspense } from "react";
 import type { ReactNode } from "react";
 
 const LazyMessageResponse = lazy(async () => {
-  const module = await import(
-    "@curio/ui/components/ai-elements/message-response"
-  );
+  const module =
+    await import("@curio/ui/components/ai-elements/message-response");
 
   return { default: module.MessageResponse };
 });
 
 const LazyReasoningContent = lazy(async () => {
-  const module = await import(
-    "@curio/ui/components/ai-elements/reasoning-content"
-  );
+  const module =
+    await import("@curio/ui/components/ai-elements/reasoning-content");
 
   return { default: module.ReasoningContent };
 });
 
-function plainTextFallback(children: ReactNode) {
-  return <div className="whitespace-pre-wrap">{children}</div>;
+function plainTextFallback(children: ReactNode, className?: string) {
+  return (
+    <div
+      className={cn(
+        "w-full min-w-0 wrap-anywhere whitespace-pre-wrap",
+        className
+      )}
+    >
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -29,7 +37,7 @@ function plainTextFallback(children: ReactNode) {
  */
 export function MessageResponse(props: MessageResponseProps) {
   return (
-    <Suspense fallback={plainTextFallback(props.children)}>
+    <Suspense fallback={plainTextFallback(props.children, props.className)}>
       <LazyMessageResponse {...props} />
     </Suspense>
   );
@@ -37,7 +45,7 @@ export function MessageResponse(props: MessageResponseProps) {
 
 export function ReasoningContent(props: ReasoningContentProps) {
   return (
-    <Suspense fallback={plainTextFallback(props.children)}>
+    <Suspense fallback={null}>
       <LazyReasoningContent {...props} />
     </Suspense>
   );

@@ -1,5 +1,4 @@
-import { ConversationEmptyState } from "@curio/ui/components/ai-elements/conversation";
-import { ArrowUpRightIcon, SparklesIcon } from "lucide-react";
+import { ArrowUpRightIcon } from "lucide-react";
 import { useMemo } from "react";
 
 import { playInteractionCue } from "@/utils/sound";
@@ -66,34 +65,39 @@ export function ChatStarterState({
   );
 
   return (
-    <>
-      <ConversationEmptyState
-        className="min-h-[50vh] flex-1"
-        description="Type a message below to get started."
-        icon={<SparklesIcon className="size-6" />}
-        title="What do you want to learn?"
-      />
+    <div className="mx-auto flex min-h-[52vh] w-full max-w-2xl flex-1 flex-col justify-center px-1 py-6">
+      <h1 className="text-3xl leading-tight font-medium tracking-tight text-balance sm:text-5xl">
+        What would you like to understand tonight?
+      </h1>
+      <p className="text-muted-foreground mt-3 max-w-md text-sm leading-6">
+        Ask a question and the Director builds the course around it.
+      </p>
       {!isStreaming && (
-        <div className="mx-auto grid w-full max-w-2xl gap-2 px-2 sm:grid-cols-2">
-          {starterSuggestions.map((suggestion) => (
-            <button
-              className="group border-border bg-card hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-ring text-muted-foreground hover:text-foreground flex items-start justify-between gap-3 rounded-lg border px-3.5 py-3 text-left text-sm leading-5 transition duration-150 focus-visible:ring-2 focus-visible:outline-none"
-              key={suggestion}
-              onClick={() => {
-                playInteractionCue("tap", { emphasis: "subtle" });
-                onSendSuggestion(suggestion);
-              }}
-              type="button"
-            >
-              <span className="text-pretty">{suggestion}</span>
-              <ArrowUpRightIcon
-                aria-hidden="true"
-                className="text-muted-foreground/60 group-hover:text-foreground mt-0.5 size-3.5 shrink-0 transition-colors"
-              />
-            </button>
-          ))}
+        <div className="mt-9">
+          <p className="text-muted-foreground text-xs font-medium">
+            Or start from a thread
+          </p>
+          <div className="border-border mt-2 border-t">
+            {starterSuggestions.map((suggestion) => (
+              <button
+                className="group border-border focus-visible:ring-ring text-foreground hover:text-primary flex w-full items-center justify-between gap-6 border-b py-3.5 text-left text-base leading-snug font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+                key={suggestion}
+                onClick={() => {
+                  playInteractionCue("tap", { emphasis: "subtle" });
+                  onSendSuggestion(suggestion);
+                }}
+                type="button"
+              >
+                <span className="text-pretty">{suggestion}</span>
+                <ArrowUpRightIcon
+                  aria-hidden="true"
+                  className="text-muted-foreground group-hover:text-primary size-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 motion-reduce:transition-none"
+                />
+              </button>
+            ))}
+          </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

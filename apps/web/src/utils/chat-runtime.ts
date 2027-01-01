@@ -1,13 +1,13 @@
 import { Chat } from "@ai-sdk/react";
+import { isRunTailCapSignal } from "@curio/api/domain/chat-stream-signals";
 import { DefaultChatTransport } from "ai";
 import type { UIMessage } from "ai";
 
 import { userFacingStreamError } from "./chat-error-state";
-import { isRunTailCapSignal } from "@curio/api/domain/chat-stream-signals";
-
 
 const instances = new Map<string, Chat<UIMessage>>();
 const stoppedChatIds = new Set<string>();
+const stoppedTurns = new Map<string, string | null>();
 const resumeAttempts = new Map<string, number>();
 const resumeTimers = new Map<string, number>();
 let unsavedChatId: string | null = null;
@@ -17,11 +17,28 @@ const TAIL_CAP_RESUME_DELAY_MS = 750;
 
 const chatStreamErrors = new Map<string, string>();
 const chatStreamErrorListeners = new Set<() => void>();
+const chatStopListeners = new Set<(chatId: string, stopped: boolean) => void>();
 
 function emitChatStreamErrorChange() {
   for (const listener of chatStreamErrorListeners) {
     listener();
   }
+}
+
+function emitChatStop(chatId: string, stopped: boolean) {
+  for (const listener of chatStopListeners) {
+    listener(chatId, stopped);
+  }
+}
+
+export function subscribeToChatStop(
+  listener: (chatId: string, stopped: boolean) => void
+) {
+  chatStopListeners.add(listener);
+
+  return () => {
+    chatStopListeners.delete(listener);
+  };
 }
 
 export function subscribeToChatStreamError(listener: () => void) {
@@ -64,17 +81,35 @@ function clearResumeTimer(chatId: string) {
   resumeTimers.delete(chatId);
 }
 
+/** Stopped-response state for a chat, retained so remounts and stops issued
+ * from another surface (the command palette) keep showing the stopped state
+ * until the next turn starts. */
+export function getChatStoppedTurn(chatId: string) {
+  if (!stoppedTurns.has(chatId)) {
+    return null;
+  }
+
+  return { messageId: stoppedTurns.get(chatId) ?? null };
+}
+
 /** Marks a deliberate stop so the error path does not auto-reconnect it. */
-export function markChatStopped(chatId: string) {
+export function markChatStopped(
+  chatId: string,
+  messageId: string | null = null
+) {
   stoppedChatIds.add(chatId);
+  stoppedTurns.set(chatId, messageId);
   clearResumeTimer(chatId);
+  emitChatStop(chatId, true);
 }
 
 /** Clears the stop marker when a new user turn starts; a pending reconnect
  * belongs to the previous turn and must not race the fresh send. */
 export function clearChatStopped(chatId: string) {
   stoppedChatIds.delete(chatId);
+  stoppedTurns.delete(chatId);
   clearResumeTimer(chatId);
+  emitChatStop(chatId, false);
 }
 
 class ReplayDefaultChatTransport extends DefaultChatTransport<UIMessage> {
@@ -104,7 +139,6 @@ function createTransport() {
   });
 }
 
-
 const NEW_CHAT_EVENT = "curio:new-chat";
 
 /** Starts a fresh conversation on the `/chat` route without a reload. */
@@ -119,7 +153,6 @@ export function subscribeToNewChat(listener: () => void) {
     window.removeEventListener(NEW_CHAT_EVENT, listener);
   };
 }
-
 
 const finishListeners = new Set<(chatId: string) => void>();
 
@@ -138,7 +171,6 @@ function emitFinish(chatId: string) {
     listener(chatId);
   }
 }
-
 
 export interface ActiveChatActivity {
   readonly chatId: string;
@@ -215,6 +247,8 @@ export function markChatIdle(chatId: string) {
  * intact so their existing cleanup can run.
  */
 export function resetChatRuntime() {
+  const stoppedChatIdsToReset = [...stoppedTurns.keys()];
+
   for (const timer of resumeTimers.values()) {
     window.clearTimeout(timer);
   }
@@ -222,12 +256,17 @@ export function resetChatRuntime() {
   resumeTimers.clear();
   instances.clear();
   stoppedChatIds.clear();
+  stoppedTurns.clear();
   resumeAttempts.clear();
   activity.clear();
   chatStreamErrors.clear();
   unsavedChatId = null;
   emitActivityChange();
   emitChatStreamErrorChange();
+
+  for (const stoppedChatId of stoppedChatIdsToReset) {
+    emitChatStop(stoppedChatId, false);
+  }
 }
 
 /**
@@ -235,11 +274,10 @@ export function resetChatRuntime() {
  * so the composer draft (and the cached Chat instance, in-flight stream
  * included) survive route remounts; only an explicit "New chat" rotates it.
  */
-export function getUnsavedChatId() {
-  const id = unsavedChatId ?? crypto.randomUUID();
-  unsavedChatId = id;
+export function getUnsavedChatId(seed?: string) {
+  unsavedChatId ??= seed ?? crypto.randomUUID();
 
-  return id;
+  return unsavedChatId;
 }
 
 /** Rotates the unsaved chat identity: the deliberate "start over" action. */
@@ -257,6 +295,7 @@ export function rotateUnsavedChatId() {
 export function forgetDeletedChat(chatId: string) {
   clearResumeTimer(chatId);
   stoppedChatIds.delete(chatId);
+  const hadStoppedTurn = stoppedTurns.delete(chatId);
   resumeAttempts.delete(chatId);
   instances.delete(chatId);
   const hadError = chatStreamErrors.delete(chatId);
@@ -264,6 +303,10 @@ export function forgetDeletedChat(chatId: string) {
 
   if (unsavedChatId === chatId) {
     unsavedChatId = crypto.randomUUID();
+  }
+
+  if (hadStoppedTurn) {
+    emitChatStop(chatId, false);
   }
 
   if (hadActivity) {
@@ -406,4 +449,3 @@ export function getChatInstance(
 
   return created;
 }
-

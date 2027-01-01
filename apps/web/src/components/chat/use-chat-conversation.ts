@@ -1,6 +1,7 @@
 import { useChat } from "@ai-sdk/react";
 import type { PromptInputMessage } from "@curio/ui/components/ai-elements/prompt-input";
 import { useQueryClient } from "@tanstack/react-query";
+import { isTRPCClientError } from "@trpc/client";
 import type { UIMessage } from "ai";
 import { Option } from "effect";
 import {
@@ -12,6 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import type { ChatComposerApi } from "@/components/chat/chat-composer";
 import { extractPendingQuestions } from "@/components/chat/chat-questions-state";
@@ -30,8 +32,10 @@ import {
 import {
   clearChatStopped,
   getChatInstance,
+  getChatStoppedTurn,
   getChatStreamError,
   markChatStopped,
+  subscribeToChatStop,
   subscribeToChatStreamError,
 } from "@/utils/chat-runtime";
 import { appendGitHubRepoRefs } from "@/utils/github-repos";
@@ -45,7 +49,8 @@ import { restoreUIMessages } from "@/utils/ui-messages";
 function streamAnnouncementFor(
   messages: readonly UIMessage[],
   isStreaming: boolean,
-  isStreamFailure: boolean
+  isStreamFailure: boolean,
+  isStopped: boolean
 ) {
   if (isStreaming) {
     return "Director is responding.";
@@ -55,7 +60,11 @@ function streamAnnouncementFor(
     return "Director stopped responding because of an error.";
   }
 
-  if (messages.some((message) => message.role === "assistant")) {
+  if (isStopped) {
+    return "Director response stopped.";
+  }
+
+  if (messages.at(-1)?.role === "assistant") {
     return "Director response complete. Review the latest message.";
   }
 
@@ -108,10 +117,28 @@ export function useChatConversation({
     [messages, treatLastAssistantAsActive, isStreamFailure]
   );
 
+  const [isStoppedTurn, setIsStoppedTurn] = useState(
+    () => getChatStoppedTurn(chatId) !== null
+  );
+
+  useEffect(
+    () =>
+      subscribeToChatStop((stoppedChatId, stopped) => {
+        if (stoppedChatId === chatId) {
+          setIsStoppedTurn(stopped);
+        }
+      }),
+    [chatId]
+  );
+
+  const isStopped =
+    isStoppedTurn && !isStreaming && streamErrorMessage === null;
+
   const streamAnnouncement = streamAnnouncementFor(
     messages,
     isStreaming,
-    isStreamFailure
+    isStreamFailure,
+    isStopped
   );
 
   const isStreamingRef = useRef(isStreaming);
@@ -163,12 +190,14 @@ export function useChatConversation({
       }
 
       const fallbackCopy =
-        "Couldn't send the message. Your text is back in the composer — try sending again.";
+        failedText.trim().length > 0
+          ? "Couldn't send the message. Your text is back in the composer — try sending again."
+          : "Couldn't send the message. Try sending it again.";
 
       const message =
-        sendError instanceof Error && sendError.message.length > 0
-          ? sendError.message
-          : fallbackCopy;
+        (sendError instanceof Error
+          ? userFacingStreamError(sendError)
+          : null) ?? fallbackCopy;
 
       if (shouldShowToast(message)) {
         toast.error(message);
@@ -179,13 +208,16 @@ export function useChatConversation({
 
   const sendTextMessage = useCallback(
     async (text: string) => {
+      stopSequenceRef.current += 1;
+      clearChatStopped(chatId);
+
       try {
         await sendMessage({ text });
       } catch (sendError: unknown) {
         reportSendError(sendError, { files: [], text });
       }
     },
-    [reportSendError, sendMessage]
+    [chatId, reportSendError, sendMessage]
   );
 
   const regenerateAssistant = useCallback(
@@ -224,6 +256,9 @@ export function useChatConversation({
 
   const sendQueuedMessage = useCallback(
     async (message: PromptInputMessage) => {
+      stopSequenceRef.current += 1;
+      clearChatStopped(chatId);
+
       try {
         await (message.text.trim().length > 0
           ? sendMessage({ files: message.files, text: message.text })
@@ -232,7 +267,7 @@ export function useChatConversation({
         reportSendError(sendError, message);
       }
     },
-    [reportSendError, sendMessage]
+    [chatId, reportSendError, sendMessage]
   );
 
   const {
@@ -318,7 +353,11 @@ export function useChatConversation({
     playInteractionCue("close");
     streamSoundStateRef.current = "idle";
     const stopSequence = stopSequenceRef.current;
-    markChatStopped(chatId);
+    const latestMessage = messages.at(-1);
+    markChatStopped(
+      chatId,
+      latestMessage?.role === "assistant" ? latestMessage.id : null
+    );
     void stop();
 
     void (async () => {
@@ -377,13 +416,98 @@ export function useChatConversation({
     })();
   }
 
-  const trailingMessage = messages.at(-1);
-
-  const retryAssistantMessageId =
-    trailingMessage?.role === "assistant" ? trailingMessage.id : undefined;
-
   function handleRetryStream() {
-    void regenerateAssistant(retryAssistantMessageId);
+    const trailing = messages.at(-1);
+
+    if (trailing === undefined) {
+      return;
+    }
+
+    if (trailing.role === "assistant") {
+      void regenerateAssistant(trailing.id);
+
+      return;
+    }
+
+    if (trailing.role !== "user") {
+      return;
+    }
+
+    const retrySequence = stopSequenceRef.current + 1;
+    stopSequenceRef.current = retrySequence;
+    clearChatStopped(chatId);
+    playInteractionCue("tap", { emphasis: "subtle" });
+
+    void (async () => {
+      try {
+        let persisted = false;
+
+        try {
+          const chatDetail = await queryClient.query(
+            trpc.chats.get.queryOptions({ chatId })
+          );
+
+          if (stopSequenceRef.current !== retrySequence) {
+            return;
+          }
+
+          persisted = chatDetail.messages.some(
+            (message) => message.id === trailing.id
+          );
+        } catch (lookupError: unknown) {
+          if (stopSequenceRef.current !== retrySequence) {
+            return;
+          }
+
+          const lookupPayload = isTRPCClientError(lookupError)
+            ? z
+                .object({ data: z.object({ code: z.string() }) })
+                .safeParse(lookupError)
+            : null;
+
+          if (
+            lookupPayload?.success !== true ||
+            lookupPayload.data.data.code !== "NOT_FOUND"
+          ) {
+            reportSendError(lookupError);
+
+            return;
+          }
+        }
+
+        if (persisted) {
+          await regenerate({});
+
+          return;
+        }
+
+        const files = trailing.parts.flatMap((part) =>
+          part.type === "file" ? [part] : []
+        );
+
+        const textParts = trailing.parts.flatMap((part) =>
+          part.type === "text" ? [part.text] : []
+        );
+
+        const text = (
+          files.length > 0
+            ? textParts.filter(
+                (part) => part.trim().toLowerCase() !== "sent with attachments"
+              )
+            : textParts
+        ).join("\n\n");
+
+        if (text.trim().length === 0 && files.length === 0) {
+          return;
+        }
+
+        await (text.trim().length > 0
+          ? sendMessage({ files, messageId: trailing.id, text })
+          : sendMessage({ files, messageId: trailing.id }));
+      } catch (retryError: unknown) {
+        reportSendError(retryError);
+      }
+    })();
   }
 
   function handleSendSuggestion(suggestion: string) {
@@ -406,6 +530,7 @@ export function useChatConversation({
     handleStageRepos: stageRepos,
     hasMessages: messages.length > 0,
     hiddenMessageCount,
+    isStopped,
     isStreaming,
     lastTextAssistantIndex,
     pendingQuestions,

@@ -36,12 +36,16 @@ function formatArtifactSize(contentLength: number) {
 
 function artifactToolTitle(
   state: ToolUIPart["state"],
-  artifactTitle: Option.Option<string>
+  artifactTitle: Option.Option<string>,
+  hasReadableArtifact: boolean
 ) {
-  const title = Option.getOrElse(artifactTitle, () => "Artifact");
+  const rawTitle = Option.getOrElse(artifactTitle, () => "").trim();
+  const title = rawTitle.length > 0 ? rawTitle : "Artifact";
 
   if (state === "output-available") {
-    return `${title} ready`;
+    return hasReadableArtifact
+      ? `${title} ready`
+      : `${title} could not be read`;
   }
 
   if (state === "output-error" || state === "output-denied") {
@@ -65,7 +69,7 @@ function artifactInputSummary(
   if (Option.isNone(artifactData)) {
     if (state === "output-error") {
       return (
-        <p className="text-muted-foreground text-xs leading-5">
+        <p className="text-muted-foreground text-sm leading-5">
           The artifact could not be built.
         </p>
       );
@@ -73,14 +77,14 @@ function artifactInputSummary(
 
     if (state === "output-denied") {
       return (
-        <p className="text-muted-foreground text-xs leading-5">
+        <p className="text-muted-foreground text-sm leading-5">
           The artifact was not published.
         </p>
       );
     }
 
     return (
-      <p className="text-muted-foreground text-xs leading-5">
+      <p className="text-muted-foreground text-sm leading-5">
         {state === "output-available"
           ? "The artifact payload could not be read."
           : "The Director is writing the artifact — its content arrives as it is built."}
@@ -89,20 +93,22 @@ function artifactInputSummary(
   }
 
   const { content, mediaType, summary, title } = artifactData.value;
+  const titleText = Option.getOrElse(title, () => "").trim();
+  const summaryText = Option.getOrElse(summary, () => "").trim();
 
   return (
     <div className="space-y-1">
-      {Option.isSome(title) && (
-        <p className="text-foreground truncate text-xs font-medium">
-          {title.value}
+      {titleText.length > 0 && (
+        <p className="text-foreground truncate text-sm font-medium">
+          {titleText}
         </p>
       )}
-      {Option.isSome(summary) && (
-        <p className="text-muted-foreground line-clamp-2 text-xs leading-5">
-          {summary.value}
+      {summaryText.length > 0 && (
+        <p className="text-muted-foreground line-clamp-2 text-xs leading-5 break-words">
+          {summaryText}
         </p>
       )}
-      <p className="text-muted-foreground/70 font-mono text-xs tabular-nums">
+      <p className="text-muted-foreground/70 font-mono text-xs break-all tabular-nums">
         {formatArtifactSize(content.length)} · {mediaType}
       </p>
     </div>
@@ -149,7 +155,11 @@ export function ArtifactToolView({
       <ToolHeader
         state={state}
         title={groupedToolTitle(
-          artifactToolTitle(state, artifactHeaderTitle(firstArtifactData)),
+          artifactToolTitle(
+            state,
+            artifactHeaderTitle(firstArtifactData),
+            Option.isSome(firstArtifactData)
+          ),
           parts.length
         )}
         type={firstPart.type}

@@ -13,10 +13,13 @@ import type { ReactNode } from "react";
 import { ArtifactInlineView } from "@/components/chat/chat-artifact-card";
 import { InlineFilePartView } from "@/components/chat/chat-file-media";
 import {
+  groupCourseCreationParts,
+  isCourseCreationToolPart,
   isGroupableToolPart,
   renderGroupedToolParts,
   renderToolPart,
 } from "@/components/chat/chat-message-tools";
+import { CourseCreationCard } from "@/components/chat/chat-notes";
 import { GitHubRepoLink } from "@/components/chat/github-repo-chip";
 import { MessageResponse, ReasoningContent } from "@/components/lazy-markdown";
 import { RabbitHolePromptNote } from "@/components/rabbit-hole/rabbit-hole-prompt-note";
@@ -33,7 +36,11 @@ const USER_MESSAGE_COMPONENTS: NonNullable<MessageResponseProps["components"]> =
 function renderInlinePart(
   part: MessagePart,
   partIndex: number,
-  isStreaming: boolean
+  isStreaming: boolean,
+  mergedReasoning?: {
+    readonly isStreaming: boolean;
+    readonly text: string;
+  }
 ) {
   if (part.type === "text") {
     return part.text.length > 0 ? (
@@ -42,23 +49,77 @@ function renderInlinePart(
   }
 
   if (part.type === "reasoning") {
-    if (part.text.trim().length === 0) {
+    const reasoningText = mergedReasoning?.text ?? part.text;
+
+    const reasoningIsStreaming =
+      mergedReasoning?.isStreaming ??
+      (part.state === "streaming" && isStreaming);
+
+    if (reasoningText.trim().length === 0) {
       return null;
     }
 
     return (
       <Reasoning
         defaultOpen={false}
-        isStreaming={part.state === "streaming" && isStreaming}
+        isStreaming={reasoningIsStreaming}
         key={partIndex}
       >
         <ReasoningTrigger />
-        <ReasoningContent>{part.text}</ReasoningContent>
+        <ReasoningContent>{reasoningText}</ReasoningContent>
       </Reasoning>
     );
   }
 
   return null;
+}
+
+function groupToolParts(parts: readonly MessagePart[]) {
+  const groupedToolParts = new Map<string, ToolUIPart[]>();
+
+  for (const part of parts) {
+    if (!isGroupableToolPart(part)) {
+      continue;
+    }
+
+    const existing = groupedToolParts.get(part.type);
+
+    if (existing === undefined) {
+      groupedToolParts.set(part.type, [part]);
+    } else {
+      existing.push(part);
+    }
+  }
+
+  return groupedToolParts;
+}
+
+function summarizeReasoning(parts: readonly MessagePart[]) {
+  let firstIndex = -1;
+  let isStreaming = false;
+  let text = "";
+
+  for (const [partIndex, part] of parts.entries()) {
+    if (part.type !== "reasoning") {
+      continue;
+    }
+
+    if (firstIndex === -1) {
+      firstIndex = partIndex;
+    }
+
+    if (part.state === "streaming") {
+      isStreaming = true;
+    }
+
+    const trimmed = part.text.trim();
+
+    if (trimmed !== "") {
+      text = text === "" ? trimmed : `${text}\n\n${trimmed}`;
+    }
+  }
+
+  return { firstIndex, isStreaming, text };
 }
 
 function isStructuralPart(part: MessagePart) {
@@ -125,7 +186,10 @@ function renderUserMessageParts(message: UIMessage) {
       }
 
       rendered.push(
-        <MessageContent key={`user-text-${partIndex}`}>
+        <MessageContent
+          className="wrap-anywhere"
+          key={`user-text-${partIndex}`}
+        >
           <MessageResponse components={USER_MESSAGE_COMPONENTS}>
             {part.text}
           </MessageResponse>
@@ -171,7 +235,10 @@ export function renderMessageParts(message: UIMessage, isStreaming: boolean) {
     }
 
     rendered.push(
-      <MessageContent key={`inline-${inlineStart ?? 0}`}>
+      <MessageContent
+        className="wrap-anywhere"
+        key={`inline-${inlineStart ?? 0}`}
+      >
         {inlineNodes}
       </MessageContent>
     );
@@ -179,23 +246,31 @@ export function renderMessageParts(message: UIMessage, isStreaming: boolean) {
     inlineStart = null;
   };
 
-  const groupedToolParts = new Map<string, ToolUIPart[]>();
+  const groupedToolParts = groupToolParts(message.parts);
+  const courseGroups = groupCourseCreationParts(message.parts);
+  const reasoning = summarizeReasoning(message.parts);
 
-  for (const part of message.parts) {
-    if (!isGroupableToolPart(part)) {
+  for (const [partIndex, part] of message.parts.entries()) {
+    if (part.type === "reasoning" && partIndex !== reasoning.firstIndex) {
       continue;
     }
 
-    const existing = groupedToolParts.get(part.type);
+    if (isCourseCreationToolPart(part)) {
+      const courseParts = courseGroups.get(partIndex);
 
-    if (existing === undefined) {
-      groupedToolParts.set(part.type, [part]);
-    } else {
-      existing.push(part);
+      if (courseParts !== undefined) {
+        flushInlineNodes();
+        rendered.push(
+          <CourseCreationCard
+            key={`course-creation-${partIndex}`}
+            parts={courseParts}
+          />
+        );
+      }
+
+      continue;
     }
-  }
 
-  for (const [partIndex, part] of message.parts.entries()) {
     if (isStructuralPart(part)) {
       let structuralNode: ReactNode = null;
 
@@ -225,7 +300,17 @@ export function renderMessageParts(message: UIMessage, isStreaming: boolean) {
 
     inlineStart ??= partIndex;
 
-    const inlineNode = renderInlinePart(part, partIndex, isStreaming);
+    const inlineNode = renderInlinePart(
+      part,
+      partIndex,
+      isStreaming,
+      part.type === "reasoning" && partIndex === reasoning.firstIndex
+        ? {
+            isStreaming: reasoning.isStreaming && isStreaming,
+            text: reasoning.text,
+          }
+        : undefined
+    );
 
     if (inlineNode !== null && inlineNode !== undefined) {
       inlineNodes.push(inlineNode);

@@ -85,11 +85,7 @@ export function useChatMessageWindow({
   );
 
   const lastTextAssistantIndex = visibleMessages.findLastIndex(
-    (message) =>
-      message.role === "assistant" &&
-      message.parts.some(
-        (part) => part.type === "text" && part.text.trim() !== ""
-      )
+    (message) => message.role === "assistant"
   );
 
   return {

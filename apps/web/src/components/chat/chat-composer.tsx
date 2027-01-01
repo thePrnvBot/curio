@@ -7,6 +7,7 @@ import {
   PromptInputProvider,
   PromptInputSubmit,
   PromptInputTools,
+  usePromptInputAttachments,
   usePromptInputController,
 } from "@curio/ui/components/ai-elements/prompt-input";
 import type { PromptInputMessage } from "@curio/ui/components/ai-elements/prompt-input";
@@ -60,26 +61,37 @@ function QueuedMessages({
   readonly messages: readonly PromptInputMessage[];
   readonly onRemove: (messageIndex: number) => void;
 }) {
+  if (messages.length === 0) {
+    return null;
+  }
+
   return (
-    <>
+    <ul
+      aria-label="Queued messages"
+      className="max-h-40 space-y-2 overflow-y-auto overscroll-contain pr-1"
+    >
       {messages.map((message, messageIndex) => (
-        <div
-          className="border-border bg-muted/30 flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+        <li
+          className="border-border bg-muted/30 flex items-start gap-2.5 rounded-lg border px-3 py-2"
           key={`queued-${messageIndex}`}
         >
           <ClockIcon
             aria-hidden="true"
-            className="text-muted-foreground size-3.5 shrink-0"
+            className="text-muted-foreground mt-0.5 size-3.5 shrink-0"
           />
-          <span className="text-foreground max-w-[45%] min-w-0 truncate">
-            {message.text.trim().length > 0 ? message.text : "Your attachment"}
-          </span>
-          <span className="text-muted-foreground min-w-0 flex-1 truncate">
-            Queued — it will send when the Director finishes
-          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-foreground line-clamp-2 text-sm leading-5 wrap-anywhere">
+              {message.text.trim().length > 0
+                ? message.text
+                : "Your attachment"}
+            </p>
+            <p className="text-muted-foreground text-xs leading-4">
+              Queued — it will send when the Director finishes
+            </p>
+          </div>
           <button
             aria-label="Remove queued message"
-            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring -m-1 shrink-0 rounded-md p-2 transition-colors focus-visible:ring-2 focus-visible:outline-none"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring -my-1 -mr-1 shrink-0 rounded-md p-2 transition-colors focus-visible:ring-2 focus-visible:outline-none"
             onClick={() => {
               onRemove(messageIndex);
             }}
@@ -87,9 +99,9 @@ function QueuedMessages({
           >
             <XIcon aria-hidden="true" className="size-3" />
           </button>
-        </div>
+        </li>
       ))}
-    </>
+    </ul>
   );
 }
 
@@ -116,6 +128,14 @@ function ChatPromptInput({
   readonly stagedRepos: readonly GitHubRepoRef[];
   readonly status: ChatStatus;
 }) {
+  const { textInput } = usePromptInputController();
+  const attachments = usePromptInputAttachments();
+
+  const hasComposerContent =
+    textInput.value.trim().length > 0 ||
+    attachments.files.length > 0 ||
+    stagedRepos.length > 0;
+
   return (
     <PromptInput
       accept={CHAT_ATTACHMENT_ACCEPT}
@@ -145,6 +165,7 @@ function ChatPromptInput({
           />
           <PromptInputBody>
             <PromptInputTextareaWithGitHubRepos
+              hasContent={hasComposerContent}
               onStageRepos={onStageRepos}
               placeholder="Ask a question or name a skill to learn"
             />
@@ -158,12 +179,12 @@ function ChatPromptInput({
                 onClick={onOpenSessionPanel}
                 variant="ghost"
               >
-                <PanelRightIcon className="size-4" />
+                <PanelRightIcon aria-hidden="true" className="size-4" />
                 <span>Files</span>
               </PromptInputButton>
             </PromptInputTools>
             <PromptInputSubmit
-              disabled={false}
+              disabled={!isStreaming && !hasComposerContent}
               onStop={onStop}
               status={status}
             />
