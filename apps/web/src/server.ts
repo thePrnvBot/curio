@@ -25,6 +25,9 @@ export default createServerEntry({
 
     return isApiRequest(request)
       ? response
-      : withCrossOriginIsolationHeaders(response);
+      : withCrossOriginIsolationHeaders(
+          response,
+          request.headers.get("user-agent")
+        );
   },
 });

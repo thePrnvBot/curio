@@ -6,6 +6,8 @@ import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import type { Plugin } from "vite";
 
+import { documentIsolationHeadersFor } from "./src/utils/security-headers.ts";
+
 const crossOriginIsolation = process.env.CURIO_CROSS_ORIGIN_ISOLATION !== "0";
 
 function crossOriginIsolationHeaders() {
@@ -16,8 +18,13 @@ function crossOriginIsolationHeaders() {
         const pathname = request.url ?? "/";
 
         if (crossOriginIsolation && !pathname.startsWith("/api/")) {
-          response.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
-          response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+          const headers = documentIsolationHeadersFor(
+            request.headers["user-agent"]
+          );
+
+          for (const [name, value] of Object.entries(headers)) {
+            response.setHeader(name, value);
+          }
         }
 
         next();

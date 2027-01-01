@@ -35,17 +35,46 @@ export const DOCUMENT_CONTENT_SECURITY_POLICY =
  * COOP + COEP pair that puts the top-level page into a cross-origin isolated
  * context. Isolation exposes `SharedArrayBuffer`, which ONNX Runtime needs for
  * multi-threaded WASM narration; without it `configureWasmBackend` clamps the
- * worker to a single thread. `credentialless` keeps third-party no-cors
- * embeds working without per-resource CORP headers.
+ * worker to a single thread.
+ *
+ * COEP credentialless is only applied to Chromium documents. Firefox supports
+ * the response header but not credentialless frames (`<iframe credentialless>`
+ * is Chromium-only), so a Firefox document with COEP blocks cross-origin
+ * embeds such as lesson videos with NS_ERROR_DOM_COEP_FAILED. Firefox and
+ * Safari still receive COOP; they simply run narration single-threaded.
  *
  * These are response headers (not meta tags) and must be present on the HTML
- * document. The server entry applies them to every Start response; a CDN that
- * serves prerendered HTML directly should mirror the same pair at the edge.
+ * document. The server entry applies them to Start responses; a CDN serving
+ * prerendered HTML should mirror the same User-Agent-gated pair at the edge.
  */
 export const CROSS_ORIGIN_ISOLATION_HEADERS = {
   "Cross-Origin-Embedder-Policy": "credentialless",
   "Cross-Origin-Opener-Policy": "same-origin",
 } satisfies Record<string, string>;
+
+const CROSS_ORIGIN_OPENER_HEADERS = {
+  "Cross-Origin-Opener-Policy": "same-origin",
+} satisfies Record<string, string>;
+
+/**
+ * Chromium is the only engine that currently implements credentialless frames,
+ * which exempt cross-origin iframes from COEP inheritance. Chrome, Edge, Brave,
+ * Opera and Android WebView all carry the Chrome/ token; Firefox, Safari and
+ * iOS WebKit browsers do not.
+ */
+export function supportsCredentiallessFrames(
+  userAgent: string | null | undefined
+) {
+  return /(?:Chrome|Chromium)\//iu.test(userAgent ?? "");
+}
+
+export function documentIsolationHeadersFor(
+  userAgent: string | null | undefined
+) {
+  return supportsCredentiallessFrames(userAgent)
+    ? CROSS_ORIGIN_ISOLATION_HEADERS
+    : CROSS_ORIGIN_OPENER_HEADERS;
+}
 
 /**
  * Minimal security headers applied to server route responses.
@@ -86,7 +115,13 @@ export function withSecurityHeaders(response: Response) {
   return cloneResponseWithHeaders(response, SECURITY_HEADERS);
 }
 
-/** Return a copy of `response` with the COOP/COEP isolation pair appended. */
-export function withCrossOriginIsolationHeaders(response: Response) {
-  return cloneResponseWithHeaders(response, CROSS_ORIGIN_ISOLATION_HEADERS);
+/** Return a copy of `response` with browser-compatible isolation headers. */
+export function withCrossOriginIsolationHeaders(
+  response: Response,
+  userAgent: string | null | undefined
+) {
+  return cloneResponseWithHeaders(
+    response,
+    documentIsolationHeadersFor(userAgent)
+  );
 }
