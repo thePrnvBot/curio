@@ -53,7 +53,7 @@ export function GuidedFigureStage(props: {
   return (
     <div className="flex flex-1 items-center justify-center">
       <iframe
-        className="bg-background h-[min(62vh,520px)] min-h-[320px] w-full rounded-xl border"
+        className="bg-background h-[min(62vh,520px)] min-h-[260px] w-full rounded-xl border sm:min-h-[320px]"
         onLoad={sendPose}
         ref={frameRef}
         sandbox="allow-scripts"

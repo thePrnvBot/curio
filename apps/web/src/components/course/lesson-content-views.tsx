@@ -1,12 +1,18 @@
 // oxlint-disable react/iframe-missing-sandbox -- the lesson video is a cross-origin YouTube frame, which requires allow-scripts + allow-same-origin to play and still cannot reach our origin
-import type { LessonContent } from "@curio/api/domain/course";
-import { MessageResponse } from "@/components/lazy-markdown";
+import type {
+  LessonContent,
+  VideoLessonContent,
+} from "@curio/api/domain/course";
 import { Button } from "@curio/ui/components/button";
 import { FlipCard } from "@curio/ui/components/micro/flip-card";
 import { CheckIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { MessageResponse } from "@/components/lazy-markdown";
+
 import { toEmbeddableVideo } from "./lesson-video";
+
+const CREDENTIALLESS_EMBED_PROPS = { credentialless: "" } as const;
 
 /** Why a lesson's content is missing, so the empty state tells the truth
  * instead of guessing at one explanation for every gap. */
@@ -25,15 +31,11 @@ export interface LessonEmptyState {
   readonly onRefresh?: () => void;
 }
 
-function LessonEmptyView({
-  emptyState,
-}: {
-  emptyState: LessonEmptyState;
-}) {
+function LessonEmptyView({ emptyState }: { emptyState: LessonEmptyState }) {
   if (emptyState.reason === "generating") {
     return (
       <div className="surface-card flex flex-col items-center gap-1.5 p-6 text-center">
-        <p className="flex items-center gap-2 font-medium">
+        <p className="flex items-center gap-2 text-base leading-snug font-medium tracking-tight">
           <span
             aria-hidden="true"
             className="bg-brand size-2 shrink-0 rounded-full motion-safe:animate-pulse"
@@ -51,20 +53,23 @@ function LessonEmptyView({
   if (emptyState.reason === "queue-failed") {
     return (
       <div className="surface-card flex flex-col items-center gap-1.5 p-6 text-center">
-        <p className="font-medium">Couldn&apos;t queue this lesson</p>
+        <p className="text-base leading-snug font-medium tracking-tight">
+          Couldn&apos;t queue this lesson
+        </p>
         <p className="text-muted-foreground text-sm">
           The Director didn&apos;t start writing it. Try queueing it again.
         </p>
-        <Button
-          className="mt-2"
-          onClick={() => {
-            emptyState.onRetryGeneration?.();
-          }}
-          size="sm"
-          variant="outline"
-        >
-          Try queueing again
-        </Button>
+        {emptyState.onRetryGeneration === undefined ? null : (
+          <Button
+            className="mt-2"
+            onClick={() => {
+              emptyState.onRetryGeneration?.();
+            }}
+            variant="outline"
+          >
+            Try queueing again
+          </Button>
+        )}
       </div>
     );
   }
@@ -72,21 +77,24 @@ function LessonEmptyView({
   if (emptyState.reason === "generation-failed") {
     return (
       <div className="surface-card flex flex-col items-center gap-1.5 p-6 text-center">
-        <p className="font-medium">Couldn&apos;t write this lesson</p>
+        <p className="text-base leading-snug font-medium tracking-tight">
+          Couldn&apos;t write this lesson
+        </p>
         <p className="text-muted-foreground text-sm">
           The Director ran into a problem while writing it. Try generating it
           again.
         </p>
-        <Button
-          className="mt-2"
-          onClick={() => {
-            emptyState.onRetryGeneration?.();
-          }}
-          size="sm"
-          variant="outline"
-        >
-          Try generating again
-        </Button>
+        {emptyState.onRetryGeneration === undefined ? null : (
+          <Button
+            className="mt-2"
+            onClick={() => {
+              emptyState.onRetryGeneration?.();
+            }}
+            variant="outline"
+          >
+            Try generating again
+          </Button>
+        )}
       </div>
     );
   }
@@ -94,28 +102,33 @@ function LessonEmptyView({
   if (emptyState.reason === "stalled") {
     return (
       <div className="surface-card flex flex-col items-center gap-1.5 p-6 text-center">
-        <p className="font-medium">Still generating — check back or refresh</p>
+        <p className="text-base leading-snug font-medium tracking-tight">
+          Still generating — check back or refresh
+        </p>
         <p className="text-muted-foreground text-sm">
           This lesson is taking longer than usual, so the page stopped checking
           automatically. Refresh to pick up the latest.
         </p>
-        <Button
-          className="mt-2"
-          onClick={() => {
-            emptyState.onRefresh?.();
-          }}
-          size="sm"
-          variant="outline"
-        >
-          Refresh now
-        </Button>
+        {emptyState.onRefresh === undefined ? null : (
+          <Button
+            className="mt-2"
+            onClick={() => {
+              emptyState.onRefresh?.();
+            }}
+            variant="outline"
+          >
+            Refresh now
+          </Button>
+        )}
       </div>
     );
   }
 
   return (
     <div className="surface-card p-6 text-center">
-      <p className="font-medium">This lesson has no content yet</p>
+      <p className="text-base leading-snug font-medium tracking-tight">
+        This lesson has no content yet
+      </p>
       <p className="text-muted-foreground mt-1 text-sm">
         It was created before the full course pages shipped. Ask the Director to
         rebuild it for finished content.
@@ -129,6 +142,17 @@ interface RecapQuestion {
   readonly explanation?: string | undefined;
   readonly options: readonly string[];
   readonly prompt: string;
+}
+
+function answerIndexFor(question: RecapQuestion) {
+  if (!Number.isFinite(question.answerIndex)) {
+    return 0;
+  }
+
+  return Math.min(
+    Math.max(Math.round(question.answerIndex), 0),
+    question.options.length - 1
+  );
 }
 
 const OPTION_BASE_CLASS =
@@ -160,15 +184,36 @@ function optionClass({
     : `${OPTION_BASE_CLASS} text-foreground hover:border-foreground/20 hover:bg-muted/50`;
 }
 
+function LessonContentNotice({
+  description,
+  title,
+}: {
+  readonly description: string;
+  readonly title: string;
+}) {
+  return (
+    <output className="surface-card block p-6 text-center">
+      <span className="block text-base leading-snug font-medium tracking-tight">
+        {title}
+      </span>
+      <span className="text-muted-foreground mt-1 block text-sm">
+        {description}
+      </span>
+    </output>
+  );
+}
+
 function recapStatusText({
   allAnswered,
   allCorrect,
+  answeredCount,
   checked,
   correctCount,
   questionCount,
 }: {
   allAnswered: boolean;
   allCorrect: boolean;
+  answeredCount: number;
   checked: boolean;
   correctCount: number;
   questionCount: number;
@@ -187,6 +232,10 @@ function recapStatusText({
     } answered - ready to check`;
   }
 
+  if (answeredCount > 0) {
+    return `${answeredCount} of ${questionCount} answered - pick an option for every question`;
+  }
+
   return "Pick an option for every question";
 }
 
@@ -197,6 +246,8 @@ function RecapExerciseView(props: { questions: readonly RecapQuestion[] }) {
 
   const [checked, setChecked] = useState(false);
   const focusSummaryRef = useRef(false);
+  const focusFirstQuestionRef = useRef(false);
+  const firstOptionRef = useRef<HTMLInputElement | null>(null);
   const statusTextRef = useRef<HTMLOutputElement | null>(null);
 
   useEffect(() => {
@@ -204,31 +255,39 @@ function RecapExerciseView(props: { questions: readonly RecapQuestion[] }) {
       focusSummaryRef.current = false;
       statusTextRef.current?.focus();
     }
+
+    if (!checked && focusFirstQuestionRef.current) {
+      focusFirstQuestionRef.current = false;
+      firstOptionRef.current?.focus();
+    }
   }, [checked]);
 
-  let allAnswered = true;
+  const questions = props.questions.filter(
+    (question) => question.options.length > 0
+  );
 
-  for (
-    let questionIndex = 0;
-    questionIndex < props.questions.length;
-    questionIndex += 1
-  ) {
-    if (pickedOptions[questionIndex] === undefined) {
-      allAnswered = false;
-      break;
+  let answeredCount = 0;
+
+  for (const [questionIndex] of questions.entries()) {
+    if (pickedOptions[questionIndex] !== undefined) {
+      answeredCount += 1;
     }
   }
 
+  const allAnswered =
+    questions.length > 0 && answeredCount === questions.length;
+
   const correctCount = checked
-    ? props.questions.filter(
+    ? questions.filter(
         (question, questionIndex) =>
-          pickedOptions[questionIndex] === question.answerIndex
+          pickedOptions[questionIndex] === answerIndexFor(question)
       ).length
     : 0;
 
-  const allCorrect = checked && correctCount === props.questions.length;
+  const allCorrect = checked && correctCount === questions.length;
 
   function resetAnswers() {
+    focusFirstQuestionRef.current = true;
     setPickedOptions({});
     setChecked(false);
   }
@@ -236,16 +295,32 @@ function RecapExerciseView(props: { questions: readonly RecapQuestion[] }) {
   const statusText = recapStatusText({
     allAnswered,
     allCorrect,
+    answeredCount,
     checked,
     correctCount,
-    questionCount: props.questions.length,
+    questionCount: questions.length,
   });
+
+  if (questions.length === 0) {
+    return (
+      <LessonContentNotice
+        description={
+          props.questions.length === 0
+            ? "The Director didn't include any recap questions in this lesson."
+            : "The recap questions don't include any answer options yet."
+        }
+        title="No recap questions yet"
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">
-      {props.questions.map((question, questionIndex) => {
+      {questions.map((question, questionIndex) => {
         const pickedOption = pickedOptions[questionIndex];
-        const isPickedCorrect = pickedOption === question.answerIndex;
+        const answerIndex = answerIndexFor(question);
+        const isPickedCorrect = pickedOption === answerIndex;
+        const explanation = question.explanation?.trim() ?? "";
 
         return (
           <section
@@ -255,7 +330,7 @@ function RecapExerciseView(props: { questions: readonly RecapQuestion[] }) {
           >
             <div className="flex items-start justify-between gap-3">
               <p
-                className="min-w-0 flex-1 text-sm font-medium wrap-anywhere"
+                className="min-w-0 flex-1 text-base leading-snug font-medium wrap-anywhere"
                 id={`recap-question-${questionIndex}`}
               >
                 <span className="text-muted-foreground mr-2">
@@ -284,7 +359,7 @@ function RecapExerciseView(props: { questions: readonly RecapQuestion[] }) {
                   className={`${optionClass({
                     checked,
                     isPicked: pickedOption === optionIndex,
-                    isAnswer: optionIndex === question.answerIndex,
+                    isAnswer: optionIndex === answerIndex,
                   })} focus-within:ring-ring focus-within:ring-2 focus-within:outline-none`}
                   key={`${question.prompt}-option-${optionIndex}`}
                 >
@@ -299,12 +374,17 @@ function RecapExerciseView(props: { questions: readonly RecapQuestion[] }) {
                         [questionIndex]: optionIndex,
                       });
                     }}
+                    ref={
+                      questionIndex === 0 && optionIndex === 0
+                        ? firstOptionRef
+                        : undefined
+                    }
                     type="radio"
                   />
                   <span className="min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap">
                     {option}
                   </span>
-                  {checked && optionIndex === question.answerIndex && (
+                  {checked && optionIndex === answerIndex && (
                     <span className="text-muted-foreground shrink-0 pt-0.5 text-xs font-medium">
                       correct
                     </span>
@@ -321,15 +401,13 @@ function RecapExerciseView(props: { questions: readonly RecapQuestion[] }) {
             </div>
             {checked && pickedOption !== undefined && !isPickedCorrect && (
               <div className="border-destructive/30 bg-destructive/5 mt-3 rounded-lg border-l-3 px-3.5 py-2.5">
-                <p className="text-destructive text-xs font-semibold">
-                  {question.explanation !== undefined &&
-                  question.explanation.length > 0
-                    ? "Why not"
-                    : "Not quite"}
+                <p className="text-destructive text-sm font-semibold">
+                  {explanation.length > 0 ? "Why not" : "Not quite"}
                 </p>
-                <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed wrap-anywhere">
-                  {question.explanation ??
-                    "Revisit the lesson above and try a fresh take."}
+                <p className="text-muted-foreground mt-0.5 text-sm leading-relaxed wrap-anywhere">
+                  {explanation.length > 0
+                    ? explanation
+                    : "Revisit the lesson above and try a fresh take."}
                 </p>
               </div>
             )}
@@ -337,9 +415,9 @@ function RecapExerciseView(props: { questions: readonly RecapQuestion[] }) {
         );
       })}
 
-      <div className="mt-3 flex items-center justify-between gap-4">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-4">
         <output
-          className="text-muted-foreground focus-visible:ring-ring rounded-sm text-xs focus-visible:ring-2 focus-visible:outline-none"
+          className={`${allCorrect ? "text-brand" : "text-muted-foreground"} focus-visible:ring-ring rounded-sm text-sm focus-visible:ring-2 focus-visible:outline-none`}
           ref={statusTextRef}
           tabIndex={-1}
         >
@@ -347,7 +425,7 @@ function RecapExerciseView(props: { questions: readonly RecapQuestion[] }) {
         </output>
         <div className="flex items-center gap-2">
           {checked && !allCorrect ? (
-            <Button onClick={resetAnswers} size="sm" variant="outline">
+            <Button onClick={resetAnswers} variant="outline">
               Try again
             </Button>
           ) : null}
@@ -358,13 +436,76 @@ function RecapExerciseView(props: { questions: readonly RecapQuestion[] }) {
                 focusSummaryRef.current = true;
                 setChecked(true);
               }}
-              size="sm"
             >
               Check answers
             </Button>
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function VideoLessonView({ content }: { content: VideoLessonContent }) {
+  const videoUrl = content.videoUrl?.trim() ?? "";
+  const hasMissingVideo = videoUrl === "";
+  const video = hasMissingVideo ? null : toEmbeddableVideo(videoUrl);
+  const hasUnplayableVideo = !hasMissingVideo && video === null;
+  const hasNotes = content.body.trim() !== "";
+
+  return (
+    <div className="space-y-6">
+      {video?.kind === "file" && (
+        <video
+          className="bg-muted aspect-video w-full rounded-xl border"
+          controls
+          playsInline
+          preload="metadata"
+          src={video.url}
+        >
+          <track kind="captions" />
+          Your browser can’t play this video.
+        </video>
+      )}
+      {video?.kind === "iframe" && (
+        <iframe
+          {...CREDENTIALLESS_EMBED_PROPS}
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          allowFullScreen
+          className="aspect-video w-full rounded-xl border"
+          referrerPolicy="strict-origin-when-cross-origin"
+          sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+          src={video.url}
+          title="Lesson video"
+        />
+      )}
+      {hasMissingVideo && (
+        <LessonContentNotice
+          description={
+            hasNotes
+              ? "The Director didn't attach a video to this lesson. The notes below still cover the topic."
+              : "The Director didn't attach a video to this lesson."
+          }
+          title="No video in this lesson"
+        />
+      )}
+      {hasUnplayableVideo && (
+        <div className="surface-card p-6 text-center" role="alert">
+          <p className="text-base leading-snug font-medium tracking-tight">
+            This video can’t be played
+          </p>
+          <p className="text-muted-foreground mt-1 text-sm">
+            {hasNotes
+              ? "The lesson links to a video that isn’t embeddable. The notes below are still available."
+              : "The lesson links to a video that isn’t embeddable."}
+          </p>
+        </div>
+      )}
+      {hasNotes ? (
+        <div className="text-base leading-7 [&_p]:my-4">
+          <MessageResponse>{content.body}</MessageResponse>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -399,15 +540,24 @@ export function LessonContentView(props: {
     case "animation": {
       return (
         <div className="space-y-6">
-          <div className="text-base leading-7 [&_p]:my-4">
-            <MessageResponse>{content.body}</MessageResponse>
-          </div>
-          <iframe
-            className="lesson-animation-frame bg-background w-full rounded-xl border"
-            sandbox="allow-scripts allow-forms"
-            srcDoc={content.html}
-            title="Interactive animation"
-          />
+          {content.body.trim() === "" ? null : (
+            <div className="text-base leading-7 [&_p]:my-4">
+              <MessageResponse>{content.body}</MessageResponse>
+            </div>
+          )}
+          {content.html.trim() === "" ? (
+            <LessonContentNotice
+              description="The animation for this lesson didn't render any content."
+              title="This animation is unavailable"
+            />
+          ) : (
+            <iframe
+              className="lesson-animation-frame bg-background max-h-[70vh] w-full rounded-xl border"
+              sandbox="allow-scripts allow-forms"
+              srcDoc={content.html}
+              title="Interactive animation"
+            />
+          )}
         </div>
       );
     }
@@ -415,35 +565,46 @@ export function LessonContentView(props: {
     case "cards": {
       return (
         <div className="space-y-6">
-          {content.body !== undefined && (
+          {content.body !== undefined && content.body.trim() !== "" && (
             <div className="text-base leading-7 [&_p]:my-4">
               <MessageResponse>{content.body}</MessageResponse>
             </div>
           )}
-          <div className="grid gap-4 sm:grid-cols-2">
-            {content.cards.map((card) => (
-              <FlipCard
-                back={
-                  <>
-                    <p className="text-sm font-medium">{card.title}</p>
-                    <div className="text-muted-foreground mt-2 text-sm leading-6">
-                      <MessageResponse>{card.body}</MessageResponse>
+          {content.cards.length === 0 ? (
+            <LessonContentNotice
+              description="The Director didn't include any cards in this lesson."
+              title="No cards yet"
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {content.cards.map((card, cardIndex) => (
+                <FlipCard
+                  back={
+                    <>
+                      <p className="text-base leading-snug font-medium tracking-tight wrap-anywhere md:text-lg">
+                        {card.title}
+                      </p>
+                      <div className="text-muted-foreground mt-2 text-sm leading-6">
+                        <MessageResponse>{card.body}</MessageResponse>
+                      </div>
+                    </>
+                  }
+                  front={
+                    <div className="flex h-full min-w-0 flex-col">
+                      <p className="text-base leading-snug font-medium tracking-tight wrap-anywhere md:text-lg">
+                        {card.title}
+                      </p>
+                      <p className="text-muted-foreground mt-2 text-sm leading-6">
+                        Use the button below to reveal the explanation.
+                      </p>
                     </div>
-                  </>
-                }
-                front={
-                  <div className="flex h-full flex-col">
-                    <p className="text-sm font-medium">{card.title}</p>
-                    <p className="text-muted-foreground mt-2 text-xs">
-                      Tap to reveal the explanation
-                    </p>
-                  </div>
-                }
-                key={card.title}
-                label={card.title}
-              />
-            ))}
-          </div>
+                  }
+                  key={`${card.title}-${cardIndex}`}
+                  label={card.title}
+                />
+              ))}
+            </div>
+          )}
         </div>
       );
     }
@@ -453,47 +614,25 @@ export function LessonContentView(props: {
     }
 
     case "video": {
-      const video =
-        content.videoUrl === undefined
-          ? null
-          : toEmbeddableVideo(content.videoUrl);
-
-      return (
-        <div className="space-y-6">
-          {video?.kind === "file" && (
-            <video
-              className="bg-muted aspect-video w-full rounded-xl border"
-              controls
-              preload="metadata"
-              src={video.url}
-            >
-              <track kind="captions" />
-            </video>
-          )}
-          {video?.kind === "iframe" && (
-            <iframe
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-              allowFullScreen
-              className="aspect-video w-full rounded-xl border"
-              referrerPolicy="strict-origin-when-cross-origin"
-              sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
-              src={video.url}
-              title="Lesson video"
-            />
-          )}
-          <div className="text-base leading-7 [&_p]:my-4">
-            <MessageResponse>{content.body}</MessageResponse>
-          </div>
-        </div>
-      );
+      return <VideoLessonView content={content} />;
     }
 
     case "guided-explanation": {
-      return null;
+      return (
+        <LessonContentNotice
+          description="This guided explanation couldn't be opened in the player."
+          title="This explanation is unavailable"
+        />
+      );
     }
 
     default: {
-      return null;
+      return (
+        <LessonContentNotice
+          description="This lesson uses a format that isn’t supported in the app yet."
+          title="This lesson format isn’t available"
+        />
+      );
     }
   }
 }

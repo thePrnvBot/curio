@@ -30,8 +30,13 @@ export function CollapsedCourseRail({
 }) {
   const [isOutlinePopoverOpen, setIsOutlinePopoverOpen] = useState(false);
   const collapsedRailRef = useRef<HTMLDivElement | null>(null);
+  const expandButtonRef = useRef<HTMLButtonElement | null>(null);
   const outlinePopoverRef = useRef<HTMLDialogElement | null>(null);
   const outlineTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    expandButtonRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     function onPointerDown(event: PointerEvent) {
@@ -68,6 +73,7 @@ export function CollapsedCourseRail({
 
   function goToLessonFromPopover(nextLessonId: string | null) {
     setIsOutlinePopoverOpen(false);
+    outlineTriggerRef.current?.focus();
     goToLesson(nextLessonId);
   }
 
@@ -99,6 +105,7 @@ export function CollapsedCourseRail({
           setIsOutlinePopoverOpen(false);
           onExpand();
         }}
+        ref={expandButtonRef}
         size="icon-sm"
         title="Expand course outline"
         variant="ghost"
@@ -114,7 +121,7 @@ export function CollapsedCourseRail({
           ref={outlinePopoverRef}
           tabIndex={-1}
         >
-          <p className="px-2 pb-0.5 text-sm leading-snug font-semibold">
+          <p className="px-2 pb-0.5 text-lg leading-snug font-semibold tracking-tight wrap-anywhere">
             {course.title}
           </p>
           <p className="text-muted-foreground px-2 pb-2 text-xs">

@@ -16,12 +16,12 @@ import { activeNarrationPosition } from "./guided-explanation-words";
 
 function transcriptSentenceClass(isPast: boolean, isActive: boolean) {
   if (isActive) {
-    return "text-foreground cursor-pointer [box-decoration-break:clone] transition-colors duration-200";
+    return "text-foreground wrap-anywhere cursor-pointer [box-decoration-break:clone] transition-colors duration-200";
   }
 
   return isPast
-    ? "text-foreground/70 cursor-pointer [box-decoration-break:clone] transition-colors duration-200 hover:text-foreground/90"
-    : "text-foreground/45 cursor-pointer [box-decoration-break:clone] transition-colors duration-200 hover:text-foreground/70";
+    ? "text-foreground/70 wrap-anywhere cursor-pointer [box-decoration-break:clone] transition-colors duration-200 hover:text-foreground/90"
+    : "text-foreground/60 wrap-anywhere cursor-pointer [box-decoration-break:clone] transition-colors duration-200 hover:text-foreground/80";
 }
 
 const ACTIVE_TRANSCRIPT_WORD_CLASS =
@@ -128,10 +128,19 @@ export function GuidedTranscript({
     settledSentenceIndex,
   });
 
-  const activeSentenceIndex = Math.min(
-    sentenceOffset + (activePosition?.sentenceIndex ?? 0),
-    Math.max(transcriptSentences.length - 1, 0)
-  );
+  const stepHasNarration =
+    (transcriptModel.wordsByStep[stepIndex]?.length ?? 0) > 0;
+
+  const activeSentenceIndex = stepHasNarration
+    ? Math.min(
+        sentenceOffset + (activePosition?.sentenceIndex ?? 0),
+        Math.max(transcriptSentences.length - 1, 0)
+      )
+    : -1;
+
+  const pastSentenceBoundary = stepHasNarration
+    ? Math.max(activeSentenceIndex, 0)
+    : Math.min(sentenceOffset, transcriptSentences.length);
 
   const activeWordIndex =
     (transcriptSentences[activeSentenceIndex]?.startWordIndex ?? 0) +
@@ -153,22 +162,59 @@ export function GuidedTranscript({
   const previousModule = transcriptModules[activeModuleIndex - 1];
   const nextModule = transcriptModules[activeModuleIndex + 1];
 
-  useEffect(() => {
-    transcriptRef.current
-      ?.querySelector(`[data-transcript-sentence="${activeSentenceIndex}"]`)
-      ?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [activeSentenceIndex]);
+  const lastModuleIndexRef = useRef(activeModuleIndex);
 
   useEffect(() => {
-    transcriptRef.current?.scrollTo({ top: 0 });
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- activeModuleIndex exists to lash the scroll reset to module changes
-  }, [activeModuleIndex]);
+    const container = transcriptRef.current;
+
+    if (container === null) {
+      return;
+    }
+
+    const moduleChanged = lastModuleIndexRef.current !== activeModuleIndex;
+    lastModuleIndexRef.current = activeModuleIndex;
+
+    const sentenceElement =
+      activeSentenceIndex < 0
+        ? null
+        : container.querySelector<HTMLElement>(
+            `[data-transcript-sentence="${activeSentenceIndex}"]`
+          );
+
+    if (sentenceElement === null) {
+      if (moduleChanged) {
+        container.scrollTo({ top: 0 });
+      }
+
+      return;
+    }
+
+    const containerRect = container.getBoundingClientRect();
+    const sentenceRect = sentenceElement.getBoundingClientRect();
+
+    const targetTop =
+      container.scrollTop +
+      (sentenceRect.top - containerRect.top) -
+      container.clientHeight / 2 +
+      sentenceRect.height / 2;
+
+    const prefersReducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+
+    container.scrollTo({
+      behavior: prefersReducedMotion ? "auto" : "smooth",
+      top: targetTop,
+    });
+  }, [activeModuleIndex, activeSentenceIndex]);
 
   return (
-    <aside className="border-border/70 w-full shrink-0 border-b lg:h-full lg:min-h-0 lg:w-[360px] lg:overflow-hidden lg:border-r lg:border-b-0">
-      <div className="flex h-full flex-col">
+    <aside className="border-border/70 flex max-h-[45vh] w-full min-w-0 shrink-0 flex-col border-b lg:h-full lg:max-h-none lg:min-h-0 lg:w-[360px] lg:overflow-hidden lg:border-r lg:border-b-0">
+      <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center justify-between gap-3 px-6 pt-4">
-          <p className="section-label">Transcript</p>
+          <p className="text-base leading-snug font-medium tracking-tight">
+            Transcript
+          </p>
           {transcriptModules.length > 1 ? (
             <p className="text-muted-foreground font-mono text-xs tabular-nums">
               {`${activeModuleIndex + 1}/${transcriptModules.length}`}
@@ -179,29 +225,35 @@ export function GuidedTranscript({
           className="min-h-0 flex-1 overflow-y-auto overscroll-none px-6 pt-3 pb-6"
           ref={transcriptRef}
         >
-          <p className="text-base leading-7">
-            {transcriptSentences.map((sentence, index) => {
-              if (
-                sentence.stepIndex < activeModule.startStep ||
-                sentence.stepIndex >= activeModule.endStep
-              ) {
-                return null;
-              }
+          <p className="text-sm leading-6">
+            {transcriptSentences.length === 0 ? (
+              <span className="text-muted-foreground text-sm">
+                No transcript is available for this explanation.
+              </span>
+            ) : (
+              transcriptSentences.map((sentence, index) => {
+                if (
+                  sentence.stepIndex < activeModule.startStep ||
+                  sentence.stepIndex >= activeModule.endStep
+                ) {
+                  return null;
+                }
 
-              const isActive = activeSentenceIndex === index;
+                const isActive = activeSentenceIndex === index;
 
-              return (
-                <TranscriptSentenceButton
-                  activeWordIndex={isActive ? activeWordIndex : null}
-                  goToStep={goToStep}
-                  isActive={isActive}
-                  isPast={index < activeSentenceIndex}
-                  key={sentence.startWordIndex}
-                  sentence={sentence}
-                  sentenceRefIndex={index}
-                />
-              );
-            })}
+                return (
+                  <TranscriptSentenceButton
+                    activeWordIndex={isActive ? activeWordIndex : null}
+                    goToStep={goToStep}
+                    isActive={isActive}
+                    isPast={index < pastSentenceBoundary}
+                    key={sentence.startWordIndex}
+                    sentence={sentence}
+                    sentenceRefIndex={index}
+                  />
+                );
+              })
+            )}
           </p>
         </div>
         {transcriptModules.length > 1 ? (
@@ -209,7 +261,7 @@ export function GuidedTranscript({
             <div className="flex items-center justify-center gap-2">
               <button
                 aria-label="Previous sub-lesson"
-                className="bg-background text-muted-foreground hover:text-foreground hover:border-ring disabled:hover:text-muted-foreground flex size-7 items-center justify-center rounded-full border transition-colors disabled:opacity-40"
+                className="bg-background text-muted-foreground hover:text-foreground hover:border-ring focus-visible:ring-ring disabled:hover:text-muted-foreground flex size-7 items-center justify-center rounded-full border transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:opacity-40"
                 disabled={previousModule === undefined}
                 onClick={() => {
                   if (previousModule !== undefined) {
@@ -222,7 +274,7 @@ export function GuidedTranscript({
               </button>
               <button
                 aria-label="Next sub-lesson"
-                className="bg-background text-muted-foreground hover:text-foreground hover:border-ring disabled:hover:text-muted-foreground flex size-7 items-center justify-center rounded-full border transition-colors disabled:opacity-40"
+                className="bg-background text-muted-foreground hover:text-foreground hover:border-ring focus-visible:ring-ring disabled:hover:text-muted-foreground flex size-7 items-center justify-center rounded-full border transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:opacity-40"
                 disabled={nextModule === undefined}
                 onClick={() => {
                   if (nextModule !== undefined) {

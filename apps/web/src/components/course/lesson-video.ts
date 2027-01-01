@@ -18,9 +18,9 @@ function safeUrl(candidate: string) {
  * to the original URL in an iframe; non-http(s) and unparseable values are
  * rejected so the lesson never renders a `javascript:` frame.
  */
-export const toEmbeddableVideo: (
-  videoUrl: string
-) => EmbeddableVideo | null = (videoUrl) => {
+export const toEmbeddableVideo: (videoUrl: string) => EmbeddableVideo | null = (
+  videoUrl
+) => {
   const parsed = safeUrl(videoUrl);
 
   if (parsed === null || !["http:", "https:"].includes(parsed.protocol)) {
@@ -47,8 +47,8 @@ export const toEmbeddableVideo: (
   if (host === "youtube.com" || host === "m.youtube.com") {
     const videoId =
       parsed.searchParams.get("v") ??
-      (/^\/(?:embed|shorts)\/(?<videoId>[^/?#]+)/u.exec(parsed.pathname))?.groups
-        ?.videoId;
+      /^\/(?:embed|live|shorts)\/(?<videoId>[^/?#]+)/u.exec(parsed.pathname)
+        ?.groups?.videoId;
 
     return videoId === undefined || videoId === null || videoId === ""
       ? null
@@ -59,8 +59,8 @@ export const toEmbeddableVideo: (
   }
 
   if (host === "vimeo.com") {
-    const videoId =
-      (/^\/(?<videoId>\d+)/u.exec(parsed.pathname))?.groups?.videoId;
+    const videoId = /^\/(?<videoId>\d+)/u.exec(parsed.pathname)?.groups
+      ?.videoId;
 
     return videoId === undefined
       ? null

@@ -1,4 +1,3 @@
-
 const MIN_WORD_WEIGHT = 1;
 
 const SPEAK_BASE_WEIGHT = 1;

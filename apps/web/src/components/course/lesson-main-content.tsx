@@ -1,6 +1,7 @@
 import type { CourseLessonKind, LessonContent } from "@curio/api/domain/course";
 import { Button } from "@curio/ui/components/button";
 import { LoaderCircleIcon } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 import { LessonContentSkeleton } from "@/components/course/course-page-skeletons";
 import { GuidedExplanationPlayer } from "@/components/course/guided-explanation-player";
@@ -28,6 +29,7 @@ export function LessonMainContent({
   lessonData,
   lessonIsError,
   lessonIsPending,
+  lessonIsRetrying,
   nextLesson,
   onRefreshCourse,
   onRetryLesson,
@@ -40,42 +42,38 @@ export function LessonMainContent({
   lessonData: LessonData | undefined;
   lessonIsError: boolean;
   lessonIsPending: boolean;
+  lessonIsRetrying: boolean;
   nextLesson: LessonLike | undefined;
   onRefreshCourse: () => void;
   onRetryLesson: () => void;
   selectedLessonId: string | null;
 }) {
-  if (lessonIsError) {
-    return (
-      <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
-        <p className="text-sm font-medium">Could not load this lesson</p>
-        <p className="text-muted-foreground text-xs">
-          The lesson may still be generating. Try again in a moment.
-        </p>
-        <button
-          className="border-border hover:bg-muted focus-visible:ring-ring rounded-md border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
-          onClick={onRetryLesson}
-          type="button"
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
+  const retryButtonRef = useRef<HTMLButtonElement | null>(null);
+  const wasRetryingRef = useRef(lessonIsRetrying);
+
+  useEffect(() => {
+    if (wasRetryingRef.current && !lessonIsRetrying) {
+      retryButtonRef.current?.focus();
+    }
+
+    wasRetryingRef.current = lessonIsRetrying;
+  }, [lessonIsRetrying]);
 
   if (selectedLessonId === null) {
     if (coursePollStalled) {
       return (
-        <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
-          <p className="text-sm font-medium">No lessons have arrived yet</p>
-          <p className="text-muted-foreground text-xs">
+        <output className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
+          <p className="text-base leading-snug font-medium">
+            No lessons have arrived yet
+          </p>
+          <p className="text-muted-foreground text-sm">
             Automatic checking has stopped. Refresh to look for newly generated
             lessons.
           </p>
-          <Button onClick={onRefreshCourse} size="sm" variant="outline">
+          <Button onClick={onRefreshCourse} variant="outline">
             Refresh now
           </Button>
-        </div>
+        </output>
       );
     }
 
@@ -83,13 +81,40 @@ export function LessonMainContent({
       <output className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
         <LoaderCircleIcon
           aria-hidden="true"
-          className="text-muted-foreground size-5 animate-spin"
+          className="text-muted-foreground size-5 motion-safe:animate-spin"
         />
-        <p className="text-sm font-medium">Lessons are being prepared</p>
-        <p className="text-muted-foreground text-xs">
+        <p className="text-base leading-snug font-medium">
+          Lessons are being prepared
+        </p>
+        <p className="text-muted-foreground text-sm">
           The Director is filling this course. It will appear here shortly.
         </p>
       </output>
+    );
+  }
+
+  if (lessonData === undefined && lessonIsError) {
+    return (
+      <div
+        className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center"
+        role="alert"
+      >
+        <p className="text-base leading-snug font-medium">
+          Could not load this lesson
+        </p>
+        <p className="text-muted-foreground text-sm">
+          The lesson may still be generating. Try again in a moment.
+        </p>
+        <Button
+          aria-busy={lessonIsRetrying}
+          disabled={lessonIsRetrying}
+          onClick={onRetryLesson}
+          ref={retryButtonRef}
+          variant="outline"
+        >
+          {lessonIsRetrying ? "Retrying…" : "Retry"}
+        </Button>
+      </div>
     );
   }
 
@@ -102,7 +127,6 @@ export function LessonMainContent({
   }
 
   if (
-    lessonData.kind === "guided-explanation" &&
     lessonData.content !== null &&
     lessonData.content.kind === "guided-explanation"
   ) {
@@ -130,7 +154,7 @@ export function LessonMainContent({
           <p className="section-label mb-2.5">
             {lessonKindLabel(lessonData.kind)} · Lesson {lessonData.position}
           </p>
-          <h2 className="text-3xl leading-tight font-semibold text-balance">
+          <h2 className="text-3xl leading-tight font-medium tracking-tight text-balance wrap-anywhere sm:text-4xl">
             {lessonData.title}
           </h2>
         </header>

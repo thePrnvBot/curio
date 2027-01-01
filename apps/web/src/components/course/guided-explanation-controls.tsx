@@ -17,18 +17,16 @@ import {
   playbackControlKind,
   playbackControlLabel,
 } from "./guided-explanation-playback";
-import {
-  useStepProgress,
-} from "./guided-explanation-progress";
+import { useStepProgress } from "./guided-explanation-progress";
 import type { StepProgressStore } from "./guided-explanation-progress";
 import { GuidedUpNext } from "./guided-explanation-up-next";
 
-function playbackStatusLabel(isPlaying: boolean, isLastStep: boolean) {
-  if (isPlaying) {
+function playbackStatusLabel(control: ReturnType<typeof playbackControlKind>) {
+  if (control === "playing") {
     return "Playing";
   }
 
-  if (isLastStep) {
+  if (control === "finished") {
     return "Complete";
   }
 
@@ -134,7 +132,12 @@ export function GuidedPlayerControls({
     [steps]
   );
 
-  const playbackControl = playbackControlKind({ isLastStep, isPlaying });
+  const playbackControl = playbackControlKind({
+    isLastStep,
+    isPlaying,
+    stepProgress: progressStore.getSnapshot(),
+  });
+
   let signalState: "idle" | "listening" | "speaking" | "thinking" = "speaking";
 
   if (!isPlaying) {
@@ -157,14 +160,10 @@ export function GuidedPlayerControls({
             steps={chapterSteps}
           />
         </div>
-        <div className="mx-auto mt-3 flex w-full max-w-5xl items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+        <div className="mx-auto mt-3 flex w-full max-w-5xl flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             {playbackControl === "finished" ? (
-              <Button
-                aria-label="Replay explanation"
-                onClick={onReplay}
-                size="sm"
-              >
+              <Button aria-label="Replay explanation" onClick={onReplay}>
                 <RotateCcwIcon className="size-4" aria-hidden="true" />
                 <span>{playbackControlLabel(playbackControl)}</span>
               </Button>
@@ -208,9 +207,9 @@ export function GuidedPlayerControls({
             >
               <SkipForwardIcon className="size-4" aria-hidden="true" />
             </Button>
-            <span className="text-muted-foreground flex items-center gap-1.5 text-xs tabular-nums">
+            <span className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-1.5 text-xs tabular-nums">
               <SignalOrb state={signalState} />
-              {playbackStatusLabel(isPlaying, isLastStep)} · {stepIndex + 1}/
+              {playbackStatusLabel(playbackControl)} · {stepIndex + 1}/
               {steps.length}
               {voicePreferencesEnabled ? (
                 <>

@@ -1,4 +1,3 @@
-
 /** Fast cadence while lessons are actively landing. */
 export const COURSE_POLL_INTERVAL_MS = 2500;
 

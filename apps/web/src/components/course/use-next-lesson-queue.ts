@@ -21,12 +21,55 @@ export function useNextLessonQueue({
   const trpc = useTRPC();
   const queryClient = useQueryClient();
 
-  const [openLessonQueue, setOpenLessonQueue] = useState<OpenLessonQueueState>({
-    kind: "attempting",
+  const [openLessonState, setOpenLessonState] = useState<{
+    readonly lessonId: string | null;
+    readonly queue: OpenLessonQueueState;
+  }>({
+    lessonId: null,
+    queue: { kind: "attempting" },
   });
+
+  const setOpenLessonQueue = useCallback(
+    (lessonId: string | null, queue: OpenLessonQueueState) => {
+      setOpenLessonState({ lessonId, queue });
+    },
+    []
+  );
 
   const scheduleNextLesson = useMutation(
     trpc.courses.scheduleNextLessonModule.mutationOptions()
+  );
+
+  const refreshLessonGeneration = useCallback(
+    (lessonId: string) => {
+      queryClient.setQueryData(
+        trpc.courses.get.queryKey({ courseId }),
+        (current) =>
+          current === undefined
+            ? current
+            : {
+                ...current,
+                sections: current.sections.map((section) => ({
+                  ...section,
+                  lessons: section.lessons.map((lesson) =>
+                    lesson.id === lessonId && lesson.generationFailed
+                      ? { ...lesson, generationFailed: false }
+                      : lesson
+                  ),
+                })),
+              }
+      );
+      void queryClient.invalidateQueries({
+        queryKey: trpc.courses.get.queryKey({ courseId }),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.courses.getLesson.queryKey({
+          courseId,
+          lessonId,
+        }),
+      });
+    },
+    [courseId, queryClient, trpc]
   );
 
   const openedLessonTriggerRef = useRef<string | null>(null);
@@ -43,7 +86,7 @@ export function useNextLessonQueue({
     async (lessonId: string) => {
       const requestEpoch = scheduleRequestEpochRef.current + 1;
       scheduleRequestEpochRef.current = requestEpoch;
-      setOpenLessonQueue({ kind: "attempting" });
+      setOpenLessonQueue(lessonId, { kind: "attempting" });
 
       try {
         const outcome = await scheduleNextLesson.mutateAsync({
@@ -57,53 +100,28 @@ export function useNextLessonQueue({
 
         switch (outcome.kind) {
           case "scheduled": {
-            setOpenLessonQueue({ kind: "generating" });
+            setOpenLessonQueue(lessonId, { kind: "generating" });
             scheduledLessonRef.current = {
               lessonId: outcome.lessonId,
               title: outcome.title,
             };
-            queryClient.setQueryData(
-              trpc.courses.get.queryKey({ courseId }),
-              (current) =>
-                current === undefined
-                  ? current
-                  : {
-                      ...current,
-                      sections: current.sections.map((section) => ({
-                        ...section,
-                        lessons: section.lessons.map((lesson) =>
-                          lesson.id === outcome.lessonId &&
-                          lesson.generationFailed
-                            ? { ...lesson, generationFailed: false }
-                            : lesson
-                        ),
-                      })),
-                    }
-            );
-            void queryClient.invalidateQueries({
-              queryKey: trpc.courses.get.queryKey({ courseId }),
-            });
-            void queryClient.invalidateQueries({
-              queryKey: trpc.courses.getLesson.queryKey({
-                courseId,
-                lessonId: outcome.lessonId,
-              }),
-            });
+            refreshLessonGeneration(outcome.lessonId);
             break;
           }
 
           case "already-generating": {
-            setOpenLessonQueue({ kind: "generating" });
+            setOpenLessonQueue(lessonId, { kind: "generating" });
+            refreshLessonGeneration(lessonId);
             break;
           }
 
           case "already-filled": {
-            setOpenLessonQueue({ kind: "generating" });
+            setOpenLessonQueue(lessonId, { kind: "generating" });
             break;
           }
 
           case "nothing-ahead": {
-            setOpenLessonQueue({ kind: "not-generating" });
+            setOpenLessonQueue(lessonId, { kind: "not-generating" });
             break;
           }
 
@@ -116,11 +134,11 @@ export function useNextLessonQueue({
           return;
         }
 
-        setOpenLessonQueue({ kind: "queue-failed" });
+        setOpenLessonQueue(lessonId, { kind: "queue-failed" });
         toast.error("Couldn't queue the next lesson");
       }
     },
-    [courseId, queryClient, scheduleNextLesson, trpc]
+    [courseId, refreshLessonGeneration, scheduleNextLesson, setOpenLessonQueue]
   );
 
   useEffect(() => {
@@ -154,7 +172,11 @@ export function useNextLessonQueue({
 
     if (targetLesson?.hasContent === true) {
       scheduledLessonRef.current = null;
-      toast.success(`Next lesson ready — ${scheduledLesson.title}`);
+      toast.success(
+        scheduledLesson.lessonId === selectedLessonId
+          ? `Lesson ready — ${scheduledLesson.title}`
+          : `Next lesson ready — ${scheduledLesson.title}`
+      );
       void queryClient.invalidateQueries({
         queryKey: trpc.courses.getLesson.queryKey({
           courseId,
@@ -182,6 +204,11 @@ export function useNextLessonQueue({
     selectedLessonId,
     trpc,
   ]);
+
+  const openLessonQueue: OpenLessonQueueState =
+    openLessonState.lessonId === selectedLessonId
+      ? openLessonState.queue
+      : { kind: "attempting" };
 
   return { openLessonQueue, queueNextLesson };
 }

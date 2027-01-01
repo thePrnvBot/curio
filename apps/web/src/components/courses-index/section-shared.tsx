@@ -1,4 +1,3 @@
-
 import type { CourseStatus } from "@curio/api/domain/course";
 
 export interface CourseSummaryView {

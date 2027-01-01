@@ -25,9 +25,7 @@ export const EMPTY_TRANSCRIPT_MODULE: TranscriptModule = {
   startStep: 0,
 };
 
-export function buildTranscriptModel(
-  steps: readonly GuidedExplanationStep[]
-) {
+export function buildTranscriptModel(steps: readonly GuidedExplanationStep[]) {
   const sentences: TranscriptSentence[] = [];
   const wordsByStep: (readonly (readonly string[])[])[] = [];
   let wordCount = 0;

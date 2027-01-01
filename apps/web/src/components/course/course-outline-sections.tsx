@@ -6,10 +6,7 @@ import {
   lessonKindLabel,
   lessonScreenReaderStatus,
 } from "./course-lesson-model";
-import type {
-  CourseSidebarSection,
-  LessonLike,
-} from "./course-lesson-model";
+import type { CourseSidebarSection, LessonLike } from "./course-lesson-model";
 
 function LessonListButton({
   flatLessons,
@@ -29,8 +26,8 @@ function LessonListButton({
       aria-current={isActive ? "page" : undefined}
       className={
         isActive
-          ? "bg-accent text-foreground focus-visible:ring-ring flex w-full flex-col gap-1 rounded-md px-2 py-1.5 text-left transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none"
-          : "hover:bg-accent text-muted-foreground hover:text-foreground focus-visible:ring-ring flex w-full flex-col gap-1 rounded-md px-2 py-1.5 text-left transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none"
+          ? "bg-accent text-foreground focus-visible:ring-ring border-brand/30 flex w-full flex-col gap-1 rounded-md border px-2 py-1.5 text-left transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none"
+          : "hover:bg-accent text-muted-foreground hover:text-foreground focus-visible:ring-ring flex w-full flex-col gap-1 rounded-md border border-transparent px-2 py-1.5 text-left transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none"
       }
       onClick={() => {
         const nextIndex = flatLessons.findIndex(
@@ -63,7 +60,7 @@ function LessonListButton({
         >
           {lesson.completed && <CheckIcon className="size-3" />}
         </span>
-        <span className="min-w-0 flex-1 truncate text-sm leading-5">
+        <span className="min-w-0 flex-1 text-sm leading-5 font-medium wrap-anywhere">
           {lesson.title}
         </span>
         {lessonScreenReaderStatus(lesson) === "" ? null : (
@@ -73,7 +70,10 @@ function LessonListButton({
       <span className="text-muted-foreground pl-6 text-xs leading-4">
         {lessonKindLabel(lesson.kind)}
         {!lesson.hasContent && (
-          <span aria-hidden="true">
+          <span
+            aria-hidden="true"
+            className={lesson.generationFailed ? "text-destructive" : undefined}
+          >
             {lesson.generationFailed ? " · failed" : " · queued"}
           </span>
         )}
@@ -95,11 +95,23 @@ export function CourseOutlineSections({
   sections: readonly CourseSidebarSection[];
   selectedLessonId: string | null;
 }) {
+  if (flatLessons.length === 0) {
+    return (
+      <nav className={className}>
+        <p className="text-muted-foreground text-sm leading-5">
+          Lessons will appear here once the Director writes them.
+        </p>
+      </nav>
+    );
+  }
+
   return (
     <nav className={className}>
-      {sections.map((section) => (
-        <div key={section.id ?? section.title}>
-          <p className="section-label pb-2">{section.title}</p>
+      {sections.map((section, sectionIndex) => (
+        <div key={section.id ?? `${sectionIndex}:${section.title}`}>
+          <p className="pb-2 text-base leading-snug font-medium tracking-tight wrap-anywhere">
+            {section.title}
+          </p>
           <ul className="space-y-0.5">
             {section.lessons.map((lesson) => (
               <li key={lesson.id}>

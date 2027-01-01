@@ -1,6 +1,5 @@
 import type { GuidedExplanationFocus } from "@curio/api/domain/course";
 
-
 /** 1-based cursor target after normalization. */
 export interface GuidedCodeCursorTarget {
   readonly line: number;

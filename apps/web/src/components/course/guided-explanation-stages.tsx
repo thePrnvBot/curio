@@ -41,7 +41,6 @@ const CURSOR_BELOW_LINE = 4;
 
 const CURSOR_TIP_INSET = 4;
 
-
 const LINE_TRANSITION = {
   type: "spring" as const,
   bounce: 0,
@@ -93,6 +92,8 @@ interface GuidedContainerStyle extends MotionStyle {
 }
 
 interface ShikiPaletteStyle extends CSSProperties {
+  readonly "--shiki-dark": string;
+  readonly "--shiki-dark-bg": string;
   readonly "--shiki-palette-bg": string;
   readonly "--shiki-palette-fg": string;
 }
@@ -530,6 +531,8 @@ export function GuidedCodeStage(props: {
     palette === null
       ? undefined
       : {
+          "--shiki-dark": palette.fg,
+          "--shiki-dark-bg": palette.bg,
           "--shiki-palette-bg": palette.bg,
           "--shiki-palette-fg": palette.fg,
         };
@@ -540,9 +543,9 @@ export function GuidedCodeStage(props: {
 
   return (
     <LazyMotion features={domAnimation}>
-      <div className="flex flex-1 items-center justify-center overflow-x-auto">
+      <div className="flex min-w-0 flex-1 overflow-x-auto">
         <pre
-          className={`relative w-max rounded-sm p-4 pb-10 font-mono text-lg leading-8 shiki-dark-bg shiki-dark-text ${palette === null ? "" : "shiki-palette"}`}
+          className={`shiki-dark-bg shiki-dark-text relative m-auto w-max rounded-sm p-4 pb-10 font-mono text-lg leading-8 ${palette === null ? "" : "shiki-palette"}`}
           ref={codeRef}
           style={paletteStyle}
         >

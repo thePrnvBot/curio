@@ -72,8 +72,8 @@ export function useCoursePageController({
   });
 
   const nextLesson =
-    selectedLesson === undefined || selectedLessonId === null
-      ? flatLessons.at(1)
+    selectedLesson === undefined
+      ? undefined
       : flatLessons.at(flatLessons.indexOf(selectedLesson) + 1);
 
   const goToLesson = useCallback(
@@ -106,8 +106,11 @@ export function useCoursePageController({
   const refreshCourse = useCallback(() => {
     resetCoursePolling();
     void refetchCourse();
-    void refetchLesson();
-  }, [refetchCourse, refetchLesson, resetCoursePolling]);
+
+    if (selectedLessonId !== null) {
+      void refetchLesson();
+    }
+  }, [refetchCourse, refetchLesson, resetCoursePolling, selectedLessonId]);
 
   const openLessonEmptyState = resolveOpenLessonEmptyState({
     contentIsNull: lessonQuery.data?.content === null,

@@ -23,17 +23,13 @@ import {
 import type { NarrationChannel } from "@/utils/voice/voice-playback";
 
 import { shouldPrefetchLessonVoice } from "./guided-explanation-playback";
-import {
-  createStepProgressStore,
-} from "./guided-explanation-progress";
+import { createStepProgressStore } from "./guided-explanation-progress";
 import type { StepProgressStore } from "./guided-explanation-progress";
 import {
   guidedStepDurationMs,
   narrationSentences,
 } from "./guided-explanation-timing";
-import {
-  buildTranscriptModel,
-} from "./guided-explanation-transcript-model";
+import { buildTranscriptModel } from "./guided-explanation-transcript-model";
 import type { TranscriptModel } from "./guided-explanation-transcript-model";
 import { speakStepLines } from "./guided-explanation-voice";
 
@@ -57,7 +53,8 @@ export function useGuidedExplanationPlayback(
   steps: GuidedExplanationLessonContent["steps"]
 ) {
   const [stepIndex, setStepIndex] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(steps.length > 0);
+  const [stepRestartToken, setStepRestartToken] = useState(0);
   // oxlint-disable-next-line react/use-memo -- the store is a stable per-player singleton
   const progressStore = useMemo(() => createStepProgressStore(), []);
 
@@ -120,7 +117,7 @@ export function useGuidedExplanationPlayback(
     [getNarrationChannel]
   );
 
-  const isLastStep = stepIndex === steps.length - 1;
+  const isLastStep = steps.length > 0 && stepIndex === steps.length - 1;
 
   const stepSentenceOffsets = useMemo(() => {
     const offsets: number[] = [];
@@ -134,15 +131,16 @@ export function useGuidedExplanationPlayback(
     return offsets;
   }, [steps]);
 
-  const transcriptModel = useMemo(
-    () => buildTranscriptModel(steps),
-    [steps]
-  );
+  const transcriptModel = useMemo(() => buildTranscriptModel(steps), [steps]);
 
   const transcriptSentences = transcriptModel.sentences;
 
   const goToStep = useCallback(
     (nextStepIndex: number) => {
+      if (steps.length === 0) {
+        return;
+      }
+
       const boundedIndex = Math.max(
         0,
         Math.min(nextStepIndex, steps.length - 1)
@@ -161,16 +159,27 @@ export function useGuidedExplanationPlayback(
       nextSentenceToSpeakRef.current = firstSentenceIndex;
       setNarratedSentenceIndex(firstSentenceIndex);
       setStepIndex(boundedIndex);
+      setStepRestartToken((token) => token + 1);
       progressStore.set(0);
     },
-    [progressStore, stepIndex, steps.length, stepSentenceOffsets, stopActiveNarration]
+    [
+      progressStore,
+      stepIndex,
+      steps.length,
+      stepSentenceOffsets,
+      stopActiveNarration,
+    ]
   );
 
   const replayFromStart = useCallback(() => {
+    if (steps.length === 0) {
+      return;
+    }
+
     narrationLog("replay from step 0");
     goToStep(0);
     setIsPlaying(true);
-  }, [goToStep]);
+  }, [goToStep, steps.length]);
 
   const togglePlayback = useCallback(
     (source: "button" | "spacebar") => {
@@ -242,15 +251,37 @@ export function useGuidedExplanationPlayback(
     };
   }, [transcriptSentences, voicePreferences]);
 
+  const timerStepRef = useRef<{
+    readonly stepIndex: number;
+    readonly token: number;
+  } | null>(null);
+
   useEffect(() => {
     let rafId = 0;
     let advanceTimer: number | undefined;
     const activeStep = steps[stepIndex];
 
     if (isPlaying && !voicePreferences.enabled && activeStep !== undefined) {
-      progressStore.set(0);
       const stepDurationMs = guidedStepDurationMs(activeStep);
-      const startedAt = performance.now();
+      const timerStep = timerStepRef.current;
+
+      const resumingStep =
+        timerStep !== null &&
+        timerStep.stepIndex === stepIndex &&
+        timerStep.token === stepRestartToken;
+
+      const startPercent = resumingStep
+        ? Math.min(Math.max(progressStore.getSnapshot(), 0), 100)
+        : 0;
+
+      timerStepRef.current = { stepIndex, token: stepRestartToken };
+
+      if (!resumingStep) {
+        progressStore.set(0);
+      }
+
+      const elapsedMs = (stepDurationMs * startPercent) / 100;
+      const startedAt = performance.now() - elapsedMs;
 
       const tick = (now: number) => {
         const percent = Math.min(
@@ -267,15 +298,20 @@ export function useGuidedExplanationPlayback(
 
       rafId = requestAnimationFrame(tick);
 
-      advanceTimer = window.setTimeout(() => {
-        if (isLastStep) {
-          setIsPlaying(false);
+      advanceTimer = window.setTimeout(
+        () => {
+          if (isLastStep) {
+            progressStore.set(100);
+            setIsPlaying(false);
 
-          return;
-        }
+            return;
+          }
 
-        setStepIndex((currentStepIndex) => currentStepIndex + 1);
-      }, stepDurationMs);
+          progressStore.set(0);
+          setStepIndex((currentStepIndex) => currentStepIndex + 1);
+        },
+        Math.max(stepDurationMs - elapsedMs, 0)
+      );
     }
 
     return () => {
@@ -290,9 +326,12 @@ export function useGuidedExplanationPlayback(
     isPlaying,
     progressStore,
     stepIndex,
+    stepRestartToken,
     steps,
     voicePreferences.enabled,
   ]);
+
+  const narrationRestartTokenRef = useRef(stepRestartToken);
 
   useEffect(() => {
     let cancelled = false;
@@ -301,19 +340,22 @@ export function useGuidedExplanationPlayback(
     if (!isPlaying || !voicePreferences.enabled) {
       stopActiveNarration(isPlaying ? "voice disabled" : "paused");
     } else if (activeStep !== undefined) {
-      progressStore.set(0);
       narrationGenerationRef.current += 1;
       const generation = narrationGenerationRef.current;
+      const restarted = narrationRestartTokenRef.current !== stepRestartToken;
+      narrationRestartTokenRef.current = stepRestartToken;
 
-      const isCancelled = () =>
-        generation !== narrationGenerationRef.current;
+      const isCancelled = () => generation !== narrationGenerationRef.current;
 
       const stepSentences = narrationSentences(
         steps[stepIndex]?.narration ?? ""
       );
 
       const firstSentenceIndex = stepSentenceOffsets[stepIndex] ?? 0;
-      const nextGlobalSentenceIndex = nextSentenceToSpeakRef.current;
+
+      const nextGlobalSentenceIndex = restarted
+        ? null
+        : nextSentenceToSpeakRef.current;
 
       const startSentenceIndex =
         nextGlobalSentenceIndex !== null &&
@@ -321,6 +363,10 @@ export function useGuidedExplanationPlayback(
         nextGlobalSentenceIndex <= firstSentenceIndex + stepSentences.length
           ? nextGlobalSentenceIndex - firstSentenceIndex
           : 0;
+
+      progressStore.set(
+        (startSentenceIndex / Math.max(stepSentences.length, 1)) * 100
+      );
 
       void (async () => {
         let playbackErrorReported = false;
@@ -391,14 +437,14 @@ export function useGuidedExplanationPlayback(
           return;
         }
 
-        progressStore.set(100);
-
         if (stepIndex < steps.length - 1) {
           narrationLog("step complete -> next step");
           playInteractionCue("navigate", { emphasis: "subtle" });
+          progressStore.set(0);
           setStepIndex((currentStepIndex) => currentStepIndex + 1);
         } else {
           narrationLog("lesson narration finished");
+          progressStore.set(100);
           setIsPlaying(false);
         }
       })();
@@ -414,6 +460,7 @@ export function useGuidedExplanationPlayback(
     isPlaying,
     progressStore,
     stepIndex,
+    stepRestartToken,
     stepSentenceOffsets,
     steps,
     stopActiveNarration,

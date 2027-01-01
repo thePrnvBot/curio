@@ -18,9 +18,7 @@ const courseSearchSchema = z.object({
   lesson: z.preprocess((value) => {
     const parsed = z.string().safeParse(value);
 
-    return parsed.success && parsed.data.length > 0
-      ? parsed.data
-      : undefined;
+    return parsed.success && parsed.data.length > 0 ? parsed.data : undefined;
   }, z.string().min(1).optional()),
 });
 
@@ -57,6 +55,7 @@ function CoursePageRoute() {
   const { courseId } = Route.useParams();
   const { lesson: requestedLessonId } = Route.useSearch();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [focusCollapseOnMount, setFocusCollapseOnMount] = useState(false);
 
   const {
     coursePollStalled,
@@ -77,7 +76,7 @@ function CoursePageRoute() {
     return <CoursePageSkeleton />;
   }
 
-  if (courseQuery.isError) {
+  if (courseQuery.data === undefined) {
     return (
       <CourseQueryError
         courseIsMissing={isCourseNotFoundError(courseQuery.error)}
@@ -102,7 +101,7 @@ function CoursePageRoute() {
   return (
     <div className="bg-background text-foreground flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <div
-        className={`course-grid-transition grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden ${
+        className={`course-grid-transition grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden ${
           isSidebarCollapsed
             ? "md:grid-cols-[44px_minmax(0,1fr)]"
             : "md:grid-cols-[280px_minmax(0,1fr)]"
@@ -115,6 +114,7 @@ function CoursePageRoute() {
             goToLesson={goToLesson}
             onExpand={() => {
               setIsSidebarCollapsed(false);
+              setFocusCollapseOnMount(true);
             }}
             progressPercent={progressPercent}
             sections={sections}
@@ -125,9 +125,11 @@ function CoursePageRoute() {
             <CourseSidebar
               course={course}
               flatLessons={flatLessons}
+              focusCollapseOnMount={focusCollapseOnMount}
               goToLesson={goToLesson}
               onCollapse={() => {
                 playInteractionCue("toggle", { emphasis: "subtle" });
+                setFocusCollapseOnMount(false);
                 setIsSidebarCollapsed(true);
               }}
               progressPercent={progressPercent}
@@ -143,7 +145,7 @@ function CoursePageRoute() {
               ? "Lessons"
               : `Lesson: ${selectedLesson.title}`
           }
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-none scroll-smooth outline-none"
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-none outline-none motion-safe:scroll-smooth"
           ref={lessonScrollRef}
           tabIndex={-1}
         >
@@ -162,6 +164,7 @@ function CoursePageRoute() {
             lessonData={lessonQuery.data}
             lessonIsError={lessonQuery.isError}
             lessonIsPending={lessonQuery.isPending}
+            lessonIsRetrying={lessonQuery.isFetching && lessonQuery.isError}
             nextLesson={nextLesson}
             onRefreshCourse={refreshCourse}
             onRetryLesson={() => {

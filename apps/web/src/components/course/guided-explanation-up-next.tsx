@@ -2,9 +2,7 @@ import { AnimatePresence, m } from "motion/react";
 import { useCallback } from "react";
 
 import { showUpNextBlock } from "./guided-explanation-playback";
-import {
-  useStepProgressSelector,
-} from "./guided-explanation-progress";
+import { useStepProgressSelector } from "./guided-explanation-progress";
 import type { StepProgressStore } from "./guided-explanation-progress";
 import { LessonCompletionControls } from "./lesson-completion-controls";
 

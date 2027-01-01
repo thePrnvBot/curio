@@ -1,8 +1,8 @@
 import { Badge } from "@curio/ui/components/badge";
 import { Button } from "@curio/ui/components/button";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, ChevronRightIcon } from "lucide-react";
-import { useReducer } from "react";
+import { CheckIcon, ChevronRightIcon, LoaderCircleIcon } from "lucide-react";
+import { useEffect, useReducer, useRef } from "react";
 import { toast } from "sonner";
 
 import { logger } from "@/utils/logger";
@@ -10,6 +10,50 @@ import { playInteractionCue } from "@/utils/sound";
 import { useTRPC } from "@/utils/trpc";
 
 import { completionReducer } from "./lesson-completion-state";
+
+function completionCopy(input: {
+  readonly completed: boolean;
+  readonly isBusy: boolean;
+  readonly isFinalLesson: boolean;
+  readonly nextLessonTitle: string | null;
+  readonly showError: boolean;
+}) {
+  let statusText = "Up next";
+
+  if (input.completed) {
+    statusText = "Lesson completed";
+  } else if (input.isFinalLesson) {
+    statusText = "Finish the course";
+  }
+
+  let buttonLabel = "Complete & continue";
+
+  if (input.completed) {
+    buttonLabel = input.isFinalLesson ? "Back to courses" : "Continue";
+  } else if (input.isBusy) {
+    buttonLabel = "Completing…";
+  } else if (input.showError) {
+    buttonLabel = "Try again";
+  } else if (input.isFinalLesson) {
+    buttonLabel = "Complete course";
+  }
+
+  let fallbackDescription = "Finish this lesson to move on";
+
+  if (input.completed) {
+    fallbackDescription = input.isFinalLesson
+      ? "You've reached the end of this course"
+      : "Continue to the next lesson when you're ready";
+  } else if (input.isFinalLesson) {
+    fallbackDescription = "Completing this lesson finishes the course";
+  }
+
+  return {
+    buttonLabel,
+    continuationDescription: input.nextLessonTitle ?? fallbackDescription,
+    statusText,
+  };
+}
 
 export function LessonCompletionControls(props: {
   completed: boolean;
@@ -25,15 +69,26 @@ export function LessonCompletionControls(props: {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const [state, dispatch] = useReducer(completionReducer, { kind: "idle" });
+  const actionButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const completeLesson = useMutation(
     trpc.courses.completeLesson.mutationOptions()
   );
 
+  useEffect(() => {
+    if (state.kind === "error") {
+      actionButtonRef.current?.focus();
+    }
+  }, [state.kind]);
+
   async function completeAndContinue() {
-    if (props.completed) {
+    if (props.completed || state.kind === "completed") {
       props.onGoToLesson(props.nextLessonId);
 
+      return;
+    }
+
+    if (state.kind === "completing" || completeLesson.isPending) {
       return;
     }
 
@@ -71,35 +126,28 @@ export function LessonCompletionControls(props: {
     }
   }
 
+  const isCompleted = props.completed || state.kind === "completed";
   const isBusy = state.kind === "completing" || completeLesson.isPending;
-
-  let statusText: string;
-
-  if (props.completed) {
-    statusText = "Lesson completed";
-  } else if (props.nextLessonTitle === null) {
-    statusText = "Finish the course";
-  } else {
-    statusText = "Up next";
-  }
-
-  let buttonText: string;
-
-  if (props.completed) {
-    buttonText = props.nextLessonId === null ? "Back to courses" : "Continue";
-  } else {
-    buttonText =
-      props.nextLessonId === null ? "Complete course" : "Complete & continue";
-  }
-
+  const isFinalLesson = props.nextLessonId === null;
   const earnedBadgeLabel = state.kind === "completed" ? state.badgeLabel : null;
+  const showError = !isCompleted && state.kind === "error";
+
+  const { buttonLabel, continuationDescription, statusText } = completionCopy({
+    completed: isCompleted,
+    isBusy,
+    isFinalLesson,
+    nextLessonTitle: props.nextLessonTitle,
+    showError,
+  });
 
   return (
     <div className={props.className ?? "mt-12 border-t pt-5"}>
       {earnedBadgeLabel !== null && (
-        <div className="border-brand/25 bg-brand/5 mb-4 flex items-center gap-2 rounded-lg border px-4 py-3">
+        <div className="border-brand/25 bg-brand/5 mb-4 flex min-w-0 items-center gap-2 rounded-lg border px-4 py-3">
           <Badge variant="brand">New badge</Badge>
-          <p className="text-sm font-medium">{earnedBadgeLabel}</p>
+          <p className="min-w-0 text-sm font-medium wrap-anywhere">
+            {earnedBadgeLabel}
+          </p>
         </div>
       )}
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -113,14 +161,16 @@ export function LessonCompletionControls(props: {
                 <CheckIcon className="size-3" />
               </span>
             ) : null}
-            <p className="text-sm font-medium">{statusText}</p>
+            <p className="text-base leading-snug font-medium">{statusText}</p>
           </div>
-          <p className="text-muted-foreground mt-0.5 text-xs wrap-anywhere">
-            {props.nextLessonTitle ??
-              (props.completed
-                ? "You've reached the end of this course"
-                : "Completing this lesson finishes the course")}
+          <p className="text-muted-foreground mt-0.5 text-sm wrap-anywhere">
+            {continuationDescription}
           </p>
+          {showError ? (
+            <p className="text-destructive mt-1 text-sm" role="alert">
+              Couldn’t complete the lesson. Check your connection and try again.
+            </p>
+          ) : null}
         </div>
         <Button
           aria-busy={isBusy}
@@ -129,10 +179,17 @@ export function LessonCompletionControls(props: {
           onClick={() => {
             void completeAndContinue();
           }}
-          size="sm"
+          ref={actionButtonRef}
         >
-          {isBusy ? "Completing…" : buttonText}
-          <ChevronRightIcon className="size-4" aria-hidden="true" />
+          {buttonLabel}
+          {isBusy ? (
+            <LoaderCircleIcon
+              aria-hidden="true"
+              className="size-4 motion-safe:animate-spin"
+            />
+          ) : (
+            <ChevronRightIcon className="size-4" aria-hidden="true" />
+          )}
         </Button>
       </div>
     </div>

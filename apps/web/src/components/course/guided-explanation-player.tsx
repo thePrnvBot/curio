@@ -10,24 +10,14 @@ import { GuidedPlayerControls } from "./guided-explanation-controls";
 import { useGuidedExplanationPlayback } from "./guided-explanation-narration";
 import { GuidedStage } from "./guided-explanation-stage";
 import { GuidedTranscript } from "./guided-explanation-transcript";
+import { LessonCompletionControls } from "./lesson-completion-controls";
 
 const INTERACTIVE_TARGET_SELECTOR =
-  "input, textarea, select, button, a, summary, [role='button'], [role='link'], [contenteditable='true']";
+  "input, textarea, select, button, a, summary, dialog, [role='button'], [role='link'], [role='dialog'], [contenteditable='true']";
 
-function shouldHandleKeyboardEvent(
-  eventTarget: EventTarget | null,
-  player: HTMLDivElement | null
-) {
+function shouldHandleKeyboardEvent(eventTarget: EventTarget | null) {
   if (!(eventTarget instanceof HTMLElement)) {
     return true;
-  }
-
-  if (
-    eventTarget !== document.body &&
-    player !== null &&
-    !player.contains(eventTarget)
-  ) {
-    return false;
   }
 
   return !(
@@ -74,36 +64,55 @@ export function GuidedExplanationPlayer(props: {
   useEffect(() => {
     let release: (() => void) | undefined;
 
-    if (isPlaying) {
+    if (isPlaying && steps.length > 0) {
       release = holdScreenAwake(browserWakeLockSource());
     }
 
     return () => {
       release?.();
     };
-  }, [isPlaying]);
+  }, [isPlaying, steps.length]);
 
-  const playerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     function handleKeyDown(keyboardEvent: KeyboardEvent) {
-      if (
-        keyboardEvent.metaKey ||
-        keyboardEvent.ctrlKey ||
-        keyboardEvent.altKey
-      ) {
+      if (steps.length === 0) {
+        return;
+      }
+
+      if (!shouldHandleKeyboardEvent(keyboardEvent.target)) {
         return;
       }
 
       if (
-        !shouldHandleKeyboardEvent(keyboardEvent.target, playerRef.current)
+        keyboardEvent.metaKey ||
+        keyboardEvent.ctrlKey ||
+        keyboardEvent.altKey ||
+        keyboardEvent.isComposing ||
+        keyboardEvent.defaultPrevented
       ) {
+        return;
+      }
+
+      if (keyboardEvent.repeat) {
+        if (
+          keyboardEvent.code === "Space" ||
+          keyboardEvent.code === "ArrowRight" ||
+          keyboardEvent.code === "ArrowLeft"
+        ) {
+          keyboardEvent.preventDefault();
+        }
+
         return;
       }
 
       if (keyboardEvent.code === "Space") {
         keyboardEvent.preventDefault();
 
-        if (!isPlaying && stepIndex === steps.length - 1) {
+        if (
+          !isPlaying &&
+          stepIndex === steps.length - 1 &&
+          progressStore.getSnapshot() >= 100
+        ) {
           narrationLog("spacebar -> replay");
           playInteractionCue("toggle");
           replayFromStart();
@@ -118,14 +127,20 @@ export function GuidedExplanationPlayer(props: {
 
       if (keyboardEvent.code === "ArrowRight") {
         keyboardEvent.preventDefault();
-        goToStep(stepIndex + 1);
+
+        if (stepIndex < steps.length - 1) {
+          goToStep(stepIndex + 1);
+        }
 
         return;
       }
 
       if (keyboardEvent.code === "ArrowLeft") {
         keyboardEvent.preventDefault();
-        goToStep(stepIndex - 1);
+
+        if (stepIndex > 0) {
+          goToStep(stepIndex - 1);
+        }
       }
     }
 
@@ -137,6 +152,7 @@ export function GuidedExplanationPlayer(props: {
   }, [
     goToStep,
     isPlaying,
+    progressStore,
     replayFromStart,
     stepIndex,
     steps.length,
@@ -147,12 +163,32 @@ export function GuidedExplanationPlayer(props: {
     togglePlayback("button");
   }, [togglePlayback]);
 
+  if (steps.length === 0) {
+    return (
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-6 py-10 lg:py-12">
+        <div className="surface-card p-6 text-center">
+          <p className="text-base leading-snug font-medium tracking-tight">
+            This explanation has no steps yet
+          </p>
+          <p className="text-muted-foreground mt-1 text-sm">
+            The Director didn&apos;t include any narrated steps in this lesson.
+          </p>
+        </div>
+        <LessonCompletionControls
+          completed={props.completed}
+          courseId={props.courseId}
+          lessonId={props.lessonId}
+          nextLessonId={props.nextLessonId}
+          nextLessonTitle={props.nextLessonTitle}
+          onGoToLesson={props.onGoToLesson}
+        />
+      </div>
+    );
+  }
+
   return (
     <LazyMotion features={domAnimation}>
-      <div
-        className="grid h-full min-h-0 flex-1 lg:grid-cols-[minmax(300px,380px)_1fr] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden"
-        ref={playerRef}
-      >
+      <div className="grid h-full min-h-0 flex-1 lg:grid-cols-[minmax(300px,380px)_1fr] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
         <GuidedTranscript
           goToStep={goToStep}
           progressStore={progressStore}

@@ -11,7 +11,25 @@ import {
 
 export function useCourseDetailQuery(courseId: string) {
   const trpc = useTRPC();
-  const [coursePollStalled, setCoursePollStalled] = useState(false);
+
+  const [pollState, setPollState] = useState<{
+    readonly courseId: string;
+    readonly stalled: boolean;
+  }>({ courseId, stalled: false });
+
+  const coursePollStalled =
+    pollState.courseId === courseId && pollState.stalled;
+
+  const setCoursePollStalled = useCallback(
+    (stalled: boolean) => {
+      setPollState((current) =>
+        current.courseId === courseId && current.stalled === stalled
+          ? current
+          : { courseId, stalled }
+      );
+    },
+    [courseId]
+  );
 
   const pollClockRef = useRef<{
     courseId: string;
@@ -70,7 +88,7 @@ export function useCourseDetailQuery(courseId: string) {
   const resetCoursePolling = useCallback(() => {
     pollClockRef.current = null;
     setCoursePollStalled(false);
-  }, []);
+  }, [setCoursePollStalled]);
 
   return { coursePollStalled, courseQuery, resetCoursePolling };
 }

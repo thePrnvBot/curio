@@ -7,7 +7,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@curio/ui/components/alert-dialog";
-import { Badge } from "@curio/ui/components/badge";
 import { Button } from "@curio/ui/components/button";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -25,7 +24,7 @@ import { progressPercent } from "./section-shared";
 import type { CourseSummaryView } from "./section-shared";
 
 const cardActionButtonClass =
-  "bg-background/90 text-muted-foreground hover:text-foreground hover:border-foreground/20 hover:bg-background rounded-md border p-1.5 shadow-xs backdrop-blur-sm transition duration-150";
+  "bg-card text-muted-foreground hover:text-foreground hover:border-foreground/20 hover:bg-secondary focus-visible:ring-ring inline-flex items-center justify-center rounded-lg border p-2 transition duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50";
 
 /** Share + delete icon buttons, pinned to the card's bottom-right corner.
  * Sits outside the card link so the nested-element rules stay clean. */
@@ -99,13 +98,18 @@ export function CardActions({
     <AlertDialog
       onOpenChange={(open) => {
         if (!deleteCourse.isPending) {
+          if (!open) {
+            deleteCourse.reset();
+          }
+
           setConfirmOpen(open);
         }
       }}
       open={confirmOpen}
     >
-      <div className="absolute top-3 right-3 z-10 flex items-center gap-1 transition-opacity duration-150 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
+      <div className="absolute top-1/2 right-2 z-10 flex -translate-y-1/2 items-center gap-1 transition-opacity duration-150 md:pointer-fine:opacity-0 md:pointer-fine:group-focus-within:opacity-100 md:pointer-fine:group-hover:opacity-100">
         <button
+          aria-busy={isSharing}
           aria-label={`Share ${title}`}
           className={cardActionButtonClass}
           disabled={isSharing || deleteCourse.isPending}
@@ -115,9 +119,14 @@ export function CardActions({
           }}
           type="button"
         >
-          <Share2Icon className="size-4" aria-hidden="true" />
+          {isSharing ? (
+            <LoaderIcon className="size-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Share2Icon className="size-4" aria-hidden="true" />
+          )}
         </button>
         <button
+          aria-busy={deleteCourse.isPending}
           aria-label={`Delete ${title}`}
           className={deleteButtonClass}
           disabled={deleteCourse.isPending}
@@ -134,14 +143,21 @@ export function CardActions({
         </button>
       </div>
 
-      <AlertDialogContent>
+      <AlertDialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto">
         <AlertDialogHeader>
-          <AlertDialogTitle>{`Delete "${title}"?`}</AlertDialogTitle>
+          <AlertDialogTitle className="break-words">
+            {`Delete "${title}"?`}
+          </AlertDialogTitle>
           <AlertDialogDescription>
             The course and its lessons — including progress — are removed
             permanently. This cannot be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {deleteCourse.isError && !deleteCourse.isPending ? (
+          <p className="text-destructive text-xs break-words" role="alert">
+            {`Could not delete this course: ${deleteCourse.error.message}`}
+          </p>
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel
             disabled={deleteCourse.isPending}
@@ -174,41 +190,41 @@ function CourseCard({
   active: boolean;
   course: CourseSummaryView;
 }) {
-  const isActive = active;
   const percent = progressPercent(course);
 
   return (
     <div
-      className="group surface-card hover:border-foreground/15 relative w-full overflow-hidden transition duration-200 ease-out"
+      className="group hover:bg-card/50 border-border relative w-full border-b transition-colors duration-200"
       key={course.id}
     >
       <Link
-        className="focus-visible:ring-ring block focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+        className="focus-visible:ring-ring flex items-center gap-4 px-2 py-3 pr-20 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
         data-cue="navigate"
         params={{ courseId: course.id }}
         to="/courses/$courseId"
       >
-        <div className="border-border/70 relative aspect-[16/10] w-full border-b">
-          <CourseCardArt active={isActive} />
+        <div className="border-border relative hidden h-[82px] w-[136px] shrink-0 overflow-hidden rounded-xl border sm:block">
+          <CourseCardArt active={active} />
         </div>
-        <div className="p-4">
-          <div className="flex items-start justify-between gap-3">
-            <span className="block truncate text-sm font-medium">
-              {course.title}
-            </span>
-            {isActive ? <Badge variant="brand">In progress</Badge> : null}
-          </div>
-          <div className="text-muted-foreground mt-1.5 flex items-center justify-between gap-3 text-xs">
-            <span>
-              {`${course.completedLessonCount} of ${course.lessonCount} lessons`}
-            </span>
-            <span className="font-mono tabular-nums">{`${percent}%`}</span>
-          </div>
+        <div className="min-w-0 flex-1">
+          <span className="block truncate text-base leading-tight font-medium tracking-tight">
+            {course.title}
+          </span>
+          <p className="text-muted-foreground mt-1.5 text-xs">
+            {active
+              ? "In progress"
+              : `${course.completedLessonCount} of ${course.lessonCount} lessons`}
+          </p>
+        </div>
+        <div className="hidden w-[200px] shrink-0 items-center gap-3 md:flex">
           <ProgressFromZero
-            className="mt-3 block h-1 w-full"
+            className="h-1 flex-1"
             label={`${course.title} progress`}
             percent={percent}
           />
+          <span className="text-muted-foreground font-mono text-xs tabular-nums">
+            {`${course.completedLessonCount}/${course.lessonCount}`}
+          </span>
         </div>
       </Link>
       <CardActions courseId={course.id} title={course.title} />
@@ -229,7 +245,7 @@ export function CourseListSection({
     <section>
       <SectionHeader>Your courses</SectionHeader>
       {courses.length > 0 ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="border-border border-t">
           {courses.map((course) => (
             <CourseCard
               active={course.id === activeCourseId}

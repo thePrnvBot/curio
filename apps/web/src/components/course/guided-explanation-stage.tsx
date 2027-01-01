@@ -3,7 +3,7 @@ import type {
   GuidedExplanationStep,
 } from "@curio/api/domain/course";
 import { AnimatePresence, m } from "motion/react";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef } from "react";
 
 import { guidedCodeLanguageHint } from "./guided-explanation-language";
 import {
@@ -33,7 +33,7 @@ function GuidedStageLoadingFallback() {
   return (
     <div
       aria-busy="true"
-      className="bg-muted/25 min-h-56 flex-1 animate-pulse rounded-xl"
+      className="bg-muted/25 min-h-56 flex-1 rounded-xl motion-safe:animate-pulse"
     >
       <output className="sr-only">Loading visual…</output>
     </div>
@@ -42,8 +42,8 @@ function GuidedStageLoadingFallback() {
 
 function stageContentClass(step: GuidedExplanationStep) {
   return step.visual.kind === "code" || step.visual.kind === "figure"
-    ? "flex w-full flex-1 flex-col"
-    : "mx-auto flex w-full max-w-5xl flex-1 flex-col";
+    ? "flex w-full min-w-0 flex-1 flex-col"
+    : "mx-auto flex w-full max-w-5xl min-w-0 flex-1 flex-col";
 }
 
 function stageHeaderLabel(
@@ -51,11 +51,15 @@ function stageHeaderLabel(
   figureTitle: string | undefined
 ) {
   if (step.visual.kind === "code") {
-    return step.visual.language ?? "Code";
+    const language = step.visual.language?.trim() ?? "";
+
+    return language === "" ? "Code" : language;
   }
 
   if (step.visual.kind === "figure") {
-    return figureTitle ?? "Figure";
+    const title = figureTitle?.trim() ?? "";
+
+    return title === "" ? "Figure" : title;
   }
 
   return "Notes";
@@ -78,27 +82,38 @@ function stageBody(
   step: GuidedExplanationStep
 ) {
   if (step.visual.kind === "code") {
+    const source = step.visual.source ?? "";
+
+    if (source.trim() === "") {
+      return (
+        <p className="text-muted-foreground py-6 text-sm">
+          No code was provided for this step.
+        </p>
+      );
+    }
+
     return (
       <Suspense fallback={<GuidedStageLoadingFallback />}>
         <LazyGuidedCodeStage
           focus={step.visual.focus}
-          language={guidedCodeLanguageHint(
-            step.visual.language,
-            step.visual.source ?? ""
-          )}
+          language={guidedCodeLanguageHint(step.visual.language, source)}
           narration={step.narration}
-          source={step.visual.source ?? ""}
+          source={source}
         />
       </Suspense>
     );
   }
 
   if (step.visual.kind === "figure") {
-    return content.figure === undefined ? (
-      <p className="text-muted-foreground py-6 text-sm">
-        This figure is unavailable.
-      </p>
-    ) : (
+    if (content.figure === undefined || content.figure.html.trim() === "") {
+      return (
+        <p className="text-muted-foreground py-6 text-sm">
+          This figure is unavailable.
+        </p>
+      );
+    }
+
+    return (
       <Suspense fallback={<GuidedStageLoadingFallback />}>
         <LazyGuidedFigureStage
           html={content.figure.html}
@@ -125,10 +140,32 @@ export function GuidedStage({
   readonly stepIndex: number;
   readonly steps: readonly GuidedExplanationStep[];
 }) {
+  const stageScrollRef = useRef<HTMLDivElement | null>(null);
   const currentStep = steps[stepIndex] ?? steps.at(-1) ?? FALLBACK_STEP;
 
+  useLayoutEffect(() => {
+    const container = stageScrollRef.current;
+
+    if (container !== null && stepIndex >= 0) {
+      container.scrollTo({ top: 0 });
+    }
+  }, [stepIndex]);
+
+  if (steps.length === 0) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6">
+        <p className="text-muted-foreground text-sm">
+          This explanation has no steps yet.
+        </p>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-none scroll-smooth p-6">
+    <div
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-none p-6 motion-safe:scroll-smooth"
+      ref={stageScrollRef}
+    >
       <div className={stageContentClass(currentStep)}>
         <AnimatePresence custom={stepDirection} initial={false} mode="wait">
           <m.div

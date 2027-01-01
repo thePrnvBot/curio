@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { PencilIcon, TrophyIcon, XIcon } from "lucide-react";
+import { LoaderIcon, PencilIcon, TrophyIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
@@ -22,16 +22,20 @@ export function BadgeShowcaseSection({
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const [isEditing, setIsEditing] = useState(false);
+  const [deletingBadgeId, setDeletingBadgeId] = useState<string | null>(null);
   const deleteBadge = useMutation(trpc.courses.deleteBadge.mutationOptions());
 
   function removeBadge(badgeId: string, badgeLabel: string) {
+    setDeletingBadgeId(badgeId);
     deleteBadge.mutate(
       { badgeId },
       {
         onError: (mutationError) => {
+          setDeletingBadgeId(null);
           toast.error(mutationError.message);
         },
         onSuccess: () => {
+          setDeletingBadgeId(null);
           void queryClient.invalidateQueries({
             queryKey: trpc.courses.pathKey(),
           });
@@ -47,6 +51,7 @@ export function BadgeShowcaseSection({
   }
 
   const canEdit = badges.length > 0;
+  const isEditingActive = isEditing && canEdit;
 
   const badgeContent: ReactNode =
     badges.length > 0 ? (
@@ -57,23 +62,31 @@ export function BadgeShowcaseSection({
               className="relative flex w-16 flex-col items-center gap-2 text-center"
               key={badge.id}
             >
-              <span className="ring-brand/15 bg-brand/10 text-brand flex size-14 items-center justify-center rounded-full ring-4">
+              <span className="bg-secondary text-primary flex size-14 items-center justify-center rounded-2xl">
                 <TrophyIcon className="size-5" aria-hidden="true" />
               </span>
-              <span className="text-foreground text-xs leading-tight font-medium">
+              <span className="text-foreground line-clamp-2 text-xs leading-tight font-medium break-words">
                 {badge.label}
               </span>
-              {isEditing ? (
+              {isEditingActive ? (
                 <button
+                  aria-busy={deletingBadgeId === badge.id}
                   aria-label={`Delete badge ${badge.label}`}
-                  className={`${deleteBadge.isPending ? "bg-background border-destructive/50 text-destructive" : "bg-background hover:bg-destructive hover:text-destructive-foreground hover:border-destructive"} focus-visible:ring-ring absolute -top-2 -right-2 flex size-7 items-center justify-center rounded-full border shadow-xs transition-colors focus-visible:ring-2 focus-visible:outline-none`}
+                  className={`${deletingBadgeId === badge.id ? "bg-background border-destructive/50 text-destructive" : "bg-background hover:bg-destructive hover:text-destructive-foreground hover:border-destructive"} focus-visible:ring-ring absolute -top-2 -right-2 flex size-7 items-center justify-center rounded-full border shadow-xs transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60`}
                   disabled={deleteBadge.isPending}
                   onClick={() => {
                     removeBadge(badge.id, badge.label);
                   }}
                   type="button"
                 >
-                  <XIcon aria-hidden="true" className="size-3.5" />
+                  {deletingBadgeId === badge.id ? (
+                    <LoaderIcon
+                      aria-hidden="true"
+                      className="size-3.5 animate-spin"
+                    />
+                  ) : (
+                    <XIcon aria-hidden="true" className="size-3.5" />
+                  )}
                 </button>
               ) : null}
             </div>
@@ -90,20 +103,27 @@ export function BadgeShowcaseSection({
         <SectionHeader className="mb-0">Badge showcase</SectionHeader>
         {canEdit ? (
           <button
-            aria-pressed={isEditing}
-            className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
+            aria-pressed={isEditingActive}
+            className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={deleteBadge.isPending}
             onClick={() => {
               playInteractionCue("toggle");
+              deleteBadge.reset();
               setIsEditing((currentlyEditing) => !currentlyEditing);
             }}
             type="button"
           >
             <PencilIcon aria-hidden="true" className="size-3.5" />
-            {isEditing ? "Done" : "Edit"}
+            {isEditingActive ? "Done" : "Edit"}
           </button>
         ) : null}
       </div>
       {badgeContent}
+      {deleteBadge.isError && !deleteBadge.isPending ? (
+        <p className="text-destructive mt-3 text-xs break-words" role="alert">
+          {`Could not remove badge: ${deleteBadge.error.message}`}
+        </p>
+      ) : null}
     </section>
   );
 }

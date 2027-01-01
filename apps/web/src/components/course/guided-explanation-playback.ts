@@ -19,15 +19,17 @@ export function shouldPrefetchLessonVoice({
 export function playbackControlKind({
   isLastStep,
   isPlaying,
+  stepProgress = 100,
 }: {
   readonly isLastStep: boolean;
   readonly isPlaying: boolean;
+  readonly stepProgress?: number;
 }) {
   if (isPlaying) {
     return "playing";
   }
 
-  return isLastStep ? "finished" : "paused";
+  return isLastStep && stepProgress >= 100 ? "finished" : "paused";
 }
 
 const PLAYBACK_CONTROL_LABELS: Record<PlaybackControlKind, string> = {

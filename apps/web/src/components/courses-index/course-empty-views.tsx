@@ -22,12 +22,12 @@ function EmptyStateCard({
 }) {
   return (
     <div className="surface-card flex flex-wrap items-center gap-4 p-5">
-      <span className="bg-muted text-foreground flex size-10 shrink-0 items-center justify-center rounded-lg">
+      <span className="text-primary flex size-10 shrink-0 items-center justify-center">
         {icon}
       </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium">{title}</p>
-        <p className="text-muted-foreground mt-1 max-w-lg text-sm leading-6">
+      <div className="min-w-28 flex-1">
+        <p className="text-base font-medium break-words">{title}</p>
+        <p className="text-muted-foreground mt-1 max-w-lg text-sm leading-6 break-words">
           {description}
         </p>
       </div>
@@ -70,19 +70,19 @@ export function EmptyBadgeShowcase() {
   return (
     <div className="surface-card p-5">
       <div className="flex flex-wrap items-center gap-4">
-        <span className="bg-muted text-foreground flex size-10 shrink-0 items-center justify-center rounded-lg">
+        <span className="text-primary flex size-10 shrink-0 items-center justify-center">
           <SparklesIcon className="size-4" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">No badges yet</p>
-          <p className="text-muted-foreground mt-1 max-w-lg text-sm leading-6">
+          <p className="text-base font-medium">No badges yet</p>
+          <p className="text-muted-foreground mt-1 max-w-lg text-sm leading-6 break-words">
             Earn your first badge by completing lessons from a course.
           </p>
         </div>
       </div>
       <div
         aria-hidden="true"
-        className="border-border/70 mt-5 flex items-center gap-3 border-t pt-5"
+        className="border-border/70 mt-5 flex flex-wrap items-center gap-3 border-t pt-5"
       >
         {EMPTY_BADGE_SLOTS.map((slot) => (
           <span

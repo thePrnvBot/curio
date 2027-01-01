@@ -58,13 +58,15 @@ function CoursesRoute() {
             description="Courses the Director built for you, with progress that picks up where you left off."
             title="Courses"
           />
-          <div className="surface-card flex flex-col items-start gap-3 p-6">
-            <p className="text-sm font-medium">
-              Could not load your courses
-            </p>
-            <p className="text-muted-foreground text-xs leading-relaxed">
-              {failure?.message ?? "The server did not answer. Try again."}
-            </p>
+          <div className="surface-card flex min-w-0 flex-col items-start gap-3 p-6">
+            <div className="min-w-0 space-y-1" role="alert">
+              <p className="text-base font-medium">
+                Could not load your courses
+              </p>
+              <p className="text-muted-foreground max-w-prose text-sm leading-6 break-words">
+                {failure?.message ?? "The server did not answer. Try again."}
+              </p>
+            </div>
             <Button
               aria-busy={isRetrying}
               disabled={isRetrying}
