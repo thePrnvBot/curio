@@ -7,7 +7,7 @@ import {
 import { Button } from "@curio/ui/components/button";
 import type { ToolUIPart } from "ai";
 import { Option } from "effect";
-import { RabbitIcon, TriangleAlertIcon } from "lucide-react";
+import { Loader2Icon, RabbitIcon, TriangleAlertIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { toolFailureMessage } from "@/utils/chat-error-state";
@@ -76,15 +76,23 @@ function RabbitHoleCardBody({
 
     return (
       <p className="text-muted-foreground flex items-center gap-2 text-xs">
-        <RabbitIcon className="size-3.5 animate-pulse" />
+        <RabbitIcon aria-hidden="true" className="size-3.5 animate-pulse" />
         Summoning a disposable browser session…
       </p>
     );
   }
 
   return (
-    <div className="space-y-2">
-      <p className="text-muted-foreground text-xs">{view.message}</p>
+    <div className="min-w-0 space-y-2">
+      <p className="text-muted-foreground text-sm leading-relaxed break-words">
+        {view.message}
+      </p>
+      {isReady && alive === null && (
+        <p className="text-muted-foreground flex items-center gap-2 text-xs">
+          <Loader2Icon aria-hidden="true" className="size-3.5 animate-spin" />
+          Checking session…
+        </p>
+      )}
       {isReady && alive === true && (
         <Button
           onClick={() => {
@@ -92,7 +100,6 @@ function RabbitHoleCardBody({
               onOpen(sessionId);
             }
           }}
-          size="sm"
           variant="outline"
         >
           <RabbitIcon data-icon="inline-start" />
@@ -106,7 +113,10 @@ function RabbitHoleCardBody({
       )}
       {!isReady && (
         <p className="text-destructive flex items-start gap-1.5 text-xs">
-          <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+          <TriangleAlertIcon
+            aria-hidden="true"
+            className="mt-0.5 size-3.5 shrink-0"
+          />
           Rabbit Hole is unavailable on this machine.
         </p>
       )}
@@ -194,16 +204,13 @@ export function RabbitHoleToolCard({
     Readonly<Record<string, boolean | null>>
   >({});
 
-  const recordAlive = useCallback(
-    (toolCallId: string, alive: boolean) => {
-      setAliveByCall((current) =>
-        current[toolCallId] === alive
-          ? current
-          : { ...current, [toolCallId]: alive }
-      );
-    },
-    []
-  );
+  const recordAlive = useCallback((toolCallId: string, alive: boolean) => {
+    setAliveByCall((current) =>
+      current[toolCallId] === alive
+        ? current
+        : { ...current, [toolCallId]: alive }
+    );
+  }, []);
 
   if (firstPart === undefined) {
     return null;

@@ -7,6 +7,7 @@ export interface PaletteItem {
   readonly hint?: string;
   readonly id: string;
   readonly icon: ReactNode;
+  readonly keepOpen?: boolean;
   readonly keywords?: string;
   readonly label: string;
   readonly prefetch?: () => void;
@@ -24,15 +25,14 @@ export interface PaletteBuildContext {
     readonly status: string;
     readonly title: string;
   }[];
+  onChatStopSettled: (chatId: string) => void;
   prefetchChat: (chatId: string) => void;
   prefetchCourse: (courseId: string) => void;
   prefetchPage: (to: string) => void;
   pathname: string;
   requestDeleteChat: (chatId: string) => void;
-  setTheme: (theme: "dark" | "light") => void;
   streamingChats: readonly { readonly chatId: string }[];
   navigate: (options: { to: string }) => void;
   navigateToChat: (chatId: string) => void;
   navigateToCourse: (courseId: string) => void;
-  resolvedTheme: string | undefined;
 }

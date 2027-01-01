@@ -15,7 +15,7 @@ import {
   PanelRightOpenIcon,
   XIcon,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { useChatSidebarLayout } from "@/components/chat-sidebar-layout";
 import {
@@ -367,6 +367,19 @@ function collectSessionEntries(messages: readonly UIMessage[]) {
   return entries;
 }
 
+function resolveSelectedKind(
+  selectedKind: SessionEntryKind | null,
+  entriesByKind: ReadonlyMap<SessionEntryKind, readonly ChatSessionEntry[]>
+) {
+  if (selectedKind === null) {
+    return null;
+  }
+
+  return (entriesByKind.get(selectedKind)?.length ?? 0) > 0
+    ? selectedKind
+    : null;
+}
+
 function SessionEntryIcon({ entry }: { entry: ChatSessionEntry }) {
   if (entry.kind === "artifact") {
     return <PackageIcon className="text-muted-foreground size-3.5" />;
@@ -391,8 +404,6 @@ function SessionEntryIcon({ entry }: { entry: ChatSessionEntry }) {
   return <FileIcon className="text-muted-foreground size-3.5" />;
 }
 
-
-
 function SessionEntryRow({
   entry,
   onJumpToMessage,
@@ -405,7 +416,7 @@ function SessionEntryRow({
       <span className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-md">
         <SessionEntryIcon entry={entry} />
       </span>
-      <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+      <span className="min-w-0 flex-1 truncate font-medium">{entry.title}</span>
       {entry.url !== undefined && (
         <ExternalLinkIcon
           aria-hidden="true"
@@ -490,7 +501,7 @@ function SessionKindFilterBar({
           <button
             aria-label={`${ENTRY_KIND_LABELS[entryKind]} (${kindCount})`}
             aria-pressed={isActive}
-            className={`focus-visible:ring-ring flex h-7 flex-1 items-center justify-center transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset ${stateClass}`}
+            className={`focus-visible:ring-ring flex h-8 flex-1 items-center justify-center transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset ${stateClass}`}
             disabled={isDisabled}
             key={entryKind}
             onClick={() => {
@@ -533,6 +544,27 @@ export default function ChatSessionPanel({
     },
   });
 
+  const closeMobileFromResize = useEffectEvent(() => {
+    onCloseMobile?.();
+  });
+
+  useEffect(() => {
+    const desktopQuery = window.matchMedia("(min-width: 64rem)");
+
+    const closeOnDesktop = () => {
+      if (mobileOpen && desktopQuery.matches) {
+        closeMobileFromResize();
+      }
+    };
+
+    closeOnDesktop();
+    desktopQuery.addEventListener("change", closeOnDesktop);
+
+    return () => {
+      desktopQuery.removeEventListener("change", closeOnDesktop);
+    };
+  }, [mobileOpen]);
+
   const sessionEntries = useMemo(
     () => collectSessionEntries(messages),
     [messages]
@@ -554,13 +586,15 @@ export default function ChatSessionPanel({
     return grouped;
   }, [sessionEntries]);
 
+  const resolvedSelectedKind = resolveSelectedKind(selectedKind, entriesByKind);
+
   const visibleEntries =
-    selectedKind === null
+    resolvedSelectedKind === null
       ? sessionEntries
-      : (entriesByKind.get(selectedKind) ?? []);
+      : (entriesByKind.get(resolvedSelectedKind) ?? []);
 
   const visibleKindOrder: readonly SessionEntryKind[] =
-    selectedKind === null ? ENTRY_KIND_ORDER : [selectedKind];
+    resolvedSelectedKind === null ? ENTRY_KIND_ORDER : [resolvedSelectedKind];
 
   function handleSessionJump(messageId: string) {
     if (onJumpToMessage === undefined) {
@@ -597,7 +631,10 @@ export default function ChatSessionPanel({
   return (
     <>
       {isCollapsed && (
-        <aside className="bg-sidebar border-border/70 hidden h-full w-11 shrink-0 flex-col items-center border-l py-2 lg:flex">
+        <aside
+          aria-label="Session files"
+          className="bg-sidebar border-border/70 hidden h-full w-11 shrink-0 flex-col items-center border-l py-2 lg:flex"
+        >
           {collapseToggle}
         </aside>
       )}
@@ -626,7 +663,9 @@ export default function ChatSessionPanel({
         <div className="flex items-center justify-between px-3 pt-3 pb-2">
           <div className="flex items-center gap-1">
             {collapseToggle}
-            <span className="section-label">Session files</span>
+            <h2 className="text-foreground text-base leading-snug font-semibold tracking-tight">
+              Session files
+            </h2>
           </div>
           <button
             aria-label="Close session files"
@@ -640,7 +679,7 @@ export default function ChatSessionPanel({
         <SessionKindFilterBar
           entriesByKind={entriesByKind}
           onSelectKind={setSelectedKind}
-          selectedKind={selectedKind}
+          selectedKind={resolvedSelectedKind}
         />
         <div className="flex-1 space-y-4 overflow-y-auto overscroll-none scroll-smooth px-2 pb-2">
           {visibleKindOrder.map((entryKind) => {
@@ -653,10 +692,10 @@ export default function ChatSessionPanel({
             return (
               <section key={entryKind}>
                 <div className="flex items-center justify-between px-2 pb-1.5">
-                  <p className="section-label">
+                  <h3 className="text-foreground text-sm font-semibold tracking-tight">
                     {ENTRY_KIND_LABELS[entryKind]}
-                  </p>
-                  <span className="text-muted-foreground/70 font-mono text-xs tabular-nums">
+                  </h3>
+                  <span className="text-muted-foreground font-mono text-xs tabular-nums">
                     {kindEntries.length}
                   </span>
                 </div>
@@ -679,9 +718,9 @@ export default function ChatSessionPanel({
                 className="text-muted-foreground/70 size-5"
               />
               <p className="text-muted-foreground mt-2 text-xs">
-                {selectedKind === null
+                {resolvedSelectedKind === null
                   ? "No session files yet"
-                  : `No ${ENTRY_KIND_LABELS[selectedKind].toLowerCase()} yet`}
+                  : `No ${ENTRY_KIND_LABELS[resolvedSelectedKind].toLowerCase()} yet`}
               </p>
             </div>
           )}

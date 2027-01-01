@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { useTheme } from "next-themes";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import {
@@ -35,7 +34,6 @@ export function CommandPalette({
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { resolvedTheme, setTheme } = useTheme();
 
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -78,6 +76,15 @@ export function CommandPalette({
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
+  function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen) {
+      setQuery("");
+      setActiveIndex(0);
+    }
+
+    onOpenChange(nextOpen);
+  }
+
   const {
     cancelDelete,
     confirmDelete,
@@ -85,7 +92,9 @@ export function CommandPalette({
     isDeletingChat,
     pendingDeleteChatId,
     requestDeleteChat,
-  } = useChatDeletion(chatsQuery.data ?? []);
+  } = useChatDeletion(chatsQuery.data ?? [], () => {
+    handleOpenChange(false);
+  });
 
   useEffect(() => {
     let frame: number | undefined;
@@ -103,18 +112,13 @@ export function CommandPalette({
     };
   }, [open]);
 
-  function handleOpenChange(nextOpen: boolean) {
-    if (!nextOpen) {
-      setQuery("");
-      setActiveIndex(0);
-    }
-
-    onOpenChange(nextOpen);
-  }
-
   function runItem(item: PaletteItem) {
     playInteractionCue("navigate", { emphasis: "subtle" });
-    handleOpenChange(false);
+
+    if (item.keepOpen !== true) {
+      handleOpenChange(false);
+    }
+
     item.run();
   }
 
@@ -148,6 +152,20 @@ export function CommandPalette({
     navigateToCourse: (courseId) => {
       void navigate({ params: { courseId }, to: "/courses/$courseId" });
     },
+    onChatStopSettled: (chatId) => {
+      void queryClient.invalidateQueries({
+        queryKey: trpc.chats.list.queryKey(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.chats.get.queryKey({ chatId }),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.chats.usage.queryKey({ chatId }),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.courses.pathKey(),
+      });
+    },
     pathname,
     prefetchChat: (chatId) => {
       void queryClient.query(trpc.chats.get.queryOptions({ chatId }));
@@ -157,10 +175,6 @@ export function CommandPalette({
     },
     prefetchPage,
     requestDeleteChat,
-    resolvedTheme,
-    setTheme: (theme) => {
-      setTheme(theme);
-    },
     streamingChats,
   });
 
@@ -207,10 +221,25 @@ export function CommandPalette({
       <PaletteDialog
         groups={visibleGroups}
         inputRef={inputRef}
+        isLoading={
+          chatsQuery.isPending ||
+          coursesQuery.isPending ||
+          chatsQuery.isFetching ||
+          coursesQuery.isFetching
+        }
+        loadError={
+          chatsQuery.isError || coursesQuery.isError
+            ? "Some chats or courses couldn’t be loaded."
+            : null
+        }
         onHoverItem={handleHoverItem}
         onInputKeyDown={handleKeyDown}
         onOpenChange={handleOpenChange}
         onQueryChange={handleQueryChange}
+        onRetryLoad={() => {
+          void chatsQuery.refetch();
+          void coursesQuery.refetch();
+        }}
         onSelectItem={runItem}
         open={open}
         query={query}
@@ -225,7 +254,7 @@ export function CommandPalette({
         onCancel={cancelDelete}
         onConfirm={confirmDelete}
         onOpenChange={(nextOpen) => {
-          if (!nextOpen) {
+          if (!nextOpen && !isDeletingChat) {
             cancelDelete();
           }
         }}

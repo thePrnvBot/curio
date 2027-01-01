@@ -1,8 +1,3 @@
-import { buildRabbitHoleFollowUpPrompt } from "@curio/api/domain/rabbit-hole-digest";
-import {
-  buildProxyUrl,
-  proxyBasePath,
-} from "@curio/api/domain/rabbit-hole-proxy-url";
 import {
   rabbitHoleNotesEventSchema,
   rabbitHoleStateSchema,
@@ -16,6 +11,11 @@ import type {
   RabbitHoleState,
   RabbitHoleVisit,
 } from "@curio/api/domain/rabbit-hole";
+import { buildRabbitHoleFollowUpPrompt } from "@curio/api/domain/rabbit-hole-digest";
+import {
+  buildProxyUrl,
+  proxyBasePath,
+} from "@curio/api/domain/rabbit-hole-proxy-url";
 import {
   formatRabbitHoleDuration,
   normalizeRabbitHoleUrl,
@@ -74,11 +74,31 @@ function chromeStatusLabel(phase: Phase) {
     return "Opening Rabbit Hole…";
   }
 
+  if (phase === "ending") {
+    return "Digesting session…";
+  }
+
   if (phase === "wrapup") {
     return "Session recap";
   }
 
+  if (phase === "error") {
+    return "Session unavailable";
+  }
+
   return "Rabbit Hole";
+}
+
+function endSessionButtonLabel(phase: Phase) {
+  if (phase === "wrapup" || phase === "error") {
+    return "Close";
+  }
+
+  if (phase === "ending") {
+    return "Digesting session";
+  }
+
+  return "End session";
 }
 
 interface NavigationState {
@@ -386,7 +406,11 @@ export function RabbitHoleWindow({
   }, [cancelEndConfirmation, isConfirmingEnd, phase]);
 
   useEffect(() => {
-    if (phase !== "live" || focusedAddressOnceRef.current) {
+    if (
+      phase !== "live" ||
+      focusedAddressOnceRef.current ||
+      !window.matchMedia("(min-width: 1024px)").matches
+    ) {
       return;
     }
 
@@ -599,9 +623,7 @@ export function RabbitHoleWindow({
 
       if (data.event === "error") {
         setFrameReady(true);
-        toast.error(
-          "This page did not finish loading inside the Rabbit Hole."
-        );
+        toast.error("This page did not finish loading inside the Rabbit Hole.");
 
         return;
       }
@@ -680,6 +702,9 @@ export function RabbitHoleWindow({
     if (iframeUrl !== null && !frameReady) {
       timer = window.setTimeout(() => {
         setFrameReady(true);
+        setBrowser((current) =>
+          current === null ? current : { ...current, loading: false }
+        );
       }, 8000);
     }
 
@@ -706,6 +731,10 @@ export function RabbitHoleWindow({
       setNavigation((current) => pushNavigation(current, url));
 
       if (currentUrl === url) {
+        setFrameReady(false);
+        setBrowser((current) =>
+          current === null ? current : { ...current, loading: true }
+        );
         sendCommand("reload");
 
         return;
@@ -735,6 +764,10 @@ export function RabbitHoleWindow({
 
     setNavigation({ ...navigation, index });
     setFrameReady(false);
+    setAddressDraft(null);
+    setBrowser((current) =>
+      current === null ? current : { ...current, loading: true, url }
+    );
     setIframeUrl(toFrameUrl(buildProxyUrl(basePath, url)));
   }, [basePath, navigation]);
 
@@ -752,13 +785,25 @@ export function RabbitHoleWindow({
 
     setNavigation({ ...navigation, index });
     setFrameReady(false);
+    setAddressDraft(null);
+    setBrowser((current) =>
+      current === null ? current : { ...current, loading: true, url }
+    );
     setIframeUrl(toFrameUrl(buildProxyUrl(basePath, url)));
   }, [basePath, navigation]);
 
   const reload = useCallback(() => {
+    if (iframeUrl === null) {
+      return;
+    }
+
     setFrameReady(false);
+    setAddressDraft(null);
+    setBrowser((current) =>
+      current === null ? current : { ...current, loading: true }
+    );
     sendCommand("reload");
-  }, [sendCommand]);
+  }, [iframeUrl, sendCommand]);
 
   // oxlint-disable-next-line arrow-body-style -- the block owns the pending-request ref and its timeout
   const requestSelection = useCallback(async () => {
@@ -922,7 +967,11 @@ export function RabbitHoleWindow({
   };
 
   const stats = endPayload?.stats;
-  const endedState = endPayload?.topic ?? browser?.topic ?? "Your Rabbit Hole";
+
+  const endedState =
+    (endPayload?.topic ?? browser?.topic ?? "").trim() || "Your Rabbit Hole";
+
+  const endSessionLabel = endSessionButtonLabel(phase);
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 p-2 backdrop-blur-sm sm:p-4">
@@ -930,10 +979,10 @@ export function RabbitHoleWindow({
         aria-label="Rabbit Hole"
         aria-modal="true"
         className={cn(
-          "bg-background text-foreground border-border/80 static m-0 flex w-full flex-col overflow-hidden border p-0 shadow-2xl shadow-black/20 transition-all duration-200",
+          "bg-background text-foreground border-border/80 relative m-0 flex w-full flex-col overflow-hidden border p-0 shadow-2xl shadow-black/20 transition-all duration-200",
           expanded
             ? "h-full max-h-screen max-w-none rounded-none"
-            : "h-[88vh] max-h-[980px] max-w-[1540px] rounded-2xl"
+            : "h-[88svh] max-h-[980px] max-w-[1540px] rounded-2xl"
         )}
         open
         ref={dialogRef}
@@ -941,17 +990,9 @@ export function RabbitHoleWindow({
       >
         <header className="bg-muted/50 border-border/70 flex shrink-0 flex-col border-b">
           <div className="flex items-end gap-2 px-3 pt-2.5">
-            <div
-              aria-hidden="true"
-              className="hidden items-center gap-1.5 pb-2.5 sm:flex"
-            >
-              <span className="bg-destructive size-3 rounded-full" />
-              <span className="bg-warning size-3 rounded-full" />
-              <span className="bg-chart-2 size-3 rounded-full" />
-            </div>
             <div className="bg-background border-border/70 flex max-w-[440px] min-w-0 flex-1 items-center gap-2 rounded-t-xl border border-b-0 px-3 py-2">
               <RabbitIcon className="text-foreground size-3.5 shrink-0" />
-              <span className="text-foreground truncate text-xs font-medium">
+              <span className="text-foreground min-w-0 truncate text-sm font-medium">
                 {browser?.title !== undefined && browser.title !== ""
                   ? browser.title
                   : (browser?.topic ?? "Rabbit Hole")}
@@ -966,7 +1007,7 @@ export function RabbitHoleWindow({
                 <SparklesIcon className="size-3" />
                 {visits.length} pages
               </span>
-              {phase === "live" ? (
+              {phase === "live" || phase === "loading" ? (
                 <Button
                   aria-label="Hide Rabbit Hole window"
                   onClick={hideWindow}
@@ -988,19 +1029,12 @@ export function RabbitHoleWindow({
                 {expanded ? <Minimize2Icon /> : <Maximize2Icon />}
               </Button>
               <Button
-                aria-label={
-                  phase === "wrapup" || phase === "error"
-                    ? "Close"
-                    : "End session"
-                }
+                aria-label={endSessionLabel}
+                disabled={phase === "ending"}
                 onClick={() => {
                   if (phase === "wrapup" || phase === "error") {
                     onClose();
 
-                    return;
-                  }
-
-                  if (phase === "ending") {
                     return;
                   }
 
@@ -1038,6 +1072,7 @@ export function RabbitHoleWindow({
                 </Button>
                 <Button
                   aria-label="Reload"
+                  disabled={iframeUrl === null}
                   onClick={reload}
                   size="icon-sm"
                   variant="ghost"
@@ -1061,6 +1096,14 @@ export function RabbitHoleWindow({
                     onChange={(event) => {
                       setAddressDraft(event.target.value);
                     }}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "Enter" &&
+                        event.nativeEvent.isComposing
+                      ) {
+                        event.preventDefault();
+                      }
+                    }}
                     placeholder="Search or enter a URL"
                     ref={addressInputRef}
                     spellCheck={false}
@@ -1080,7 +1123,7 @@ export function RabbitHoleWindow({
                 </Button>
               </>
             ) : (
-              <div className="text-muted-foreground flex items-center gap-2 text-xs">
+              <div className="text-muted-foreground flex items-center gap-2 text-sm">
                 <RabbitIcon className="size-3.5" />
                 <span>{chromeStatusLabel(phase)}</span>
               </div>
@@ -1094,7 +1137,7 @@ export function RabbitHoleWindow({
               aria-hidden="true"
               className="text-warning size-3.5 shrink-0"
             />
-            <p className="text-xs leading-relaxed">
+            <p className="text-sm leading-relaxed">
               Live updates paused — re-open the Rabbit Hole to reconnect.
             </p>
           </div>
@@ -1102,72 +1145,81 @@ export function RabbitHoleWindow({
 
         {phase === "wrapup" && endPayload !== null ? (
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-none">
-            <div className="mx-auto w-full max-w-3xl space-y-5 p-5 sm:p-8">
-              <div className="space-y-1">
-                <p className="section-label flex items-center gap-1.5">
-                  <RabbitIcon className="size-3.5" />
-                  Session digested
-                </p>
-                <h2 className="text-2xl leading-tight font-semibold">
-                  {endedState}
-                </h2>
-                {stats !== undefined && (
-                  <p className="text-muted-foreground text-xs">
-                    {stats.pages} pages ·{" "}
-                    {formatRabbitHoleDuration(stats.durationMs)} · {stats.notes}{" "}
-                    notes · {stats.highlights} highlights · {stats.media} media
+            <div className="grid min-h-full place-items-center p-5 sm:p-8">
+              <div className="w-full max-w-3xl space-y-5">
+                <div className="space-y-1">
+                  <p className="section-label flex items-center gap-1.5">
+                    <RabbitIcon aria-hidden="true" className="size-3.5" />
+                    Session digested
                   </p>
-                )}
-              </div>
+                  <h2 className="page-title break-words">{endedState}</h2>
+                  {stats !== undefined && (
+                    <p className="text-muted-foreground text-xs">
+                      {stats.pages} pages ·{" "}
+                      {formatRabbitHoleDuration(stats.durationMs)} ·{" "}
+                      {stats.notes} notes · {stats.highlights} highlights ·{" "}
+                      {stats.media} media
+                    </p>
+                  )}
+                </div>
 
-              <div className="surface-card p-4 text-sm leading-7 sm:p-5">
-                <MessageResponse>{endPayload.digest}</MessageResponse>
-              </div>
+                <div className="surface-card min-w-0 p-4 text-base leading-7 break-words sm:p-5">
+                  <MessageResponse>{endPayload.digest}</MessageResponse>
+                </div>
 
-              <div className="space-y-2">
-                <label
-                  className="text-sm font-medium"
-                  htmlFor="rabbit-hole-takeaways"
-                >
-                  What mattered most to you?
-                </label>
-                <p className="text-muted-foreground text-xs">
-                  Optional. These takeaways steer the recap or course toward
-                  what you actually care about.
-                </p>
-                <Textarea
-                  className="min-h-20"
-                  id="rabbit-hole-takeaways"
-                  onChange={(event) => {
-                    setTakeaways(event.target.value);
-                  }}
-                  placeholder="e.g. focus on the scheduler comparison, skip the history section"
-                  value={takeaways}
-                />
-              </div>
+                <div className="space-y-2">
+                  <label
+                    className="text-sm font-medium"
+                    htmlFor="rabbit-hole-takeaways"
+                  >
+                    What mattered most to you?
+                  </label>
+                  <p className="text-muted-foreground text-xs">
+                    Optional. These takeaways steer the recap or course toward
+                    what you actually care about.
+                  </p>
+                  <Textarea
+                    className="min-h-20"
+                    id="rabbit-hole-takeaways"
+                    onChange={(event) => {
+                      setTakeaways(event.target.value);
+                    }}
+                    placeholder="e.g. focus on the scheduler comparison, skip the history section"
+                    value={takeaways}
+                  />
+                </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <Button onClick={() =>{  chooseTarget("recap"); }}>
-                  <NotebookPenIcon data-icon="inline-start" />
-                  Recap notes
-                </Button>
-                <Button
-                  onClick={() =>{  chooseTarget("course"); }}
-                  variant="secondary"
-                >
-                  <BookOpenIcon data-icon="inline-start" />
-                  Build a course
-                </Button>
-                <Button
-                  className="ml-auto"
-                  disabled={isDiscarding}
-                  onClick={() => {
-                    void discard();
-                  }}
-                  variant="ghost"
-                >
-                  {isDiscarding ? "Discarding…" : "Discard session"}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    disabled={isDiscarding}
+                    onClick={() => {
+                      chooseTarget("recap");
+                    }}
+                  >
+                    <NotebookPenIcon data-icon="inline-start" />
+                    Recap notes
+                  </Button>
+                  <Button
+                    disabled={isDiscarding}
+                    onClick={() => {
+                      chooseTarget("course");
+                    }}
+                    variant="secondary"
+                  >
+                    <BookOpenIcon data-icon="inline-start" />
+                    Build a course
+                  </Button>
+                  <Button
+                    className="ml-auto"
+                    disabled={isDiscarding}
+                    onClick={() => {
+                      void discard();
+                    }}
+                    variant="ghost"
+                  >
+                    {isDiscarding ? "Discarding…" : "Discard session"}
+                  </Button>
+                </div>
               </div>
             </div>
           </div>
@@ -1187,12 +1239,12 @@ export function RabbitHoleWindow({
                         <RabbitIcon className="size-5" />
                       )}
                     </span>
-                    <span className="block text-sm font-medium text-white">
+                    <span className="block text-base font-medium text-white">
                       {phase === "loading"
                         ? "Opening the Rabbit Hole…"
                         : "The Rabbit Hole is open"}
                     </span>
-                    <span className="block text-xs text-white/70">
+                    <span className="block text-sm text-white/70">
                       {phase === "loading"
                         ? "Preparing a tracked, disposable browser session."
                         : "Type a URL or a search above, or paste a link. Everything you visit is captured for the digest."}
@@ -1221,7 +1273,7 @@ export function RabbitHoleWindow({
                   className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/40 text-center text-white"
                 >
                   <Loader2Icon className="size-6 animate-spin" />
-                  <span className="text-xs">Connecting to the page…</span>
+                  <span className="text-sm">Connecting to the page…</span>
                 </output>
               )}
 
@@ -1231,7 +1283,7 @@ export function RabbitHoleWindow({
                   className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 text-white"
                 >
                   <Loader2Icon className="size-6 animate-spin" />
-                  <span className="text-xs">Digesting the trail…</span>
+                  <span className="text-sm">Digesting the trail…</span>
                 </output>
               )}
               {phase === "error" && (
@@ -1239,8 +1291,13 @@ export function RabbitHoleWindow({
                   className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 text-center text-white"
                   role="alert"
                 >
-                  <TriangleAlertIcon className="size-6 text-warning" />
-                  <p className="max-w-sm text-xs">{errorMessage}</p>
+                  <TriangleAlertIcon
+                    aria-hidden="true"
+                    className="text-warning size-6"
+                  />
+                  <p className="max-w-sm text-sm leading-relaxed break-words">
+                    {errorMessage}
+                  </p>
                   <div className="flex gap-2">
                     <Button
                       onClick={() => {
@@ -1253,76 +1310,23 @@ export function RabbitHoleWindow({
 
                         void finish();
                       }}
-                      size="sm"
                       variant="secondary"
                     >
                       Try again
                     </Button>
-                    <Button
-                      disabled={isDiscarding}
-                      onClick={() => {
-                        void discard();
-                      }}
-                      size="sm"
-                      variant="ghost"
-                    >
-                      {isDiscarding ? "Discarding…" : "Close"}
+                    <Button onClick={onClose} variant="ghost">
+                      Close
                     </Button>
                   </div>
                 </div>
               )}
-
-              {isConfirmingEnd && (phase === "live" || phase === "loading") ? (
-                <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-6">
-                  <dialog
-                    aria-describedby="rabbit-hole-end-confirm-description"
-                    aria-labelledby="rabbit-hole-end-confirm-title"
-                    className="bg-background text-foreground m-0 w-full max-w-sm rounded-xl border p-5 shadow-2xl"
-                    open
-                    ref={endConfirmationRef}
-                  >
-                    <p
-                      className="text-sm font-semibold"
-                      id="rabbit-hole-end-confirm-title"
-                    >
-                      End this session?
-                    </p>
-                    <p
-                      className="text-muted-foreground mt-1.5 text-xs leading-relaxed"
-                      id="rabbit-hole-end-confirm-description"
-                    >
-                      The Director will digest the pages you visited into a
-                      recap. You can keep browsing if you&apos;re not done.
-                    </p>
-                    <div className="mt-4 flex justify-end gap-2">
-                      <Button
-                        onClick={cancelEndConfirmation}
-                        ref={keepBrowsingRef}
-                        size="sm"
-                        variant="outline"
-                      >
-                        Keep browsing
-                      </Button>
-                      <Button
-                        onClick={() => {
-                          setIsConfirmingEnd(false);
-                          void finish();
-                        }}
-                        size="sm"
-                      >
-                        End and digest
-                      </Button>
-                    </div>
-                  </dialog>
-                </div>
-              ) : null}
             </div>
 
-            <aside className="border-border flex max-h-[42%] w-full shrink-0 flex-col border-t lg:max-h-none lg:w-[336px] lg:border-t-0 lg:border-l">
+            <aside className="border-border flex max-h-[42%] w-full shrink-0 flex-col overflow-y-auto overscroll-none border-t lg:max-h-none lg:w-[336px] lg:border-t-0 lg:border-l">
               <div className="flex shrink-0 items-center justify-between px-3 pt-3 pb-1">
-                <p className="text-xs font-medium tracking-widest uppercase">
+                <h2 className="text-foreground text-base leading-snug font-semibold tracking-tight">
                   Director notes
-                </p>
+                </h2>
                 <span className="text-muted-foreground text-xs">
                   {notes.length + pendingNotes.length} pinned
                 </span>
@@ -1364,7 +1368,7 @@ export function RabbitHoleWindow({
                 </Button>
               </div>
 
-              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-none px-3 pb-2">
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-none px-3 pb-2 max-lg:flex-none max-lg:overflow-visible lg:min-h-24">
                 {notes.length === 0 && pendingNotes.length === 0 ? (
                   <p className="text-muted-foreground text-xs leading-relaxed">
                     Notes are pinned to the page you are looking at and weighted
@@ -1377,9 +1381,11 @@ export function RabbitHoleWindow({
                         className="bg-muted/40 rounded-lg border p-2"
                         key={note.id}
                       >
-                        <p className="text-xs leading-snug">{note.text}</p>
+                        <p className="text-sm leading-snug break-words">
+                          {note.text}
+                        </p>
                         {note.reply !== undefined && note.reply !== "" && (
-                          <p className="text-muted-foreground mt-1 text-xs leading-snug">
+                          <p className="text-muted-foreground mt-1 text-sm leading-snug break-words">
                             <span className="text-foreground font-medium">
                               Curio:
                             </span>{" "}
@@ -1396,7 +1402,9 @@ export function RabbitHoleWindow({
                         className="bg-muted/40 rounded-lg border border-dashed p-2"
                         key={pending.id}
                       >
-                        <p className="text-xs leading-snug">{pending.text}</p>
+                        <p className="text-sm leading-snug break-words">
+                          {pending.text}
+                        </p>
                         <p className="text-muted-foreground mt-1 flex items-center gap-1.5 text-xs leading-snug">
                           <Loader2Icon
                             aria-hidden="true"
@@ -1415,14 +1423,14 @@ export function RabbitHoleWindow({
 
               <div className="border-border shrink-0 border-t">
                 <div className="flex items-center justify-between px-3 pt-2 pb-1">
-                  <p className="text-xs font-medium tracking-widest uppercase">
+                  <h2 className="text-foreground text-base leading-snug font-semibold tracking-tight">
                     Trail
-                  </p>
+                  </h2>
                   <span className="text-muted-foreground text-xs">
                     {visits.length}
                   </span>
                 </div>
-                <div className="max-h-44 overflow-y-auto overscroll-none px-2 pb-2">
+                <div className="max-h-44 overflow-y-auto overscroll-none px-2 pb-2 max-lg:max-h-none max-lg:overflow-visible">
                   {visits.length === 0 ? (
                     <p className="text-muted-foreground px-1 pb-1 text-xs">
                       Pages appear here as you browse.
@@ -1430,8 +1438,11 @@ export function RabbitHoleWindow({
                   ) : (
                     visits.map((visit) => (
                       <button
+                        aria-current={
+                          visit.url === currentUrl ? "page" : undefined
+                        }
                         className={cn(
-                          "hover:bg-muted/60 flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left",
+                          "hover:bg-muted/60 focus-visible:ring-ring flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left focus-visible:ring-2 focus-visible:outline-none",
                           visit.url === currentUrl && "bg-muted"
                         )}
                         key={visit.id}
@@ -1441,7 +1452,7 @@ export function RabbitHoleWindow({
                         type="button"
                       >
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-medium">
+                          <span className="block truncate text-sm font-medium">
                             {visit.title === ""
                               ? rabbitHoleHost(visit.url)
                               : visit.title}
@@ -1460,18 +1471,18 @@ export function RabbitHoleWindow({
               </div>
 
               {highlights.length > 0 && (
-                <div className="border-border max-h-40 shrink-0 overflow-y-auto overscroll-none border-t px-3 py-2">
-                  <p className="text-muted-foreground mb-1 text-xs font-medium tracking-widest uppercase">
+                <div className="border-border max-h-40 shrink-0 overflow-y-auto overscroll-none border-t px-3 py-2 max-lg:max-h-none max-lg:overflow-visible">
+                  <h2 className="text-foreground mb-1 text-base leading-snug font-semibold tracking-tight">
                     Highlights
-                  </p>
+                  </h2>
                   <ul className="space-y-1.5">
                     {highlights.map((highlight) => (
                       <li
-                        className="border-l-2 pl-2 text-xs leading-snug"
+                        className="border-l-2 pl-2 text-sm leading-snug break-words"
                         key={highlight.id}
                       >
                         “{highlight.quote}”
-                        <span className="text-muted-foreground block text-xs">
+                        <span className="text-muted-foreground block text-xs break-words">
                           {rabbitHoleHost(highlight.url)}
                         </span>
                       </li>
@@ -1482,6 +1493,49 @@ export function RabbitHoleWindow({
             </aside>
           </div>
         )}
+
+        {isConfirmingEnd && (phase === "live" || phase === "loading") ? (
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-6">
+            <dialog
+              aria-describedby="rabbit-hole-end-confirm-description"
+              aria-labelledby="rabbit-hole-end-confirm-title"
+              className="bg-background text-foreground static m-0 w-full max-w-sm rounded-xl border p-5 shadow-2xl"
+              open
+              ref={endConfirmationRef}
+            >
+              <h2
+                className="text-lg leading-snug font-medium tracking-tight"
+                id="rabbit-hole-end-confirm-title"
+              >
+                End this session?
+              </h2>
+              <p
+                className="text-muted-foreground mt-1.5 text-sm leading-relaxed"
+                id="rabbit-hole-end-confirm-description"
+              >
+                The Director will digest the pages you visited into a recap. You
+                can keep browsing if you&apos;re not done.
+              </p>
+              <div className="mt-4 flex justify-end gap-2">
+                <Button
+                  onClick={cancelEndConfirmation}
+                  ref={keepBrowsingRef}
+                  variant="outline"
+                >
+                  Keep browsing
+                </Button>
+                <Button
+                  onClick={() => {
+                    setIsConfirmingEnd(false);
+                    void finish();
+                  }}
+                >
+                  End and digest
+                </Button>
+              </div>
+            </dialog>
+          </div>
+        ) : null}
       </dialog>
     </div>
   );

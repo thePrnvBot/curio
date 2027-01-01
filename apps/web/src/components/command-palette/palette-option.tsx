@@ -15,9 +15,9 @@ export function PaletteOption({
   return (
     <button
       aria-selected={isActive}
-      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors duration-75 ${
+      className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition-colors duration-75 ${
         isActive
-          ? "bg-muted text-foreground"
+          ? "bg-secondary text-foreground"
           : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
       }`}
       id={`command-item-${item.index}`}
@@ -29,12 +29,12 @@ export function PaletteOption({
       tabIndex={-1}
       type="button"
     >
-      <span className="border-border/70 bg-card flex size-6 shrink-0 items-center justify-center rounded-md border [&_svg]:size-3.5">
+      <span className="text-muted-foreground flex size-6 shrink-0 items-center justify-center [&_svg]:size-4">
         {item.icon}
       </span>
-      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      <span className="min-w-0 flex-1 truncate font-medium">{item.label}</span>
       {item.hint === undefined ? null : (
-        <span className="text-muted-foreground/70 shrink-0 font-mono text-xs tabular-nums">
+        <span className="text-muted-foreground shrink-0 font-mono text-xs tabular-nums">
           {item.hint}
         </span>
       )}

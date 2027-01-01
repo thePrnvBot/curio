@@ -1,17 +1,15 @@
 import {
   BookOpenIcon,
   MessageSquareIcon,
-  MoonStarIcon,
   PlusIcon,
   SettingsIcon,
   SquareIcon,
-  SunIcon,
   Trash2Icon,
   Volume2Icon,
   VolumeXIcon,
 } from "lucide-react";
 
-import { requestNewChat } from "@/utils/chat-runtime";
+import { requestNewChat, startEmptyChat } from "@/utils/chat-runtime";
 import { currentChatId } from "@/utils/command-palette";
 import { readVoicePreferences } from "@/utils/voice/voice-manager";
 
@@ -55,20 +53,7 @@ function buildPageItems(context: PaletteBuildContext) {
 }
 
 function buildActionItems(context: PaletteBuildContext) {
-  const nextTheme = context.resolvedTheme === "dark" ? "light" : "dark";
-  const ThemeIcon = nextTheme === "dark" ? MoonStarIcon : SunIcon;
-
   const items: PaletteItem[] = [
-    {
-      group: "Actions",
-      icon: <ThemeIcon />,
-      id: "action-theme",
-      keywords: "dark light appearance color scheme",
-      label: `Switch to ${nextTheme} theme`,
-      run: () => {
-        context.setTheme(nextTheme);
-      },
-    },
     {
       group: "Actions",
       icon: <PlusIcon />,
@@ -82,6 +67,7 @@ function buildActionItems(context: PaletteBuildContext) {
           return;
         }
 
+        startEmptyChat();
         context.navigate({ to: "/chat" });
       },
     },
@@ -98,7 +84,9 @@ function buildActionItems(context: PaletteBuildContext) {
       label: "Stop generating",
       run: () => {
         for (const chat of context.streamingChats) {
-          stopStreamingChat(chat.chatId);
+          stopStreamingChat(chat.chatId, () => {
+            context.onChatStopSettled(chat.chatId);
+          });
         }
       },
     });
@@ -124,6 +112,7 @@ function buildActionItems(context: PaletteBuildContext) {
       group: "Actions",
       icon: <Trash2Icon />,
       id: "action-delete-chat",
+      keepOpen: true,
       keywords: "remove conversation delete",
       label: "Delete this chat",
       run: () => {
@@ -136,7 +125,7 @@ function buildActionItems(context: PaletteBuildContext) {
 }
 
 function buildChatItems(context: PaletteBuildContext) {
-  return context.chats.slice(0, 24).map((chat) => ({
+  return context.chats.map((chat) => ({
     group: "Chats" as const,
     icon: <MessageSquareIcon />,
     id: `chat-${chat.id}`,
@@ -165,7 +154,7 @@ function coursePercent(course: {
 }
 
 function buildCourseItems(context: PaletteBuildContext) {
-  return context.courses.slice(0, 16).map((course) => {
+  return context.courses.map((course) => {
     const percent = coursePercent(course);
 
     return {

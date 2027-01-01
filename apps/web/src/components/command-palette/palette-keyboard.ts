@@ -7,6 +7,10 @@ export function createKeyDownHandler(deps: {
   visibleCount: number;
 }) {
   return (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) {
+      return;
+    }
+
     const { onRunActive, safeActiveIndex, setActiveIndex, visibleCount } = deps;
 
     if (event.key === "ArrowDown") {

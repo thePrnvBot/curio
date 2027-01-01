@@ -9,7 +9,7 @@ import {
 } from "@curio/ui/components/dropdown-menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { MenuIcon, SearchIcon } from "lucide-react";
+import { CheckIcon, MenuIcon, SearchIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 import {
   lazy,
@@ -22,8 +22,6 @@ import {
 
 import { playInteractionCue } from "@/utils/sound";
 import { useTRPC } from "@/utils/trpc";
-
-import { ThemeToggle } from "./theme-toggle";
 
 const CommandPalette = lazy(async () => {
   const module = await import("./command-palette");
@@ -228,7 +226,7 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
 
   return (
     <nav
-      className="border-border bg-card/85 pointer-events-auto relative hidden items-center rounded-full border p-1 shadow-xs shadow-black/[0.03] backdrop-blur-xl sm:flex"
+      className="surface-card pointer-events-auto relative hidden items-center p-1 sm:flex"
       onPointerLeave={() => {
         updateHoveredIndex(null);
       }}
@@ -237,7 +235,7 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
       {hoveredPill === null ? null : (
         <span
           aria-hidden="true"
-          className={`dock-pill bg-foreground/[0.06] absolute top-1 bottom-1 rounded-full transition duration-200 ease-out ${
+          className={`dock-pill bg-muted/80 absolute top-1 bottom-1 rounded-xl transition duration-200 ease-out ${
             showHoverPill ? "scale-100 opacity-100" : "scale-90 opacity-0"
           }`}
           style={hoveredPillStyle}
@@ -246,7 +244,7 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
       {activePill === null ? null : (
         <span
           aria-hidden="true"
-          className="dock-pill bg-primary absolute top-1 bottom-1 rounded-full shadow-xs transition duration-300 ease-out"
+          className="dock-pill bg-primary absolute top-1 bottom-1 rounded-xl transition duration-300 ease-out"
           style={activePillStyle}
         />
       )}
@@ -258,8 +256,8 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
             aria-current={isActive ? "page" : undefined}
             className={
               isActive
-                ? "text-primary-foreground focus-visible:ring-ring relative z-10 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors outline-none focus-visible:ring-2"
-                : "text-muted-foreground hover:text-foreground focus-visible:ring-ring relative z-10 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors outline-none focus-visible:ring-2"
+                ? "text-primary-foreground focus-visible:ring-ring relative z-10 rounded-xl px-3.5 py-1.5 text-sm font-medium transition-colors outline-none focus-visible:ring-2"
+                : "text-muted-foreground hover:text-foreground focus-visible:ring-ring relative z-10 rounded-xl px-3.5 py-1.5 text-sm font-medium transition-colors outline-none focus-visible:ring-2"
             }
             data-cue="navigate"
             key={navLink.to}
@@ -280,18 +278,17 @@ function DesktopDock({ onOpenCommand }: { onOpenCommand: () => void }) {
           </Link>
         );
       })}
-      <div aria-hidden="true" className="bg-border/80 mx-1 h-5 w-px" />
+      <div aria-hidden="true" className="bg-border mx-1 h-5 w-px" />
       <div className="flex items-center gap-1 px-1">
         <Button
           aria-label="Search commands"
           onClick={onOpenCommand}
-          rounding="circle"
+          rounding="default"
           size="icon"
           variant="ghost"
         >
           <SearchIcon />
         </Button>
-        <ThemeToggle />
       </div>
     </nav>
   );
@@ -311,7 +308,7 @@ function MobileDock({
   const activeIndex = NAV_LINKS.findIndex((navLink) => navLink.match(pathname));
 
   return (
-    <nav className="border-border bg-card/85 pointer-events-auto flex w-28 items-center gap-1 rounded-full border p-1 shadow-xs shadow-black/[0.03] backdrop-blur-xl sm:hidden">
+    <nav className="surface-card pointer-events-auto flex w-auto items-center gap-1 p-1 sm:hidden">
       <DropdownMenu
         onOpenChange={(open) => {
           onMenuOpenChange(open);
@@ -325,7 +322,7 @@ function MobileDock({
           render={
             <Button
               aria-label="Open navigation menu"
-              rounding="circle"
+              rounding="default"
               size="icon"
               variant="ghost"
             />
@@ -336,7 +333,7 @@ function MobileDock({
         <DropdownMenuContent
           align="start"
           alignOffset={-4}
-          className="w-28 min-w-28"
+          className="w-32 min-w-32"
         >
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={onOpenCommand}>
@@ -361,15 +358,15 @@ function MobileDock({
                   }
                 >
                   {navLink.label}
+                  {isActive ? (
+                    <CheckIcon aria-hidden="true" className="ml-auto" />
+                  ) : null}
                 </DropdownMenuItem>
               );
             })}
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <div className="flex items-center gap-1">
-        <ThemeToggle />
-      </div>
     </nav>
   );
 }
@@ -396,14 +393,27 @@ export default function Header() {
 
   const headerRef = useRef<HTMLElement | null>(null);
 
-  const isDirectorChat =
-    pathname === "/chat" || pathname.startsWith("/chat/");
+  const isDirectorChat = pathname === "/chat" || pathname.startsWith("/chat/");
 
   const isChatHeaderRevealed = revealedChatPathname === pathname;
   const isHeaderHidden = hiddenPathname === pathname;
 
+  function openCommandPalette() {
+    setIsCommandOpen(true);
+  }
+
   useEffect(() => {
     const previousPositions = new WeakMap<EventTarget, number>();
+
+    function hasKeyboardFocusInHeader() {
+      const { activeElement } = document;
+
+      return (
+        activeElement instanceof HTMLElement &&
+        headerRef.current?.contains(activeElement) === true &&
+        activeElement.matches(":focus-visible")
+      );
+    }
 
     function handleScroll(event: Event) {
       if (isDirectorChat) {
@@ -411,8 +421,7 @@ export default function Header() {
       }
 
       const source =
-        event.target instanceof Document ||
-        event.target instanceof HTMLElement
+        event.target instanceof Document || event.target instanceof HTMLElement
           ? event.target
           : document;
 
@@ -424,11 +433,7 @@ export default function Header() {
       const previousPosition = previousPositions.get(source);
       previousPositions.set(source, currentPosition);
 
-      if (
-        headerRef.current?.contains(document.activeElement) === true ||
-        isMobileMenuOpen ||
-        isCommandOpen
-      ) {
+      if (hasKeyboardFocusInHeader() || isMobileMenuOpen || isCommandOpen) {
         setHiddenPathname(null);
 
         return;
@@ -465,7 +470,7 @@ export default function Header() {
 
       if (
         event.clientY <= 24 ||
-        headerRef.current?.contains(document.activeElement) === true ||
+        hasKeyboardFocusInHeader() ||
         isMobileMenuOpen ||
         isCommandOpen
       ) {
@@ -481,8 +486,8 @@ export default function Header() {
       }
     }
 
-    document.addEventListener("pointermove", handlePointerMove );
-    document.addEventListener("pointerdown", handlePointerDown );
+    document.addEventListener("pointermove", handlePointerMove);
+    document.addEventListener("pointerdown", handlePointerDown);
 
     return () => {
       document.removeEventListener("scroll", handleScroll, true);
@@ -502,15 +507,19 @@ export default function Header() {
 
     window.addEventListener("keydown", handleKeyDown);
 
-    return () =>{  window.removeEventListener("keydown", handleKeyDown); };
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   return (
     <header
       className={`pointer-events-none fixed inset-x-0 top-2.5 z-50 flex justify-center px-3 transition-transform duration-300 ease-out motion-reduce:transition-none ${
-        (isDirectorChat
-          ? !isChatHeaderRevealed && !isMobileMenuOpen && !isCommandOpen
-          : isHeaderHidden)
+        (
+          isDirectorChat
+            ? !isChatHeaderRevealed && !isMobileMenuOpen && !isCommandOpen
+            : isHeaderHidden
+        )
           ? "-translate-y-[calc(100%+1rem)]"
           : "translate-y-0"
       }`}
@@ -520,16 +529,10 @@ export default function Header() {
       }}
       ref={headerRef}
     >
-      <DesktopDock
-        onOpenCommand={() => {
-          setIsCommandOpen(true);
-        }}
-      />
+      <DesktopDock onOpenCommand={openCommandPalette} />
       <MobileDock
         onMenuOpenChange={setIsMobileMenuOpen}
-        onOpenCommand={() => {
-          setIsCommandOpen(true);
-        }}
+        onOpenCommand={openCommandPalette}
       />
       {isCommandOpen ? (
         <Suspense fallback={null}>

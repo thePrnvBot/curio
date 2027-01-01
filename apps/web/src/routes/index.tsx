@@ -1,8 +1,4 @@
-import {
-  createFileRoute,
-  redirect,
-  useNavigate,
-} from "@tanstack/react-router";
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { OnboardingSlideshow } from "@/components/onboarding-slideshow";
@@ -33,6 +29,7 @@ export const Route = createFileRoute("/")({
     }
   },
   component: OnboardingRoute,
+  pendingComponent: OnboardingLoading,
   head: () => ({
     meta: [
       { title: ONBOARDING_TITLE },
@@ -44,6 +41,14 @@ export const Route = createFileRoute("/")({
     ],
   }),
 });
+
+function OnboardingLoading() {
+  return (
+    <div aria-busy="true" className="bg-background min-h-[calc(100svh-3.5rem)]">
+      <output className="sr-only">Loading Curio…</output>
+    </div>
+  );
+}
 
 function OnboardingRoute() {
   const navigate = useNavigate();
@@ -65,7 +70,11 @@ function OnboardingRoute() {
       }
 
       if (!cancelled) {
-        await navigate({ replace: true, to: "/chat" });
+        try {
+          await navigate({ replace: true, to: "/chat" });
+        } catch (navigationError: unknown) {
+          console.warn("Failed to leave onboarding", navigationError);
+        }
       }
     }
 
@@ -79,7 +88,7 @@ function OnboardingRoute() {
   }, [navigate, onboardingComplete]);
 
   if (onboardingComplete !== false) {
-    return <div className="bg-background min-h-[calc(100svh-3.5rem)]" />;
+    return <OnboardingLoading />;
   }
 
   return <OnboardingSlideshow />;

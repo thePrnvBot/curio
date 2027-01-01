@@ -6,7 +6,7 @@ import { createRouteHead } from "@/utils/route-head";
 export const Route = createFileRoute("/_app/dashboard")({
   beforeLoad: () => {
     // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects are thrown as control flow
-    throw redirect({ to: "/settings" });
+    throw redirect({ replace: true, to: "/settings" });
   },
   head: createRouteHead({
     description: "Your dashboard was folded into Settings.",

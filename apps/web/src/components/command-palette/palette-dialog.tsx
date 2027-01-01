@@ -1,5 +1,6 @@
 // oxlint-disable jsx-a11y/prefer-tag-over-role -- a command palette is a custom listbox/option surface by definition
 import { Dialog } from "@base-ui/react/dialog";
+import { Button } from "@curio/ui/components/button";
 import { SearchIcon } from "lucide-react";
 import type { KeyboardEvent, RefObject } from "react";
 
@@ -11,10 +12,13 @@ import type { IndexedPaletteItem, PaletteItem } from "./palette-types";
 export function PaletteDialog({
   groups,
   inputRef,
+  isLoading,
+  loadError,
   onHoverItem,
   onInputKeyDown,
   onOpenChange,
   onQueryChange,
+  onRetryLoad,
   onSelectItem,
   open,
   query,
@@ -24,10 +28,13 @@ export function PaletteDialog({
 }: {
   groups: readonly VisiblePaletteGroup[];
   inputRef: RefObject<HTMLInputElement | null>;
+  isLoading: boolean;
+  loadError: string | null;
   onHoverItem: (item: IndexedPaletteItem) => void;
   onInputKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   onOpenChange: (open: boolean) => void;
   onQueryChange: (nextQuery: string) => void;
+  onRetryLoad: () => void;
   onSelectItem: (item: PaletteItem) => void;
   open: boolean;
   query: string;
@@ -38,10 +45,13 @@ export function PaletteDialog({
   return (
     <Dialog.Root onOpenChange={onOpenChange} open={open}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="bg-background/60 fixed inset-0 z-50 backdrop-blur-sm" />
-        <Dialog.Popup className="bg-popover text-popover-foreground fixed top-[12vh] left-1/2 z-50 w-[min(94vw,38rem)] -translate-x-1/2 overflow-hidden rounded-xl border shadow-2xl shadow-black/10 outline-none">
+        <Dialog.Backdrop className="bg-background/75 fixed inset-0 z-50" />
+        <Dialog.Popup className="bg-popover text-popover-foreground fixed top-[12vh] left-1/2 z-50 flex max-h-[calc(88svh-1.5rem)] w-[min(94vw,38rem)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl shadow-black/40 outline-none">
           <Dialog.Title className="sr-only">Command menu</Dialog.Title>
-          <div className="border-border/80 flex items-center gap-2.5 border-b px-3.5">
+          <Dialog.Description className="sr-only">
+            Search chats, courses, and actions.
+          </Dialog.Description>
+          <div className="border-border/80 flex shrink-0 items-center gap-2.5 border-b px-3.5">
             <SearchIcon
               aria-hidden="true"
               className="text-muted-foreground size-4 shrink-0"
@@ -69,9 +79,22 @@ export function PaletteDialog({
             <Kbd>esc</Kbd>
           </div>
 
+          {loadError === null ? null : (
+            <div
+              className="border-destructive/25 bg-destructive/10 text-destructive flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2 text-sm"
+              role="alert"
+            >
+              <span className="min-w-0 break-words">{loadError}</span>
+              <Button onClick={onRetryLoad} variant="outline">
+                Retry
+              </Button>
+            </div>
+          )}
+
           <div
+            aria-busy={isLoading}
             aria-label="Commands"
-            className="max-h-[min(56vh,22rem)] overflow-y-auto overscroll-contain p-1.5"
+            className="max-h-[min(56vh,22rem)] min-h-0 shrink overflow-y-auto overscroll-contain p-1.5"
             id="command-palette-list"
             role="listbox"
           >
@@ -84,8 +107,8 @@ export function PaletteDialog({
             />
           </div>
 
-          <div className="border-border/80 bg-card/40 text-muted-foreground flex items-center justify-between gap-3 border-t px-3 py-2 text-xs">
-            <div className="flex items-center gap-3">
+          <div className="border-border/80 bg-card/40 text-muted-foreground flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="flex items-center gap-1">
                 <Kbd>↑</Kbd>
                 <Kbd>↓</Kbd>
@@ -100,7 +123,12 @@ export function PaletteDialog({
                 Close
               </span>
             </div>
-            <span className="font-mono text-xs">{shortcutLabel}</span>
+            <span
+              aria-live="polite"
+              className="min-w-0 truncate font-mono text-xs"
+            >
+              {isLoading ? "Loading chats and courses…" : shortcutLabel}
+            </span>
           </div>
         </Dialog.Popup>
       </Dialog.Portal>

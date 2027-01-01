@@ -31,30 +31,17 @@ export interface RouterAppContext {
   queryClient: QueryClient;
 }
 
-const THEME_COLOR_LIGHT = "oklch(0.976 0.006 150)";
-const THEME_COLOR_DARK = "oklch(0.105 0.004 160)";
+const THEME_COLOR = "#0a100f";
 
 const SITE_DESCRIPTION =
   "Curio turns any prompt into a personal course — guided teaching, exercises on the go, and progress that keeps track of itself.";
 
 const THEME_BOOT_SCRIPT = `
 (function () {
-  try {
-    var stored = localStorage.getItem("theme");
-    var theme = stored === null ? "system" : stored;
-    var resolved =
-      theme === "system"
-        ? window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light"
-        : theme;
-    var root = document.documentElement;
-    root.classList.remove("light", "dark");
-    root.classList.add(resolved);
-    if (resolved === "light" || resolved === "dark") {
-      root.style.colorScheme = resolved;
-    }
-  } catch (_error) {}
+  var root = document.documentElement;
+  root.classList.remove("light");
+  root.classList.add("dark");
+  root.style.colorScheme = "dark";
 })();
 `;
 
@@ -92,14 +79,8 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
         content: "summary",
       },
       {
-        media: "(prefers-color-scheme: light)",
         name: "theme-color",
-        content: THEME_COLOR_LIGHT,
-      },
-      {
-        media: "(prefers-color-scheme: dark)",
-        name: "theme-color",
-        content: THEME_COLOR_DARK,
+        content: THEME_COLOR,
       },
       {
         httpEquiv: "Content-Security-Policy",
@@ -131,9 +112,10 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 
 const themeProviderProps: ThemeProviderProps = {
   attribute: "class",
-  defaultTheme: "system",
+  defaultTheme: "dark",
   disableTransitionOnChange: true,
-  enableSystem: true,
+  enableSystem: false,
+  forcedTheme: "dark",
 };
 
 function RootDocument() {
@@ -141,8 +123,7 @@ function RootDocument() {
     select: (state) => state.location.pathname,
   });
 
-  const isDirectorChat =
-    pathname === "/chat" || pathname.startsWith("/chat/");
+  const isDirectorChat = pathname === "/chat" || pathname.startsWith("/chat/");
 
   useEffect(() => bindInteractionSounds(), []);
 
@@ -162,10 +143,11 @@ function RootDocument() {
           <div className="flex h-svh flex-col">
             <Header />
             <main
-              className={`flex min-h-0 flex-1 flex-col ${
+              className={`flex min-h-0 flex-1 flex-col outline-none ${
                 isDirectorChat ? "" : "pt-14"
               }`}
               id="main-content"
+              tabIndex={-1}
             >
               <Outlet />
             </main>

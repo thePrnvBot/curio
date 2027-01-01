@@ -39,17 +39,17 @@ export function PageHeader({
 }) {
   return (
     <header className="mb-8 flex flex-col gap-5 sm:mb-10 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         {eyebrow === undefined ? null : (
-          <p className="section-label mb-3">{eyebrow}</p>
+          <p className="section-label mb-3 break-words">{eyebrow}</p>
         )}
-        <h1 className="page-title">{title}</h1>
+        <h1 className="page-title break-words">{title}</h1>
         {description === undefined ? null : (
-          <p className="page-description">{description}</p>
+          <p className="page-description break-words">{description}</p>
         )}
       </div>
       {actions === undefined ? null : (
-        <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:pt-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:max-w-[50%] sm:shrink-0 sm:justify-end sm:pt-1">
           {actions}
         </div>
       )}
@@ -73,9 +73,13 @@ export function SectionHeader({
         className
       )}
     >
-      <h2 className="section-label">{children}</h2>
+      <h2 className="text-foreground min-w-0 text-xl font-medium tracking-tight break-words">
+        {children}
+      </h2>
       {note !== undefined && note !== "" ? (
-        <p className="text-muted-foreground text-xs">{note}</p>
+        <p className="text-muted-foreground min-w-0 text-xs break-words">
+          {note}
+        </p>
       ) : null}
     </div>
   );

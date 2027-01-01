@@ -15,14 +15,13 @@ export function visiblePaletteItems(
   pathname: string,
   query: string
 ) {
-  const normalizedQuery = query.trim().toLowerCase();
   const visible: IndexedPaletteItem[] = [];
 
   for (const group of paletteGroupOrder(pathname)) {
     const groupItems = filterPaletteEntries(
       items.filter((item) => item.group === group),
       query
-    ).slice(0, normalizedQuery === "" ? 5 : 8);
+    );
 
     for (const item of groupItems) {
       visible.push({ ...item, index: visible.length });

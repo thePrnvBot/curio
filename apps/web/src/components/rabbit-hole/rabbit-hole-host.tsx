@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useId, useSyncExternalStore } from "react";
 
 import { fetchActiveRabbitHoleSessionId } from "@/utils/rabbit-hole-client";
 import {
@@ -13,6 +13,36 @@ const RabbitHoleWindow = lazy(async () => {
 
   return { default: module.RabbitHoleWindow };
 });
+
+let activeHostKey: string | null = null;
+const hostListeners = new Set<() => void>();
+
+function emitHostChange() {
+  for (const listener of hostListeners) {
+    listener();
+  }
+}
+
+function setActiveHostKey(nextHostKey: string | null) {
+  if (activeHostKey === nextHostKey) {
+    return;
+  }
+
+  activeHostKey = nextHostKey;
+  emitHostChange();
+}
+
+function subscribeToActiveHost(listener: () => void) {
+  hostListeners.add(listener);
+
+  return () => {
+    hostListeners.delete(listener);
+  };
+}
+
+function getActiveHostSnapshot() {
+  return activeHostKey;
+}
 
 /**
  * Mounted once per conversation. Owns whichever Rabbit Hole is open and gives
@@ -32,16 +62,26 @@ export function RabbitHoleHost({
     () => null
   );
 
-  const reattachAttemptedRef = useRef(false);
+  const activeHost = useSyncExternalStore(
+    subscribeToActiveHost,
+    getActiveHostSnapshot,
+    () => null
+  );
+
+  const hostId = useId();
+  const hostKey = `${hostId}:${chatId}`;
 
   useEffect(() => {
     let cancelled = false;
+
+    setActiveHostKey(hostKey);
+    closeRabbitHole();
 
     async function reattach() {
       try {
         const sessionId = await fetchActiveRabbitHoleSessionId(chatId);
 
-        if (!cancelled && sessionId !== null) {
+        if (!cancelled && activeHostKey === hostKey && sessionId !== null) {
           openRabbitHole(sessionId);
         }
       } catch (error: unknown) {
@@ -49,17 +89,19 @@ export function RabbitHoleHost({
       }
     }
 
-    if (!reattachAttemptedRef.current && openSessionId === null) {
-      reattachAttemptedRef.current = true;
-      void reattach();
-    }
+    void reattach();
 
     return () => {
       cancelled = true;
-    };
-  }, [chatId, openSessionId]);
 
-  if (openSessionId === null) {
+      if (activeHostKey === hostKey) {
+        setActiveHostKey(null);
+        closeRabbitHole();
+      }
+    };
+  }, [chatId, hostKey]);
+
+  if (activeHost !== hostKey || openSessionId === null) {
     return null;
   }
 

@@ -9,12 +9,11 @@ import { z } from "zod";
 
 import { logger } from "@/utils/logger";
 
-
 const primaryActionClass =
-  "bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring inline-flex h-9 items-center justify-center rounded-md px-3.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none";
+  "bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring inline-flex h-9 items-center justify-center rounded-lg px-3.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none";
 
 const secondaryActionClass =
-  "border-border bg-background hover:bg-muted/60 focus-visible:ring-ring inline-flex h-9 items-center justify-center rounded-md border px-3.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none";
+  "border-border bg-white/[0.03] hover:bg-muted focus-visible:ring-ring inline-flex h-9 items-center justify-center rounded-lg border px-3.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none";
 
 function FallbackCard(props: {
   readonly heading: string;
@@ -23,16 +22,17 @@ function FallbackCard(props: {
   readonly onRetry?: () => void;
 }) {
   return (
-    <div className="bg-background flex min-h-0 flex-1 items-center justify-center px-6 py-16">
+    <div className="flex min-h-[50svh] min-w-0 flex-1 items-center justify-center px-6 py-16">
       <div
         className="surface-card w-full max-w-sm p-8 text-center"
         role={props.isError === true ? "alert" : undefined}
       >
-        <span className="border-border bg-card text-muted-foreground mx-auto flex size-11 items-center justify-center rounded-xl border shadow-xs">
-          <CompassIcon aria-hidden="true" className="size-5" />
-        </span>
-        <h1 className="mt-5 text-xl font-semibold">{props.heading}</h1>
-        <p className="text-muted-foreground mt-2 text-sm leading-6">
+        <CompassIcon
+          aria-hidden="true"
+          className="text-muted-foreground mx-auto size-6"
+        />
+        <h1 className="page-title mt-5 break-words">{props.heading}</h1>
+        <p className="text-muted-foreground mt-2 text-sm leading-6 break-words">
           {props.explanation}
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">

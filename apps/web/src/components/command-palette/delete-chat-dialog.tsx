@@ -28,7 +28,7 @@ export function DeleteChatDialog({
     <AlertDialog onOpenChange={onOpenChange} open={open}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>
+          <AlertDialogTitle className="break-words">
             {deleteTargetTitle === null
               ? "Delete this chat?"
               : `Delete “${deleteTargetTitle}”?`}
@@ -38,10 +38,16 @@ export function DeleteChatDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel onClick={onCancel}>
+          <AlertDialogCancel disabled={isDeletingChat} onClick={onCancel}>
             Keep the chat
           </AlertDialogCancel>
-          <AlertDialogAction disabled={isDeletingChat} onClick={onConfirm}>
+          <AlertDialogAction
+            onClick={(event) => {
+              event.preventDefault();
+              onConfirm();
+            }}
+            pending={isDeletingChat}
+          >
             {isDeletingChat ? "Deleting…" : "Delete chat"}
           </AlertDialogAction>
         </AlertDialogFooter>

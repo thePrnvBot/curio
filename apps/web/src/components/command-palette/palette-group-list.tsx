@@ -17,9 +17,13 @@ export function PaletteGroupList({
   safeActiveIndex: number;
 }) {
   if (groups.length === 0) {
+    const trimmedQuery = query.trim();
+
     return (
-      <p className="text-muted-foreground px-2.5 py-8 text-center text-xs">
-        {`No matches for “${query.trim()}”`}
+      <p className="text-muted-foreground px-2.5 py-8 text-center text-sm break-words">
+        {trimmedQuery === ""
+          ? "Nothing available right now."
+          : `No matches for “${trimmedQuery}”`}
       </p>
     );
   }
