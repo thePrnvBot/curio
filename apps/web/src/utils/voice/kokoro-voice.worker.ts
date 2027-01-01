@@ -5,8 +5,8 @@ import type { GenerateOptions } from "kokoro-js";
 import { z } from "zod";
 
 import { inspectAudioSamples } from "./voice-audio-probe";
-import { KOKORO_VOICE_CATALOG } from "./voice-catalog";
 import type { VoiceGpuPreference } from "./voice-cache";
+import { KOKORO_VOICE_CATALOG } from "./voice-catalog";
 import { ModelLoadProgressTracker } from "./voice-model-progress";
 import { narrationLog } from "./voice-playback";
 import { VoiceTaskQueue } from "./voice-synthesis-queue";
@@ -15,7 +15,6 @@ import type {
   VoiceWorkerRequest,
   VoiceWorkerResponse,
 } from "./voice-worker-protocol";
-
 
 const WEBGPU_MODEL_ID = "DevAmarnadhCG/Kokoro-82M-v1.0-ONNX-webgpu";
 const WASM_MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
@@ -38,7 +37,6 @@ const rejectedPlanIndexes = new Set<number>();
 
 const synthesisQueue = new VoiceTaskQueue();
 const modelProgressTracker = new ModelLoadProgressTracker();
-
 
 const WASM_THREAD_CAP = 4;
 
@@ -84,14 +82,12 @@ function configureWasmBackend() {
 
 configureWasmBackend();
 
-
 interface LoadedEngine {
   readonly plan: EnginePlan;
   readonly tts: KokoroTTS;
 }
 
 let engineLoad: Promise<LoadedEngine> | null = null;
-
 
 let progressPercent = -1;
 
@@ -213,6 +209,10 @@ async function loadEnginePlan(plan: EnginePlan) {
 }
 
 async function loadFirstAvailableEngine() {
+  let lastLoadFailure = new Error(
+    "No usable Kokoro engine (all plans rejected)"
+  );
+
   // oxlint-disable-next-line no-await-in-loop
   for (let planIndex = 0; planIndex < ENGINE_PLAN.length; planIndex += 1) {
     if (rejectedPlanIndexes.has(planIndex)) {
@@ -247,6 +247,10 @@ async function loadFirstAvailableEngine() {
       return { plan: { ...plan }, tts };
     } catch (loadError: unknown) {
       rejectedPlanIndexes.add(planIndex);
+      lastLoadFailure =
+        loadError instanceof Error
+          ? loadError
+          : new Error("No usable Kokoro engine (all plans rejected)");
       narrationLog(
         `${plan.device} ${plan.dtype} engine failed:`,
         loadError instanceof Error ? loadError.message : String(loadError)
@@ -254,7 +258,7 @@ async function loadFirstAvailableEngine() {
     }
   }
 
-  throw new Error("No usable Kokoro engine (all plans rejected)");
+  throw lastLoadFailure;
 }
 
 async function getEngine() {
@@ -328,7 +332,9 @@ async function disposeEngine(loadedEngine: LoadedEngine) {
   } catch (disposeError: unknown) {
     narrationLog(
       "engine dispose failed:",
-      disposeError instanceof Error ? disposeError.message : String(disposeError)
+      disposeError instanceof Error
+        ? disposeError.message
+        : String(disposeError)
     );
   }
 }
@@ -428,12 +434,22 @@ self.onmessage = (event: MessageEvent<VoiceWorkerRequest>) => {
   if (request.type === "warm") {
     void (async () => {
       try {
+        if (rejectedPlanIndexes.size >= ENGINE_PLAN.length) {
+          rejectedPlanIndexes.clear();
+          engineLoad = null;
+          narrationLog("retrying all Kokoro engine plans");
+        }
+
         await getEngine();
       } catch (warmError: unknown) {
-        narrationLog(
-          "warm-up failed:",
-          warmError instanceof Error ? warmError.message : String(warmError)
-        );
+        const message =
+          warmError instanceof Error ? warmError.message : String(warmError);
+
+        narrationLog("warm-up failed:", message);
+        postMessage({
+          message,
+          type: "warm-failed",
+        } satisfies VoiceWorkerResponse);
       }
     })();
 

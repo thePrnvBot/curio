@@ -1,4 +1,3 @@
-
 import type {
   CourseDetail,
   CourseLessonDetail,
@@ -10,7 +9,9 @@ import { narrationSentences } from "@/components/course/guided-explanation-timin
 
 /** Flattens a guided explanation into the exact sentence strings the player
  * narrates. Other lesson kinds have no narration and return an empty list. */
-export function guidedLessonSentences(content: LessonContent | null | undefined) {
+export function guidedLessonSentences(
+  content: LessonContent | null | undefined
+) {
   if (content === null || content === undefined) {
     return [];
   }

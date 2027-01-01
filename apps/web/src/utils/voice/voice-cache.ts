@@ -1,4 +1,3 @@
-
 import { Data, Effect } from "effect";
 import { z } from "zod";
 
@@ -43,14 +42,8 @@ const storedVoicePreferencesSchema = z
     gpuPreference: voiceGpuPreferenceSchema.catch(
       DEFAULT_VOICE_PREFERENCES.gpuPreference
     ),
-    speed: z
-      .number()
-      .positive()
-      .catch(DEFAULT_VOICE_PREFERENCES.speed),
-    voiceId: z
-      .string()
-      .min(1)
-      .catch(DEFAULT_VOICE_PREFERENCES.voiceId),
+    speed: z.number().positive().catch(DEFAULT_VOICE_PREFERENCES.speed),
+    voiceId: z.string().min(1).catch(DEFAULT_VOICE_PREFERENCES.voiceId),
   })
   .catch(DEFAULT_VOICE_PREFERENCES);
 
@@ -97,7 +90,6 @@ export function subscribeToVoicePreferences(listener: () => void) {
     preferenceListeners.delete(listener);
   };
 }
-
 
 export interface CachedUtterance {
   readonly createdAt: number;

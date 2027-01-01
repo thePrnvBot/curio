@@ -38,9 +38,9 @@ export function SettingsGroup({
       className="surface-card scroll-mt-20 overflow-hidden"
       id={id}
     >
-      <header className="bg-muted/25 border-border/80 border-b px-5 py-4">
+      <header className="border-border border-b px-5 py-4">
         <h2
-          className="text-foreground text-sm font-semibold"
+          className="text-foreground text-lg font-medium"
           id={`settings-${id}-title`}
         >
           {label}
@@ -71,7 +71,7 @@ export function SegmentedControl({
   return (
     <fieldset
       aria-label={ariaLabel}
-      className="border-border bg-background inline-flex h-11 max-w-full items-stretch divide-x overflow-x-auto rounded-lg border sm:h-8"
+      className="border-border bg-background inline-flex h-11 max-w-full min-w-0 items-stretch divide-x overflow-x-auto rounded-lg border sm:h-8"
     >
       {options.map((option) => {
         const isActive = value === option.value;
@@ -79,10 +79,10 @@ export function SegmentedControl({
         return (
           <button
             aria-pressed={isActive}
-            className={`focus-visible:ring-ring flex min-w-0 items-center justify-center gap-1.5 px-3 text-xs font-medium whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset ${
+            className={`focus-visible:ring-ring flex shrink-0 items-center justify-center gap-1.5 px-3 text-sm font-medium whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset ${
               isActive
-                ? "bg-muted text-foreground"
-                : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                ? "bg-primary text-primary-foreground font-medium"
+                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
             }`}
             key={option.value}
             onClick={() => {
@@ -101,17 +101,20 @@ export function SegmentedControl({
 
 export function SettingSwitch({
   ariaLabel,
+  busy,
   checked,
   disabled,
   onToggle,
 }: {
   ariaLabel: string;
+  busy?: boolean;
   checked: boolean;
   disabled?: boolean;
   onToggle: () => void;
 }) {
   return (
     <button
+      aria-busy={busy === true ? true : undefined}
       aria-checked={checked}
       aria-label={ariaLabel}
       className={cn(
@@ -142,7 +145,7 @@ export function SettingSwitch({
 }
 
 const selectClass =
-  "border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/25 dark:bg-white/[0.03] h-8 rounded-md border px-2.5 text-sm transition-all duration-150 outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50";
+  "border-input bg-background/50 text-foreground focus-visible:border-ring focus-visible:ring-ring/25 h-8 rounded-lg border px-2.5 text-sm transition-all duration-150 outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50";
 
 export function SettingsSelect({
   children,

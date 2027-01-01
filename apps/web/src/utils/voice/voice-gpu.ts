@@ -1,4 +1,3 @@
-
 import { z } from "zod";
 
 import type { VoiceGpuPreference } from "./voice-cache";
@@ -100,10 +99,7 @@ async function requestAdapter(id: VoiceGpuAdapterId) {
 
 const legacyAdapterFunctionSchema = z.custom<
   (this: GPUAdapter) => Promise<GpuAdapterInfoLike> | GpuAdapterInfoLike
->(
-  (value) =>
-    Object.prototype.toString.call(value) === "[object Function]"
-);
+>((value) => Object.prototype.toString.call(value) === "[object Function]");
 
 async function readAdapterInfo(adapter: GPUAdapter) {
   const adapterWithInfo: GPUAdapter & {

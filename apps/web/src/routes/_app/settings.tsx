@@ -1,3 +1,4 @@
+import { TooltipProvider } from "@curio/ui/components/tooltip";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { PageContainer, PageHeader } from "@/components/page-layout";
@@ -19,9 +20,7 @@ export const Route = createFileRoute("/_app/settings")({
   component: SettingsRoute,
   loader: async ({ context }) => {
     await Promise.allSettled([
-      context.queryClient.query(
-        context.trpc.modelSettings.get.queryOptions()
-      ),
+      context.queryClient.query(context.trpc.modelSettings.get.queryOptions()),
       context.queryClient.query(
         context.trpc.learningPreferences.get.queryOptions()
       ),
@@ -29,8 +28,7 @@ export const Route = createFileRoute("/_app/settings")({
   },
   pendingComponent: SettingsPageSkeleton,
   head: createRouteHead({
-    description:
-      "Appearance, narration, and the model that powers the Director.",
+    description: "Sound, narration, and the model that powers the Director.",
     title: "Settings",
   }),
 });
@@ -42,51 +40,53 @@ function SettingsRoute() {
     useSettingsSectionSpy();
 
   return (
-    <div
-      className="-mt-14 min-h-0 flex-1 overflow-y-auto overscroll-none"
-      ref={scrollContainerRef}
-    >
-      <PageContainer className="pt-20" width="default">
-        <PageHeader title="Settings" />
+    <TooltipProvider>
+      <div
+        className="-mt-14 min-h-0 flex-1 overflow-y-auto overscroll-none"
+        ref={scrollContainerRef}
+      >
+        <PageContainer className="pt-20" width="default">
+          <PageHeader title="Settings" />
 
-        <div className="grid items-start gap-5 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-8">
-          <SettingsNav
-            activeSection={activeSection}
-            onSelect={setActiveSection}
-          />
+          <div className="grid items-start gap-5 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-8">
+            <SettingsNav
+              activeSection={activeSection}
+              onSelect={setActiveSection}
+            />
 
-          <div className="min-w-0 space-y-5 lg:space-y-6">
-            <SettingsGroup id="appearance" label="Appearance">
-              <AppearanceSettings
-                onToggleSound={toggleSound}
-                soundState={soundState}
-              />
-            </SettingsGroup>
+            <div className="min-w-0 space-y-5 lg:space-y-6">
+              <SettingsGroup id="sound" label="Sound">
+                <AppearanceSettings
+                  onToggleSound={toggleSound}
+                  soundState={soundState}
+                />
+              </SettingsGroup>
 
-            <SettingsGroup id="learning" label="Learning">
-              <SettingsRow
-                description="Tell the Director how you learn best. These notes shape every lesson: pace, depth, tone, examples, and study strategies."
-                title="Learning preferences"
-              >
-                <LearningPreferencesSection />
-              </SettingsRow>
+              <SettingsGroup id="learning" label="Learning">
+                <SettingsRow
+                  description="Tell the Director how you learn best. These notes shape every lesson: pace, depth, tone, examples, and study strategies."
+                  title="Learning preferences"
+                >
+                  <LearningPreferencesSection />
+                </SettingsRow>
 
-              <NarrationSettings
-                soundHydrated={soundState.kind !== "uninitialized"}
-              />
-            </SettingsGroup>
+                <NarrationSettings
+                  soundHydrated={soundState.kind !== "uninitialized"}
+                />
+              </SettingsGroup>
 
-            <SettingsGroup id="model" label="Model">
-              <SettingsRow
-                description="The AI model that powers the Director. Use OpenAI, or connect any service that supports the same API."
-                title="Model provider"
-              >
-                <ModelProviderSection />
-              </SettingsRow>
-            </SettingsGroup>
+              <SettingsGroup id="model" label="Model">
+                <SettingsRow
+                  description="The AI model that powers the Director. Use OpenAI, or connect any service that supports the same API."
+                  title="Model provider"
+                >
+                  <ModelProviderSection />
+                </SettingsRow>
+              </SettingsGroup>
+            </div>
           </div>
-        </div>
-      </PageContainer>
-    </div>
+        </PageContainer>
+      </div>
+    </TooltipProvider>
   );
 }

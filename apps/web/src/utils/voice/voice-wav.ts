@@ -1,4 +1,3 @@
-
 const WAV_HEADER_BYTES = 44;
 const BYTES_PER_SAMPLE = 2;
 const PCM16_MAX_AMPLITUDE = 32_767;

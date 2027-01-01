@@ -1,4 +1,3 @@
-
 import { Data, Effect } from "effect";
 
 import { logger } from "../logger";
@@ -33,10 +32,7 @@ export class VoiceSynthesisFailedError extends Data.TaggedError(
   }
 }
 
-export function toVoiceSynthesisError(
-  cause: unknown,
-  fallbackMessage: string
-) {
+export function toVoiceSynthesisError(cause: unknown, fallbackMessage: string) {
   if (cause instanceof VoiceSynthesisFailedError) {
     return cause;
   }
@@ -77,7 +73,6 @@ export interface VoiceProvider {
     | Promise<readonly VoiceCatalogEntry[]>
     | readonly VoiceCatalogEntry[];
 }
-
 
 export {
   readVoicePreferences,
@@ -155,6 +150,10 @@ export function subscribeToVoiceModelDownload(
   };
 }
 
+export function getVoiceStatusSnapshot() {
+  return currentStatus;
+}
+
 export function subscribeToVoiceStatus(
   listener: (status: VoiceManagerStatus) => void
 ) {
@@ -165,7 +164,6 @@ export function subscribeToVoiceStatus(
     statusListeners.delete(listener);
   };
 }
-
 
 let activeForegroundSessions = 0;
 
@@ -188,7 +186,6 @@ export function isForegroundNarrationActive() {
   return activeForegroundSessions > 0;
 }
 
-
 let workerInstance: Worker | null = null;
 let nextRequestId = 1;
 
@@ -201,6 +198,8 @@ const pendingRequests = new Map<
     resolve: (receiver: VoiceWorkerResponse) => void;
   }
 >();
+
+const intentionallyStoppedFailures = new WeakSet<VoiceSynthesisFailedError>();
 
 function rejectPendingRequests(failure: VoiceSynthesisFailedError) {
   for (const pending of pendingRequests.values()) {
@@ -250,6 +249,16 @@ function ensureWorker() {
         return;
       }
 
+      if (response.type === "warm-failed") {
+        setModelDownloadState({ kind: "idle" });
+        setStatus({
+          kind: "voice-failed",
+          message: response.message || "Voice model download failed",
+        });
+
+        return;
+      }
+
       if (response.type === "synthesis") {
         const pendingRequest = pendingRequests.get(response.id);
 
@@ -262,6 +271,10 @@ function ensureWorker() {
         if (response.ok) {
           pendingRequest.resolve(response);
         } else {
+          if (modelDownloadState.kind === "loading") {
+            setModelDownloadState({ kind: "idle" });
+          }
+
           pendingRequest.reject(
             new VoiceSynthesisFailedError({
               message: response.message ?? "Kokoro speech failed",
@@ -312,11 +325,12 @@ function terminateWorker(reason: string) {
     }
   }
 
-  rejectPendingRequests(
-    new VoiceSynthesisFailedError({
-      message: `voice worker stopped: ${reason}`,
-    })
-  );
+  const stoppedFailure = new VoiceSynthesisFailedError({
+    message: `voice worker stopped: ${reason}`,
+  });
+
+  intentionallyStoppedFailures.add(stoppedFailure);
+  rejectPendingRequests(stoppedFailure);
   setModelDownloadState({ kind: "idle" });
   setStatus({ kind: "idle" });
 }
@@ -355,15 +369,15 @@ export function stopVoiceWorker(reason = "app closed") {
   terminateWorker(reason);
 }
 
-function postSynthesizeRequest(request: VoiceWorkerRequest & { type: "synthesize" }) {
+function postSynthesizeRequest(
+  request: VoiceWorkerRequest & { type: "synthesize" }
+) {
   return Effect.callback<VoiceWorkerResponse, VoiceSynthesisFailedError>(
     (resume) => {
       const worker = ensureWorker();
       pendingRequests.set(request.id, {
         reject: (error) => {
-          resume(
-            Effect.fail(toVoiceSynthesisError(error, "speech failed"))
-          );
+          resume(Effect.fail(toVoiceSynthesisError(error, "speech failed")));
         },
         resolve: (response) => {
           resume(Effect.succeed(response));
@@ -375,14 +389,11 @@ function postSynthesizeRequest(request: VoiceWorkerRequest & { type: "synthesize
         worker.postMessage(request);
       } catch (error: unknown) {
         pendingRequests.delete(request.id);
-        resume(
-          Effect.fail(toVoiceSynthesisError(error, "worker post failed"))
-        );
+        resume(Effect.fail(toVoiceSynthesisError(error, "worker post failed")));
       }
     }
   );
 }
-
 
 export const KOKORO_WEB_PROVIDER_ID = "kokoro-web-v2";
 
@@ -497,7 +508,6 @@ export async function hasCachedUtterance(
 }
 
 const inFlightUtterances = new Map<string, Promise<VoiceUtterance | null>>();
-
 
 const cacheWriteListeners = new Set<() => void>();
 
@@ -660,10 +670,16 @@ async function synthesizeUncached(
 
     return { ...utterance, cacheKey: key };
   } catch (error: unknown) {
-    const { message } = toVoiceSynthesisError(error, "speech synthesis failed");
+    const failure = toVoiceSynthesisError(error, "speech synthesis failed");
 
-    setStatus({ kind: "voice-failed", message });
-    logger.warn("Voice synthesis failed:", message);
+    if (intentionallyStoppedFailures.has(failure)) {
+      narrationLog("synthesis cancelled:", failure.message);
+
+      return null;
+    }
+
+    setStatus({ kind: "voice-failed", message: failure.message });
+    logger.warn("Voice synthesis failed:", failure.message);
 
     return null;
   }

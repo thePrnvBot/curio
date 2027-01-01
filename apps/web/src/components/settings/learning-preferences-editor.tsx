@@ -115,9 +115,14 @@ export function LearningPreferencesEditor({
     <div className="space-y-4">
       <div className="space-y-2.5">
         <Textarea
+          aria-describedby={
+            isTooLong
+              ? "learning-preferences-count learning-preferences-too-long"
+              : "learning-preferences-count"
+          }
+          aria-invalid={isTooLong ? true : undefined}
           aria-label="Learning preferences for the Director"
           className="min-h-28"
-          maxLength={MAX_CUSTOM_INSTRUCTIONS_LENGTH}
           onChange={(changeEvent) => {
             onInstructionsChange(changeEvent.target.value);
           }}
@@ -125,15 +130,36 @@ export function LearningPreferencesEditor({
           rows={5}
           value={instructions}
         />
-        <p className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="font-mono tabular-nums">
+        <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+          <span
+            className={cn(
+              "font-mono tabular-nums",
+              isTooLong && "text-destructive"
+            )}
+            id="learning-preferences-count"
+          >
             {`${instructions.length}/${MAX_CUSTOM_INSTRUCTIONS_LENGTH}`}
           </span>
           <SettingsInfoIcon
             description="These preferences are used in every Director chat."
             label="Learning preference scope"
           />
-        </p>
+        </div>
+        {isTooLong ? (
+          <p
+            className="text-destructive text-xs break-words"
+            id="learning-preferences-too-long"
+            role="alert"
+          >
+            {`Shorten by ${
+              instructions.length - MAX_CUSTOM_INSTRUCTIONS_LENGTH
+            } character${
+              instructions.length - MAX_CUSTOM_INSTRUCTIONS_LENGTH === 1
+                ? ""
+                : "s"
+            } to save.`}
+          </p>
+        ) : null}
       </div>
 
       <CourseModulePicker
@@ -151,11 +177,12 @@ export function LearningPreferencesEditor({
           Cancel
         </Button>
         <Button
+          aria-busy={isPending}
           disabled={!isDirty || isTooLong || isPending}
           onClick={onSave}
           size="sm"
         >
-          Save preferences
+          {isPending ? "Saving…" : "Save preferences"}
         </Button>
       </div>
     </div>

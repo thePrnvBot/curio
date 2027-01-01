@@ -19,6 +19,10 @@ export function NarrationGpuOptions({
     );
   }
 
+  if (!detectionFailed && gpuDetection === null) {
+    return <option value={gpuPreference}>Looking for graphics cards…</option>;
+  }
+
   const adapters = gpuDetection?.adapters ?? [];
 
   const currentGpuIsListed =
@@ -28,10 +32,9 @@ export function NarrationGpuOptions({
   return (
     <>
       {detectionFailed ? (
-        <option value="">GPU detection unavailable</option>
-      ) : null}
-      {!detectionFailed && gpuDetection === null ? (
-        <option value="">Looking for graphics cards…</option>
+        <option disabled value="">
+          GPU detection unavailable
+        </option>
       ) : null}
       {adapters.map((adapter) => (
         <option key={adapter.id} value={adapter.id}>

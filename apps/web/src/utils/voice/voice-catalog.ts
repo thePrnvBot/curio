@@ -1,4 +1,3 @@
-
 import type { VoiceCatalogEntry } from "./voice-worker-protocol";
 
 export const KOKORO_VOICE_CATALOG: readonly VoiceCatalogEntry[] = [

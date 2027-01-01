@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { SETTINGS_SECTIONS } from "./settings-sections";
 
 export function useSettingsSectionSpy() {
-  const [activeSection, setActiveSection] = useState("appearance");
+  const [activeSection, setActiveSection] = useState("sound");
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -39,6 +39,21 @@ export function useSettingsSectionSpy() {
         ? null
         : new IntersectionObserver(
             (entries) => {
+              const atScrollEnd =
+                container !== null &&
+                container.scrollHeight > container.clientHeight &&
+                container.scrollTop > 0 &&
+                container.scrollTop + container.clientHeight >=
+                  container.scrollHeight - 2;
+
+              const lastSection = SETTINGS_SECTIONS.at(-1);
+
+              if (atScrollEnd && lastSection !== undefined) {
+                setActiveSection(lastSection.href.slice(1));
+
+                return;
+              }
+
               const visibleSections = entries
                 .filter((entry) => entry.isIntersecting)
                 .toSorted(

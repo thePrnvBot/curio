@@ -5,6 +5,7 @@ import { playInteractionCue } from "@/utils/sound";
 import {
   grantVoiceDownloadConsent,
   hasVoiceDownloadConsent,
+  subscribeToVoiceDownloadConsent,
 } from "@/utils/voice-download-consent";
 import { detectVoiceGpus } from "@/utils/voice/voice-gpu";
 import type { VoiceGpuDetection } from "@/utils/voice/voice-gpu";
@@ -12,6 +13,7 @@ import {
   getVoiceCatalog,
   getVoiceCatalogSnapshot,
   getVoiceModelDownloadState,
+  getVoiceStatusSnapshot,
   readVoicePreferences,
   saveVoicePreferences,
   subscribeToVoiceModelDownload,
@@ -71,13 +73,18 @@ export function useNarrationSettings() {
   );
 
   const [gpuDetectionFailed, setGpuDetectionFailed] = useState(false);
+  const [gpuDetectionAttempt, setGpuDetectionAttempt] = useState(0);
 
   const [voiceDownloadState, setVoiceDownloadState] =
     useState<VoiceModelDownloadState>(getVoiceModelDownloadState);
 
-  const [voiceStatus, setVoiceStatus] = useState<VoiceManagerStatus>({
-    kind: "idle",
-  });
+  const [voiceStatus, setVoiceStatus] = useState<VoiceManagerStatus>(
+    getVoiceStatusSnapshot
+  );
+
+  const [narrationModelConsented, setNarrationModelConsented] = useState(
+    hasVoiceDownloadConsent
+  );
 
   useEffect(() => {
     const unsubscribe = subscribeToVoicePreferences(() => {
@@ -88,6 +95,14 @@ export function useNarrationSettings() {
       unsubscribe();
     };
   }, []);
+
+  useEffect(
+    () =>
+      subscribeToVoiceDownloadConsent(() => {
+        setNarrationModelConsented(hasVoiceDownloadConsent());
+      }),
+    []
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -131,9 +146,13 @@ export function useNarrationSettings() {
             setGpuDetectionFailed(false);
           }
         } catch (error: unknown) {
-          logger.warn("Failed to detect narration GPUs", error);
+          logger.warn(
+            `Failed to detect narration GPUs (attempt ${gpuDetectionAttempt})`,
+            error
+          );
 
           if (!cancelled) {
+            setGpuDetection(null);
             setGpuDetectionFailed(true);
           }
         }
@@ -143,9 +162,8 @@ export function useNarrationSettings() {
     return () => {
       cancelled = true;
     };
-  }, [narrationPreferences.enabled]);
+  }, [gpuDetectionAttempt, narrationPreferences.enabled]);
 
-  const narrationModelConsented = hasVoiceDownloadConsent();
   useEffect(() => {
     const unsubscribeDownload = subscribeToVoiceModelDownload(
       setVoiceDownloadState
@@ -160,6 +178,11 @@ export function useNarrationSettings() {
   }, []);
 
   function updatePreferences(patch: Partial<VoicePreferences>) {
+    if (patch.enabled === true && !narrationPreferences.enabled) {
+      setGpuDetection(null);
+      setGpuDetectionFailed(false);
+    }
+
     saveVoicePreferences({ ...narrationPreferences, ...patch });
   }
 
@@ -168,13 +191,24 @@ export function useNarrationSettings() {
     setVoiceCatalogAttempt((attempt) => attempt + 1);
   }
 
+  function retryGpuDetection() {
+    setGpuDetection(null);
+    setGpuDetectionFailed(false);
+    setGpuDetectionAttempt((attempt) => attempt + 1);
+  }
+
   const isNarrationEnabled = narrationPreferences.enabled;
   let gpuStatus: string | null = null;
 
   if (isNarrationEnabled) {
-    gpuStatus = gpuDetectionFailed
-      ? "Could not inspect graphics cards. The browser's default will be used."
-      : gpuStatusMessage(gpuDetection);
+    if (gpuDetectionFailed) {
+      gpuStatus =
+        narrationPreferences.gpuPreference === "wasm"
+          ? "Could not inspect graphics cards. Curio will use the CPU for narration."
+          : "Could not inspect graphics cards. The browser's default will be used.";
+    } else {
+      gpuStatus = gpuStatusMessage(gpuDetection);
+    }
   }
 
   return {
@@ -185,6 +219,7 @@ export function useNarrationSettings() {
     isNarrationEnabled,
     narrationModelConsented,
     narrationPreferences,
+    retryGpuDetection,
     retryVoiceCatalog,
     updatePreferences,
     voiceCatalog,

@@ -1,4 +1,3 @@
-
 import type { VoiceGpuPreference } from "./voice-cache";
 
 export type VoiceRequestPriority = "foreground" | "background";
@@ -43,6 +42,7 @@ export type VoiceWorkerResponse =
       readonly type: "model-progress";
     }
   | { readonly type: "model-ready" }
+  | { readonly message: string; readonly type: "warm-failed" }
   | {
       readonly durationMs: number;
       readonly id: number;

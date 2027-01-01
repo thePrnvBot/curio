@@ -57,23 +57,30 @@ export function LearningPreferencesSection() {
   );
 
   if (preferencesQuery.isPending) {
-    return <Skeleton className="h-32 w-full" />;
+    return <Skeleton className="h-20 w-full" />;
   }
 
   if (preferencesQuery.isError) {
+    const isRetrying = preferencesQuery.isFetching;
+
     return (
-      <div className="border-border flex flex-wrap items-center gap-3 rounded-lg border border-dashed px-4 py-3">
-        <p className="text-muted-foreground text-xs">
+      <div
+        className="border-destructive/30 bg-destructive/5 flex min-w-0 flex-wrap items-center gap-3 rounded-xl border px-4 py-3"
+        role="alert"
+      >
+        <p className="text-destructive min-w-0 text-xs break-words">
           Could not load your learning preferences.
         </p>
         <Button
+          aria-busy={isRetrying}
+          disabled={isRetrying}
           onClick={() => {
             void preferencesQuery.refetch();
           }}
           size="sm"
           variant="outline"
         >
-          Retry
+          {isRetrying ? "Retrying…" : "Retry"}
         </Button>
       </div>
     );
@@ -117,43 +124,62 @@ export function LearningPreferencesSection() {
   }
 
   function cancelEditing() {
+    setMutation.reset();
     setInstructions(preferencesQuery.data?.customInstructions ?? "");
-    setModuleKinds(
-      preferencesQuery.data?.moduleKinds ?? DEFAULT_MODULE_KINDS
-    );
+    setModuleKinds(preferencesQuery.data?.moduleKinds ?? DEFAULT_MODULE_KINDS);
     setIsEditing(false);
   }
 
   return isEditing ? (
-    <LearningPreferencesEditor
-      instructions={instructions}
-      isDirty={isDirty}
-      isPending={setMutation.isPending}
-      isTooLong={isTooLong}
-      moduleKinds={moduleKinds}
-      onCancel={cancelEditing}
-      onInstructionsChange={setInstructions}
-      onSave={savePreferences}
-      onToggleModuleKind={(kind) => {
-        setModuleKinds((current) => withModuleKindToggled(current, kind));
-      }}
-    />
+    <div className="space-y-3">
+      {setMutation.isError ? (
+        <p className="text-destructive text-xs break-words" role="alert">
+          {`Could not save your preferences: ${setMutation.error.message}`}
+        </p>
+      ) : null}
+      <LearningPreferencesEditor
+        instructions={instructions}
+        isDirty={isDirty}
+        isPending={setMutation.isPending}
+        isTooLong={isTooLong}
+        moduleKinds={moduleKinds}
+        onCancel={cancelEditing}
+        onInstructionsChange={(value) => {
+          if (setMutation.isError) {
+            setMutation.reset();
+          }
+
+          setInstructions(value);
+        }}
+        onSave={savePreferences}
+        onToggleModuleKind={(kind) => {
+          if (setMutation.isError) {
+            setMutation.reset();
+          }
+
+          setModuleKinds((current) => withModuleKindToggled(current, kind));
+        }}
+      />
+    </div>
   ) : (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1 space-y-2">
-        <p className="text-muted-foreground line-clamp-2 text-sm leading-5">
-          {instructions.trim() === ""
+        <p className="text-muted-foreground line-clamp-2 text-sm leading-5 break-words">
+          {savedInstructions.trim() === ""
             ? "No custom instructions"
-            : instructions}
+            : savedInstructions}
         </p>
         <Badge variant="outline">
-          {`${moduleKinds.length} course module${
-            moduleKinds.length === 1 ? "" : "s"
+          {`${savedModuleKinds.length} course module${
+            savedModuleKinds.length === 1 ? "" : "s"
           }`}
         </Badge>
       </div>
       <Button
         onClick={() => {
+          setMutation.reset();
+          setInstructions(savedInstructions);
+          setModuleKinds(savedModuleKinds);
           setIsEditing(true);
         }}
         size="sm"

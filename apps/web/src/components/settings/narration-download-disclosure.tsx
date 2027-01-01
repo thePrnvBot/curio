@@ -31,7 +31,7 @@ export function NarrationModelDownloadDisclosure({
   if (failure !== null) {
     return (
       <div className="mt-3 flex flex-wrap items-center gap-3" role="alert">
-        <p className="text-destructive text-xs">
+        <p className="text-destructive min-w-0 text-xs break-words">
           Couldn’t download the narration voice. Check your connection and try
           again.
         </p>
@@ -42,19 +42,27 @@ export function NarrationModelDownloadDisclosure({
     );
   }
 
-  if (state.kind === "loading") {
+  if (state.kind === "loading" || state.kind === "idle") {
+    const percent = state.kind === "loading" ? state.percent : 0;
+    const clampedPercent = Math.max(0, Math.min(100, Math.round(percent)));
+
     return (
-      <output className="mt-3 block space-y-2">
-        <p className="text-muted-foreground text-xs">
-          {state.percent === 0
-            ? "Preparing the narration voice…"
-            : "Downloading the narration voice…"}
-        </p>
+      <output aria-busy="true" className="mt-3 block space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-muted-foreground text-xs">
+            {clampedPercent === 0
+              ? "Preparing the narration voice…"
+              : "Downloading the narration voice…"}
+          </p>
+          <span className="text-foreground font-mono text-xs tabular-nums">
+            {`${clampedPercent}%`}
+          </span>
+        </div>
         <progress
           aria-label="Narration voice download progress"
           className="accent-brand block h-1 w-full max-w-xs"
           max={100}
-          value={state.percent}
+          value={clampedPercent}
         />
       </output>
     );
@@ -62,9 +70,7 @@ export function NarrationModelDownloadDisclosure({
 
   return (
     <output className="text-muted-foreground mt-3 block text-xs">
-      {state.kind === "ready"
-        ? "Narration voice is downloaded and ready."
-        : "Preparing the narration voice…"}
+      Narration voice is downloaded and ready.
     </output>
   );
 }

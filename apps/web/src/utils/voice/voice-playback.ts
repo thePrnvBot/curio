@@ -1,4 +1,3 @@
-
 import { logger } from "../logger";
 
 let playbackContext: AudioContext | null = null;
@@ -10,16 +9,21 @@ export function narrationLog(...parts: readonly unknown[]) {
   logger.info("[narration]", ...parts);
 }
 
+function isPlaybackRunning(context: AudioContext) {
+  return context.state === "running";
+}
+
 function getPlaybackContext() {
   if (typeof window === "undefined") {
     return null;
   }
 
-  if (playbackContext === null) {
+  if (playbackContext === null || playbackContext.state === "closed") {
     // SAFETY: some older browsers expose the AudioContext constructor only under webkitAudioContext.
-    const audioWindow: Window & typeof globalThis & {
-      readonly webkitAudioContext?: typeof AudioContext;
-    } = window;
+    const audioWindow: Window &
+      typeof globalThis & {
+        readonly webkitAudioContext?: typeof AudioContext;
+      } = window;
 
     const ContextConstructor =
       audioWindow.AudioContext ?? audioWindow.webkitAudioContext;
@@ -59,8 +63,8 @@ function ensureUnlockBinding() {
   }
 
   unlockBound = true;
-  window.addEventListener("pointerdown", unlockPlaybackContext );
-  window.addEventListener("keydown", unlockPlaybackContext );
+  window.addEventListener("pointerdown", unlockPlaybackContext);
+  window.addEventListener("keydown", unlockPlaybackContext);
 }
 
 export interface NarrationChannel {
@@ -153,20 +157,36 @@ export function createNarrationChannel() {
 
       if (context === null) {
         narrationLog("channel play aborted: no AudioContext");
-
-        return;
+        throw new Error("Audio playback is unavailable in this browser");
       }
 
-      if (context.state === "suspended") {
-        narrationLog("context suspended at play; requesting resume");
-        void (async () => {
-          try {
-            await context.resume();
-            narrationLog("play-time resume settled, state:", context.state);
-          } catch (resumeError: unknown) {
-            narrationLog("play-time resume failed:", resumeError);
+      if (!isPlaybackRunning(context)) {
+        narrationLog("context not running at play; requesting resume");
+
+        try {
+          await context.resume();
+          narrationLog("play-time resume settled, state:", context.state);
+        } catch (resumeError: unknown) {
+          narrationLog("play-time resume failed:", resumeError);
+
+          if (epoch !== playEpoch) {
+            return;
           }
-        })();
+
+          throw resumeError instanceof Error
+            ? resumeError
+            : new Error("Audio playback could not start");
+        }
+
+        if (epoch !== playEpoch) {
+          narrationLog("superseded while resuming audio");
+
+          return;
+        }
+
+        if (!isPlaybackRunning(context)) {
+          throw new Error("Audio playback is blocked by the browser");
+        }
       }
 
       await (async () => {
@@ -194,7 +214,13 @@ export function createNarrationChannel() {
           } catch (decodeError: unknown) {
             narrationLog("decode FAILED:", decodeError);
 
-            return;
+            if (epoch !== playEpoch) {
+              return;
+            }
+
+            throw decodeError instanceof Error
+              ? decodeError
+              : new Error("Could not decode narration audio");
           }
 
           decodedBuffers.set(cacheKey, buffer);
@@ -231,7 +257,7 @@ export function createNarrationChannel() {
         currentSource = source;
         currentGain = gain;
         // oxlint-disable-next-line promise/avoid-new
-        await new Promise<void>((resolve) => {
+        await new Promise<void>((resolve, reject) => {
           source.addEventListener("ended", () => {
             narrationLog("source ended:", cacheKey.slice(0, 40));
 
@@ -244,7 +270,26 @@ export function createNarrationChannel() {
             gain.disconnect();
             resolve();
           });
-          source.start(startedAt);
+
+          try {
+            source.start(startedAt);
+          } catch (startError: unknown) {
+            if (currentSource === source) {
+              currentSource = null;
+              currentGain = null;
+            }
+
+            source.disconnect();
+            gain.disconnect();
+            reject(
+              startError instanceof Error
+                ? startError
+                : new Error("Audio playback could not start")
+            );
+
+            return;
+          }
+
           narrationLog(
             "source started, ctx.currentTime=",
             Math.round(context.currentTime * 100) / 100,

@@ -1,4 +1,3 @@
-
 const MAX_PROBE_SAMPLES = 24_000;
 const WINDOW_COUNT = 10;
 

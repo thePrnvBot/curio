@@ -23,6 +23,10 @@ const LANGUAGE_CODES = [
   "pt-br",
 ] as const;
 
+const LANGUAGE_CODE_SET = new Set<string>(LANGUAGE_CODES);
+
+const SPEED_OPTIONS: readonly number[] = [0.8, 1, 1.1, 1.25, 1.5];
+
 function compareVoiceGrades(first: string, second: string) {
   if (first === "") {
     return 1;
@@ -55,6 +59,18 @@ export function LessonNarrationRow({
     voiceStatus,
   } = narration;
 
+  const hasSelectedVoice = voiceCatalog.some(
+    (entry) =>
+      entry.voiceId === narrationPreferences.voiceId &&
+      LANGUAGE_CODE_SET.has(entry.languageCode)
+  );
+
+  const speedOptions = SPEED_OPTIONS.includes(narrationPreferences.speed)
+    ? SPEED_OPTIONS
+    : [...SPEED_OPTIONS, narrationPreferences.speed].toSorted(
+        (first, second) => first - second
+      );
+
   return (
     <SettingsRow
       description="Have guided lessons read aloud in the voice and at the speed you choose."
@@ -78,7 +94,9 @@ export function LessonNarrationRow({
               playInteractionCue("select", { emphasis: "subtle" });
               updatePreferences({ voiceId: changeEvent.target.value });
             }}
-            value={narrationPreferences.voiceId}
+            value={
+              voiceCatalogState === "ready" ? narrationPreferences.voiceId : ""
+            }
           >
             {voiceCatalogState === "loading" && (
               <option value="">Loading voices…</option>
@@ -86,30 +104,37 @@ export function LessonNarrationRow({
             {voiceCatalogState === "error" && (
               <option value="">Voice catalog unavailable</option>
             )}
-            {LANGUAGE_CODES.map((languageCode) => {
-              const languageVoices = voiceCatalog.filter(
-                (entry) => entry.languageCode === languageCode
-              );
+            {voiceCatalogState === "ready" && !hasSelectedVoice ? (
+              <option value={narrationPreferences.voiceId}>
+                {`Unavailable voice (${narrationPreferences.voiceId})`}
+              </option>
+            ) : null}
+            {voiceCatalogState === "ready"
+              ? LANGUAGE_CODES.map((languageCode) => {
+                  const languageVoices = voiceCatalog.filter(
+                    (entry) => entry.languageCode === languageCode
+                  );
 
-              if (languageVoices.length === 0) {
-                return null;
-              }
+                  if (languageVoices.length === 0) {
+                    return null;
+                  }
 
-              return (
-                <optgroup label={languageCode} key={languageCode}>
-                  {languageVoices
-                    .toSorted((first, second) =>
-                      compareVoiceGrades(first.grade, second.grade)
-                    )
-                    .map((entry) => (
-                      <option key={entry.voiceId} value={entry.voiceId}>
-                        {entry.displayName}
-                        {entry.grade === "" ? "" : ` · ${entry.grade}`}
-                      </option>
-                    ))}
-                </optgroup>
-              );
-            })}
+                  return (
+                    <optgroup label={languageCode} key={languageCode}>
+                      {languageVoices
+                        .toSorted((first, second) =>
+                          compareVoiceGrades(first.grade, second.grade)
+                        )
+                        .map((entry) => (
+                          <option key={entry.voiceId} value={entry.voiceId}>
+                            {entry.displayName}
+                            {entry.grade === "" ? "" : ` · ${entry.grade}`}
+                          </option>
+                        ))}
+                    </optgroup>
+                  );
+                })
+              : null}
           </SettingsSelect>
           <SettingsSelect
             aria-label="Narration speed"
@@ -121,7 +146,7 @@ export function LessonNarrationRow({
             }}
             value={narrationPreferences.speed}
           >
-            {[0.8, 1, 1.1, 1.25, 1.5].map((speed) => (
+            {speedOptions.map((speed) => (
               <option key={speed} value={speed}>
                 {`${speed}x`}
               </option>

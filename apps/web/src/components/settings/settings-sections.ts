@@ -1,10 +1,10 @@
-import { BookOpenIcon, BotIcon, MonitorIcon } from "lucide-react";
+import { BookOpenIcon, BotIcon, Volume2Icon } from "lucide-react";
 
 export const SETTINGS_SECTIONS = [
   {
-    href: "#appearance",
-    icon: MonitorIcon,
-    label: "Appearance",
+    href: "#sound",
+    icon: Volume2Icon,
+    label: "Sound",
   },
   {
     href: "#learning",

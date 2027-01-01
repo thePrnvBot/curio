@@ -1,4 +1,3 @@
-
 const FENCED_CODE_PATTERN = /```[\w-]*[ \t]*\n?(?<code>[\s\S]*?)```/gu;
 const INLINE_CODE_PATTERN = /`(?<code>[^`\n]+)`/gu;
 const IMAGE_PATTERN = /!\[(?<alt>[^\]]*)\]\([^)]*\)/gu;

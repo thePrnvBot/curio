@@ -9,6 +9,14 @@ import {
   soundSettingEnabled,
 } from "@/utils/sound";
 
+function rollbackEnabledPreference() {
+  try {
+    disableInteractionSounds();
+  } catch (rollbackError: unknown) {
+    console.warn("Failed to reset the sound preference", rollbackError);
+  }
+}
+
 export function useInteractionSounds() {
   const [soundState, dispatchSound] = useReducer(soundToggleReducer, {
     kind: "uninitialized",
@@ -26,9 +34,9 @@ export function useInteractionSounds() {
 
   async function toggleSound() {
     if (soundState.kind === "enabled") {
+      playInteractionCue("toggle", { emphasis: "subtle" });
       disableInteractionSounds();
       dispatchSound({ type: "request-disable" });
-      playInteractionCue("toggle", { emphasis: "subtle" });
 
       return;
     }
@@ -42,11 +50,14 @@ export function useInteractionSounds() {
         dispatchSound({ type: "enable-succeeded" });
         playInteractionCue("toggle");
       } else {
+        rollbackEnabledPreference();
         dispatchSound({ type: "enable-failed" });
         toast.error("Audio is unavailable in this browser");
       }
     } catch {
+      rollbackEnabledPreference();
       dispatchSound({ type: "enable-failed" });
+      toast.error("Audio is unavailable in this browser");
     }
   }
 

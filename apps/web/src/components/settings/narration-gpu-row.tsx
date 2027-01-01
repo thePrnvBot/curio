@@ -1,7 +1,7 @@
+import { Button } from "@curio/ui/components/button";
+
 import { playInteractionCue } from "@/utils/sound";
 import { VOICE_GPU_PREFERENCES } from "@/utils/voice/voice-cache";
-
-import { SettingsInfoIcon } from "@/components/settings-help-title";
 
 import { NarrationGpuOptions } from "./narration-gpu-options";
 import { SettingsRow, SettingsSelect } from "./settings-primitives";
@@ -18,6 +18,7 @@ export function NarrationGpuRow({
     gpuStatus,
     isNarrationEnabled,
     narrationPreferences,
+    retryGpuDetection,
     updatePreferences,
   } = narration;
 
@@ -30,7 +31,10 @@ export function NarrationGpuRow({
         <SettingsSelect
           aria-label="Narration GPU"
           className="w-full max-w-72"
-          disabled={!isNarrationEnabled || gpuDetection === null}
+          disabled={
+            !isNarrationEnabled ||
+            (gpuDetection === null && !gpuDetectionFailed)
+          }
           onChange={(changeEvent) => {
             playInteractionCue("select", { emphasis: "subtle" });
 
@@ -52,11 +56,22 @@ export function NarrationGpuRow({
           />
         </SettingsSelect>
         {gpuStatus === null ? null : (
-          <div className="flex justify-end">
-            <SettingsInfoIcon
-              description={gpuStatus}
-              label="Graphics processor status"
-            />
+          <div className="flex flex-wrap items-start gap-2">
+            <p
+              className={`min-w-48 flex-1 text-xs leading-relaxed break-words ${
+                gpuDetectionFailed
+                  ? "text-destructive"
+                  : "text-muted-foreground"
+              }`}
+              role={gpuDetectionFailed ? "alert" : "status"}
+            >
+              {gpuStatus}
+            </p>
+            {gpuDetectionFailed ? (
+              <Button onClick={retryGpuDetection} size="sm" variant="outline">
+                Retry detection
+              </Button>
+            ) : null}
           </div>
         )}
       </div>

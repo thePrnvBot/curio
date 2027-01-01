@@ -39,12 +39,14 @@ export function useModelProviderSettings() {
   const [formInitialized, setFormInitialized] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [clearRequested, setClearRequested] = useState(false);
+  const [mutationError, setMutationError] = useState<string | null>(null);
 
   function updateForm(next: ProviderFormState) {
     if (next.apiKey !== form.apiKey || next.provider !== form.provider) {
       setClearRequested(false);
     }
 
+    setMutationError(null);
     setForm(next);
   }
 
@@ -103,21 +105,32 @@ export function useModelProviderSettings() {
       typedKey: form.apiKey,
     });
 
+    setMutationError(null);
     setSettingsMutation.mutate(
       {
         apiKey: providerKeyUpdateToInput(keyUpdate),
-        baseUrl: form.baseUrl.trim() === "" ? null : form.baseUrl.trim(),
+        baseUrl:
+          form.provider === "openai" || form.baseUrl.trim() === ""
+            ? null
+            : form.baseUrl.trim(),
         model: form.model.trim(),
         provider: form.provider,
       },
       {
-        onError: (mutationError) => {
-          toast.error(mutationError.message);
+        onError: (error) => {
+          setMutationError(error.message);
+          toast.error(error.message);
         },
         onSuccess: (saved) => {
+          setMutationError(null);
           setClearRequested(false);
           setIsEditing(false);
-          setForm((current) => ({ ...current, apiKey: "" }));
+          setForm({
+            apiKey: "",
+            baseUrl: saved.baseUrl ?? "",
+            model: saved.model,
+            provider: saved.provider,
+          });
           queryClient.setQueryData(trpc.modelSettings.get.queryKey(), saved);
           playInteractionCue("success");
           toast.success("Model provider saved");
@@ -132,14 +145,18 @@ export function useModelProviderSettings() {
   }
 
   function resetToDefault() {
+    setMutationError(null);
     clearSettingsMutation.mutate(undefined, {
-      onError: (mutationError) => {
-        toast.error(mutationError.message);
+      onError: (error) => {
+        setMutationError(error.message);
+        toast.error(error.message);
       },
       onSuccess: () => {
+        setMutationError(null);
         setClearRequested(false);
         setIsEditing(false);
         setForm({ apiKey: "", baseUrl: "", model: "", provider: "openai" });
+        queryClient.setQueryData(trpc.modelSettings.get.queryKey(), null);
         void queryClient.invalidateQueries({
           queryKey: trpc.modelSettings.get.queryKey(),
         });
@@ -153,6 +170,10 @@ export function useModelProviderSettings() {
 
   const isUsingSavedProvider =
     savedSettings !== null && savedSettings !== undefined;
+
+  const hasCompatibleSavedKey =
+    hasSavedKey &&
+    (form.provider === "openai" || savedSettings?.provider === form.provider);
 
   const needsCustomKey = customProviderNeedsKey({
     hasApiKey: hasSavedKey,
@@ -168,6 +189,18 @@ export function useModelProviderSettings() {
     : (runtimeSettings?.model ?? "—");
 
   function startEditing() {
+    setMutationError(null);
+    setClearRequested(false);
+    setForm(
+      savedSettings === null || savedSettings === undefined
+        ? { apiKey: "", baseUrl: "", model: "", provider: "openai" }
+        : {
+            apiKey: "",
+            baseUrl: savedSettings.baseUrl ?? "",
+            model: savedSettings.model,
+            provider: savedSettings.provider,
+          }
+    );
     setIsEditing(true);
   }
 
@@ -175,7 +208,12 @@ export function useModelProviderSettings() {
     void settingsQuery.refetch();
   }
 
+  function refetchRuntimeSettings() {
+    void runtimeQuery.refetch();
+  }
+
   function cancelEditing() {
+    setMutationError(null);
     setClearRequested(false);
     setForm(
       savedSettings === null || savedSettings === undefined
@@ -195,16 +233,25 @@ export function useModelProviderSettings() {
     cancelEditing,
     clearRequested,
     form,
+    errorMessage: mutationError,
+    hasCompatibleSavedKey,
     hasSavedKey,
     isBusy,
+    isClearing: clearSettingsMutation.isPending,
     isEditing,
     isError: settingsQuery.isError,
     isPending: settingsQuery.isPending,
+    isRefetching: settingsQuery.isFetching && !settingsQuery.isPending,
+    isRuntimePending: runtimeQuery.isPending,
+    isRuntimeRefetching: runtimeQuery.isFetching && !runtimeQuery.isPending,
+    isSaving: setSettingsMutation.isPending,
     isUsingSavedProvider,
     needsCustomKey,
+    refetchRuntimeSettings,
     refetchSettings,
     removeSavedKey,
     resetToDefault,
+    runtimeError: runtimeQuery.isError,
     saveProvider,
     startEditing,
     updateForm,
