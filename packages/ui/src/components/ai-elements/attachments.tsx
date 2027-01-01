@@ -10,12 +10,14 @@ import {
 } from "@curio/ui/components/attachment";
 import { cn } from "cn";
 import { FileTextIcon, XIcon } from "lucide-react";
+import { useState } from "react";
 import type { ComponentProps } from "react";
 
 export interface ChatAttachmentData {
   readonly id?: string;
   readonly filename?: string | undefined;
   readonly mediaType?: string;
+  readonly state?: ComponentProps<typeof Attachment>["state"];
   readonly url?: string;
 }
 
@@ -43,17 +45,35 @@ export const ChatAttachment = ({
 }: ChatAttachmentProps) => {
   const isImage = attachment.mediaType?.startsWith("image/") ?? false;
   const attachmentId = attachment.id ?? attachment.filename ?? "attachment";
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+
+  const imageFailed =
+    failedUrl !== null && failedUrl.length > 0 && failedUrl === attachment.url;
+
+  const canShowImage =
+    isImage &&
+    !imageFailed &&
+    attachment.url !== undefined &&
+    attachment.url !== "";
+
+  const baseState = attachment.state ?? "done";
+  const state = imageFailed && baseState === "done" ? "error" : baseState;
 
   return (
-    <Attachment className={cn("relative", className)} {...props}>
+    <Attachment className={cn("relative", className)} state={state} {...props}>
       {children ?? (
         <>
           <AttachmentMedia variant={isImage ? "image" : "icon"}>
-            {isImage && attachment.url !== undefined && attachment.url !== "" ? (
+            {canShowImage ? (
               <img
                 alt={attachment.filename ?? "Attachment"}
-                src={attachment.url}
                 className="size-full object-cover"
+                decoding="async"
+                loading="lazy"
+                onError={() => {
+                  setFailedUrl(attachment.url ?? null);
+                }}
+                src={attachment.url}
               />
             ) : (
               <FileTextIcon />
@@ -68,7 +88,10 @@ export const ChatAttachment = ({
             <AttachmentActions>
               <AttachmentAction
                 aria-label={`Remove ${attachment.filename ?? "attachment"}`}
-                onClick={() =>{  onRemove(attachmentId); }}
+                onClick={() => {
+                  onRemove(attachmentId);
+                }}
+                type="button"
               >
                 <XIcon />
               </AttachmentAction>

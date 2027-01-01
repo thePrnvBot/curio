@@ -15,12 +15,13 @@ import {
 import {
   Tooltip,
   TooltipContent,
+  TooltipProvider,
   TooltipTrigger,
 } from "@curio/ui/components/tooltip";
 import { fileMatchesAccept } from "@curio/ui/lib/accept";
 import { cn } from "@curio/ui/lib/utils";
 import type { ChatStatus, FileUIPart } from "ai";
-import { ArrowUpIcon, ImageIcon, PlusIcon, SquareIcon } from "lucide-react";
+import { ArrowUpIcon, PaperclipIcon, PlusIcon, SquareIcon } from "lucide-react";
 import { nanoid } from "nanoid";
 import type {
   ChangeEvent,
@@ -44,17 +45,6 @@ import {
   useRef,
   useState,
 } from "react";
-
-
-function preventFileDrag(e: Event) {
-  if (!(e instanceof DragEvent)) {
-    return;
-  }
-
-  if (e.dataTransfer?.types.includes("Files") === true) {
-    e.preventDefault();
-  }
-}
 
 function createAttachmentObjectUrl(file: File) {
   // oxlint-disable-next-line react-doctor/no-create-object-url-without-revoke -- attachment lifecycle revokes this URL in remove/clear/unmount cleanup
@@ -94,7 +84,6 @@ const convertBlobUrlToDataUrl = async (url: string) => {
     return null;
   }
 };
-
 
 export interface AttachmentsContext {
   files: (FileUIPart & { id: string })[];
@@ -171,7 +160,10 @@ export const PromptInputProvider = ({
   children,
 }: PromptInputProviderProps) => {
   const [textInput, setTextInput] = useState(initialTextInput);
-  const clearInput = useCallback(() =>{  setTextInput(""); }, []);
+
+  const clearInput = useCallback(() => {
+    setTextInput("");
+  }, []);
 
   const [attachmentFiles, setAttachmentFiles] = useState<
     (FileUIPart & { id: string })[]
@@ -293,7 +285,6 @@ export const PromptInputProvider = ({
   );
 };
 
-
 const LocalAttachmentsContext = createContext<AttachmentsContext | null>(null);
 
 export const usePromptInputAttachments = () => {
@@ -327,12 +318,8 @@ export const PromptInputActionAddAttachments = ({
   }, [attachments]);
 
   return (
-    <DropdownMenuItem
-      onClick={handleActivate}
-      {...props}
-      onSelect={handleActivate}
-    >
-      <ImageIcon className="mr-2 size-4" />{" "}
+    <DropdownMenuItem {...props} onClick={handleActivate}>
+      <PaperclipIcon className="size-4" />
       <span className="whitespace-nowrap">{label}</span>
     </DropdownMenuItem>
   );
@@ -488,6 +475,113 @@ function useLocalAttachmentState({
   return { addLocal, clearLocal, isValidForLimits, items, removeLocal };
 }
 
+function useFileDropState({
+  add,
+  formRef,
+  globalDrop,
+}: {
+  add: (files: FileList | File[]) => void;
+  formRef: RefObject<HTMLFormElement | null>;
+  globalDrop?: boolean | undefined;
+}) {
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+
+  useEffect(() => {
+    const target = globalDrop === true ? document : formRef.current;
+    let dragDepth = 0;
+
+    function isFileDrag(event: DragEvent) {
+      return event.dataTransfer?.types.includes("Files") === true;
+    }
+
+    function resetDragState() {
+      dragDepth = 0;
+      setIsDraggingFiles(false);
+    }
+
+    function onDragEnter(event: Event) {
+      if (!(event instanceof DragEvent) || !isFileDrag(event)) {
+        return;
+      }
+
+      dragDepth += 1;
+      setIsDraggingFiles(true);
+    }
+
+    function onDragOver(event: Event) {
+      if (!(event instanceof DragEvent) || !isFileDrag(event)) {
+        return;
+      }
+
+      event.preventDefault();
+
+      if (event.dataTransfer !== null) {
+        event.dataTransfer.dropEffect = "copy";
+      }
+
+      setIsDraggingFiles(true);
+    }
+
+    function onDragLeave() {
+      dragDepth = Math.max(0, dragDepth - 1);
+
+      if (dragDepth === 0) {
+        setIsDraggingFiles(false);
+      }
+    }
+
+    function onDrop(event: Event) {
+      if (!(event instanceof DragEvent)) {
+        return;
+      }
+
+      resetDragState();
+
+      if (event.dataTransfer?.types.includes("Files") === true) {
+        event.preventDefault();
+      }
+
+      const droppedFiles = event.dataTransfer?.files;
+
+      if (
+        droppedFiles !== null &&
+        droppedFiles !== undefined &&
+        droppedFiles.length > 0
+      ) {
+        add(droppedFiles);
+      }
+    }
+
+    function onDragEnd() {
+      resetDragState();
+    }
+
+    window.addEventListener("blur", onDragEnd);
+
+    if (target !== null) {
+      target.addEventListener("dragenter", onDragEnter);
+      target.addEventListener("dragover", onDragOver);
+      target.addEventListener("dragleave", onDragLeave);
+      target.addEventListener("drop", onDrop);
+      target.addEventListener("dragend", onDragEnd);
+    }
+
+    return () => {
+      window.removeEventListener("blur", onDragEnd);
+
+      if (target !== null) {
+        target.removeEventListener("dragenter", onDragEnter);
+        target.removeEventListener("dragover", onDragOver);
+        target.removeEventListener("dragleave", onDragLeave);
+        target.removeEventListener("drop", onDrop);
+        target.removeEventListener("dragend", onDragEnd);
+      }
+    };
+  }, [add, formRef, globalDrop]);
+
+  return isDraggingFiles;
+}
+
 export const PromptInput = ({
   className,
   accept,
@@ -534,8 +628,7 @@ export const PromptInput = ({
           ? undefined
           : Math.max(0, maxFiles - files.length);
 
-      const capped =
-        capacity === undefined ? sized : sized.slice(0, capacity);
+      const capped = capacity === undefined ? sized : sized.slice(0, capacity);
 
       if (capacity !== undefined && sized.length > capacity) {
         onError?.({
@@ -552,6 +645,8 @@ export const PromptInput = ({
   );
 
   const add = usingProvider ? addWithProvider : addLocal;
+
+  const isDraggingFiles = useFileDropState({ add, formRef, globalDrop });
 
   const remove = usingProvider ? controller.attachments.remove : removeLocal;
 
@@ -578,39 +673,6 @@ export const PromptInput = ({
 
     controller.__registerFileInput(inputRef, () => inputRef.current?.click());
   }, [usingProvider, controller]);
-
-  useEffect(() => {
-    const target =
-      globalDrop === true ? document : (formRef.current ?? document);
-
-    const onDrop = (e: Event) => {
-      if (!(e instanceof DragEvent)) {
-        return;
-      }
-
-      if (e.dataTransfer?.types.includes("Files") === true) {
-        e.preventDefault();
-      }
-
-      const droppedFiles = e.dataTransfer?.files;
-
-      if (
-        droppedFiles !== null &&
-        droppedFiles !== undefined &&
-        droppedFiles.length > 0
-      ) {
-        add(droppedFiles);
-      }
-    };
-
-    target.addEventListener("dragover", preventFileDrag);
-    target.addEventListener("drop", onDrop);
-
-    return () => {
-      target.removeEventListener("dragover", preventFileDrag);
-      target.removeEventListener("drop", onDrop);
-    };
-  }, [add, globalDrop]);
 
   useEffect(
     () => () => {
@@ -663,9 +725,15 @@ export const PromptInput = ({
             return formMessage instanceof File ? "" : (formMessage ?? "");
           })();
 
-      if (!usingProvider) {
-        form.reset();
-      }
+      const finishSubmit = () => {
+        clear();
+
+        if (usingProvider) {
+          controller.textInput.clear();
+        } else {
+          form.reset();
+        }
+      };
 
       try {
         const convertedFiles: FileUIPart[] = await Promise.all(
@@ -688,20 +756,12 @@ export const PromptInput = ({
         if (result instanceof Promise) {
           try {
             await result;
-            clear();
-
-            if (usingProvider) {
-              controller.textInput.clear();
-            }
+            finishSubmit();
           } catch (error) {
             console.warn("Prompt submit rejected", error);
           }
         } else {
-          clear();
-
-          if (usingProvider) {
-            controller.textInput.clear();
-          }
+          finishSubmit();
         }
       } catch (error) {
         console.warn("Failed to submit prompt", error);
@@ -722,16 +782,21 @@ export const PromptInput = ({
         type="file"
       />
       <form
-        className={cn("w-full", className)}
+        className={cn("relative w-full", className)}
+        data-dragging={isDraggingFiles ? "true" : undefined}
         onSubmit={(event) => {
           void handleSubmit(event);
         }}
         ref={formRef}
         {...props}
       >
-        <InputGroup className="overflow-hidden">
-          {children}
-        </InputGroup>
+        <InputGroup className="overflow-hidden">{children}</InputGroup>
+        {isDraggingFiles ? (
+          <div className="border-primary/60 bg-background/90 text-foreground pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed text-sm font-medium">
+            <PaperclipIcon aria-hidden="true" className="text-primary size-4" />
+            Drop files to attach
+          </div>
+        ) : null}
       </form>
     </LocalAttachmentsContext.Provider>
   );
@@ -976,15 +1041,17 @@ export const PromptInputButton = ({
   }
 
   return (
-    <Tooltip>
-      <TooltipTrigger render={button} />
-      <TooltipContent>
-        {tooltipContent}
-        {shortcut !== undefined && shortcut !== "" && (
-          <span className="text-muted-foreground ml-2">{shortcut}</span>
-        )}
-      </TooltipContent>
-    </Tooltip>
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger render={button} />
+        <TooltipContent>
+          {tooltipContent}
+          {shortcut !== undefined && shortcut !== "" && (
+            <span className="text-background/70 ml-2">{shortcut}</span>
+          )}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 };
 
@@ -1023,7 +1090,7 @@ export const PromptInputActionAddAttachmentsButton = ({
       tooltip={label}
       {...props}
     >
-      <ImageIcon className="size-4" />
+      <PaperclipIcon className="size-4" />
     </PromptInputButton>
   );
 };

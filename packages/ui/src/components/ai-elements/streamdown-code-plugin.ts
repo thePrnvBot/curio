@@ -5,27 +5,30 @@ import {
   highlightCode,
   isHighlightableLanguage,
 } from "../../lib/ai-elements/code-highlighter";
+import type { TokenizedCode } from "../../lib/ai-elements/code-highlighter";
 
-/**
- * Streamdown's syntax-highlighting plugin backed by the same fine-grained
- * Shiki highlighter as `CodeBlock`. Using `@streamdown/code` would pull in the
- * full Shiki language bundle (every grammar, client and server); this adapter
- * keeps Streamdown markdown on the curated, dynamically imported set.
- */
+const toDarkResult = (result: TokenizedCode) => ({
+  ...result,
+  bg: "var(--background)",
+  fg: "var(--foreground)",
+});
+
 export const streamdownCodePlugin: CodeHighlighterPlugin = {
-  getSupportedLanguages: () =>
-    [...HIGHLIGHT_LANGUAGES],
+  getSupportedLanguages: () => [...HIGHLIGHT_LANGUAGES],
   getThemes: () => ["one-light", "github-dark"],
-  highlight: (options, callback) =>
-    highlightCode(
+  highlight: (options, callback) => {
+    const result = highlightCode(
       options.code,
       options.language,
       callback === undefined
         ? undefined
-        : (result) => {
-            callback(result);
+        : (highlighted) => {
+            callback(toDarkResult(highlighted));
           }
-    ),
+    );
+
+    return result === null ? null : toDarkResult(result);
+  },
   name: "shiki",
   supportsLanguage: (language) => isHighlightableLanguage(language),
   type: "code-highlighter",

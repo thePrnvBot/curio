@@ -44,7 +44,7 @@ export function SafeMarkdownImage({
   return (
     <img
       alt={alt ?? ""}
-      className="h-auto max-w-full"
+      className="h-auto max-w-full rounded-lg"
       decoding="async"
       loading="lazy"
       src={src}
@@ -62,17 +62,14 @@ export const MessageResponse = memo(
     <Streamdown
       data-slot="message-response"
       className={cn(
-        "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+        "w-full min-w-0 space-y-0 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         className
       )}
       components={{ ...streamdownComponents, ...components }}
       plugins={streamdownPlugins}
       {...props}
     />
-  ),
-  (prevProps, nextProps) =>
-    prevProps.children === nextProps.children &&
-    nextProps.isAnimating === prevProps.isAnimating
+  )
 );
 
 MessageResponse.displayName = "MessageResponse";

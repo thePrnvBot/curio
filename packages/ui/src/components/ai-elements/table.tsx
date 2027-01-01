@@ -5,13 +5,12 @@ import { cn } from "cn";
 import { Maximize2Icon, TableIcon, XIcon } from "lucide-react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import {
   StreamdownContext,
   TableCopyDropdown,
   TableDownloadButton,
 } from "streamdown";
-
-
 
 const DEFAULT_TABLE_MAX_HEIGHT = 300;
 
@@ -122,11 +121,11 @@ export function MarkdownTable({
     }
   }, []);
 
-  const tableClassName = cn("divide-border w-full divide-y", className);
+  const tableClassName = cn("w-full border-collapse", className);
 
   return (
     <div
-      className="border-border bg-sidebar/60 my-4 flex flex-col gap-2 rounded-lg border p-2"
+      className="border-border bg-sidebar/60 my-4 flex max-w-full min-w-0 flex-col gap-2 rounded-lg border p-2"
       data-slot="table"
       data-streamdown="table-wrapper"
     >
@@ -143,13 +142,14 @@ export function MarkdownTable({
           }}
           size="icon-sm"
           title="Expand table"
+          type="button"
           variant="ghost"
         >
           <Maximize2Icon />
         </Button>
       </div>
       <div
-        className="table-max-height border-border bg-background overflow-x-auto overflow-y-auto rounded-md border"
+        className="table-max-height border-border bg-background min-w-0 overflow-x-auto overflow-y-auto rounded-md border"
         data-slot="table-content"
         style={contentStyle}
       >
@@ -158,54 +158,58 @@ export function MarkdownTable({
         </table>
       </div>
 
-      {openWindow ? (
-        <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 p-2 backdrop-blur-sm sm:p-4"
-          data-slot="table-window-overlay"
-        >
-          <dialog
-            aria-label="Expanded table"
-            aria-modal="true"
-            className="bg-background text-foreground border-border/80 fixed top-1/2 left-1/2 z-[90] m-0 flex max-h-[88vh] w-fit max-w-full -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border p-0 shadow-2xl shadow-black/20"
-            data-slot="table-window"
-            data-streamdown="table-wrapper"
-            onCancel={(event) => {
-              event.preventDefault();
-              closeWindow();
-            }}
-            ref={windowDialogRef}
-          >
-            <header className="border-border/70 flex shrink-0 items-center gap-2 border-b px-4 py-1.5">
-              <TableIcon className="text-muted-foreground size-3.5 shrink-0" />
-              {size !== null && (
-                <p className="text-muted-foreground truncate text-xs leading-none">
-                  {size.columns} columns · {size.rows} rows
-                </p>
-              )}
-              <div className="ml-auto flex shrink-0 items-center gap-0.5">
-                <TableCopyDropdown />
-                <TableDownloadButton />
-                <Button
-                  aria-label="Close table"
-                  onClick={closeWindow}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <XIcon />
-                </Button>
-              </div>
-            </header>
-            <div className="min-h-0 overflow-auto overscroll-contain p-3">
-              <table
-                className="w-full border-collapse text-sm"
-                ref={setWindowTable}
+      {openWindow && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 p-2 backdrop-blur-sm sm:p-4"
+              data-slot="table-window-overlay"
+            >
+              <dialog
+                aria-label="Expanded table"
+                aria-modal="true"
+                className="bg-background text-foreground border-border/80 fixed top-1/2 left-1/2 z-[90] m-0 flex max-h-[calc(100dvh-1rem)] w-fit max-w-[calc(100vw-1rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border p-0 shadow-2xl shadow-black/30 backdrop:bg-transparent sm:max-h-[88vh] sm:max-w-[calc(100vw-2rem)]"
+                data-slot="table-window"
+                data-streamdown="table-wrapper"
+                onCancel={(event) => {
+                  event.preventDefault();
+                  closeWindow();
+                }}
+                ref={windowDialogRef}
               >
-                {children}
-              </table>
-            </div>
-          </dialog>
-        </div>
-      ) : null}
+                <header className="border-border/70 flex min-w-0 shrink-0 items-center gap-2 border-b px-4 py-1.5">
+                  <TableIcon className="text-muted-foreground size-3.5 shrink-0" />
+                  {size !== null && (
+                    <p className="text-muted-foreground min-w-0 truncate text-xs leading-none">
+                      {size.columns} columns · {size.rows} rows
+                    </p>
+                  )}
+                  <div className="ml-auto flex shrink-0 items-center gap-0.5">
+                    <TableCopyDropdown />
+                    <TableDownloadButton />
+                    <Button
+                      aria-label="Close table"
+                      onClick={closeWindow}
+                      size="icon-sm"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <XIcon />
+                    </Button>
+                  </div>
+                </header>
+                <div className="min-h-0 min-w-0 overflow-auto overscroll-contain p-3">
+                  <table
+                    className="w-full border-collapse text-sm"
+                    ref={setWindowTable}
+                  >
+                    {children}
+                  </table>
+                </div>
+              </dialog>
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   );
 }

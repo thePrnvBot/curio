@@ -24,6 +24,10 @@ export function SourceStack({
     readonly snippet?: string | undefined;
   }[];
 }) {
+  if (sources.length === 0) {
+    return null;
+  }
+
   const visibleSources = sources.slice(0, 4);
   const extraCount = sources.length - visibleSources.length;
 
@@ -45,7 +49,7 @@ export function SourceStack({
             </span>
           ) : null}
         </span>
-        <span className="text-foreground text-xs font-medium">
+        <span className="text-foreground text-sm font-medium">
           {`${sources.length} source${sources.length === 1 ? "" : "s"}`}
         </span>
         <ChevronDownIcon aria-hidden="true" className="source-stack-chevron" />
@@ -62,7 +66,7 @@ export function SourceStack({
               rel="noreferrer noopener"
               target="_blank"
             >
-              <span className="truncate text-xs font-medium">
+              <span className="min-w-0 truncate text-sm font-medium">
                 {source.title.length > 0 ? source.title : source.url}
               </span>
               <ExternalLinkIcon

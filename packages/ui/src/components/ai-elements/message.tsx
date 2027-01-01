@@ -52,8 +52,8 @@ export const MessageContent = ({
   <div
     data-slot="message-content"
     className={cn(
-      "flex w-fit max-w-full min-w-0 flex-col gap-2 overflow-hidden text-base leading-7",
-      "group-[.is-user]:bg-secondary group-[.is-user]:text-foreground group-[.is-user]:ml-auto group-[.is-user]:rounded-xl group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-sm group-[.is-user]:leading-6",
+      "flex w-fit max-w-full min-w-0 flex-col gap-2 text-base leading-7 wrap-anywhere",
+      "group-[.is-user]:bg-secondary group-[.is-user]:text-foreground group-[.is-user]:ml-auto group-[.is-user]:overflow-hidden group-[.is-user]:rounded-xl group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-sm group-[.is-user]:leading-6",
       "group-[.is-assistant]:text-foreground",
       className
     )}
@@ -253,11 +253,7 @@ export const MessageBranchSelector = ({
   }
 
   return (
-    <ButtonGroup
-      className={className}
-      orientation="horizontal"
-      {...props}
-    />
+    <ButtonGroup className={className} orientation="horizontal" {...props} />
   );
 };
 

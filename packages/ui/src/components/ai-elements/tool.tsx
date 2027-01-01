@@ -45,6 +45,11 @@ export const ToolHeader = ({
   const derivedName =
     type === "dynamic-tool" ? toolName : type.split("-").slice(1).join("-");
 
+  const trimmedTitle = title?.trim();
+
+  const displayTitle =
+    trimmedTitle !== undefined && trimmedTitle.length > 0 ? title : derivedName;
+
   return (
     <CollapsibleTrigger
       className={cn("flex w-full items-center justify-between", className)}
@@ -53,8 +58,8 @@ export const ToolHeader = ({
     >
       <div className="flex min-w-0 items-center gap-1.5">
         <WrenchIcon className="text-muted-foreground size-3.5 shrink-0" />
-        <span className="text-foreground truncate text-xs font-medium">
-          {title ?? derivedName}
+        <span className="text-foreground min-w-0 truncate text-base font-medium">
+          {displayTitle}
         </span>
         <CallChip state={state} />
       </div>
@@ -77,7 +82,7 @@ export const ToolErrorDisplay = ({
 }: ToolErrorDisplayProps) => (
   <div
     className={cn(
-      "bg-destructive/10 ring-destructive/20 text-destructive p-3 text-xs ring-1",
+      "bg-destructive/10 ring-destructive/20 text-destructive rounded-xl p-3 text-sm wrap-anywhere ring-1",
       className
     )}
     {...props}
@@ -119,15 +124,11 @@ export const ToolInput = ({
   ...props
 }: ToolInputProps) => (
   <div className={cn("space-y-2 overflow-hidden", className)} {...props}>
-    <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-      Parameters
-    </h4>
-    {summary === undefined ? (
-      <div className="bg-muted/50">
+    <h4 className="text-foreground text-sm font-medium">Parameters</h4>
+    {summary ?? (
+      <div className="bg-muted/50 max-h-72 overflow-auto rounded-lg">
         <CodeBlock code={formatToolInputJson(input)} language="json" />
       </div>
-    ) : (
-      summary
     )}
   </div>
 );
@@ -155,30 +156,44 @@ export const ToolOutput = ({
 
   if (isValidElement(output)) {
     outputNode = output;
-  } else if (outputTag === "[object Object]" || outputTag === "[object Array]") {
-    outputNode = (
-      <CodeBlock code={JSON.stringify(output, null, 2) ?? ""} language="json" />
-    );
+  } else if (
+    outputTag === "[object Object]" ||
+    outputTag === "[object Array]"
+  ) {
+    let jsonOutput = "";
+
+    try {
+      jsonOutput = JSON.stringify(output, null, 2) ?? "";
+    } catch {
+      jsonOutput = "[output could not be displayed]";
+    }
+
+    outputNode = <CodeBlock code={jsonOutput} language="json" />;
   } else if (outputTag === "[object String]") {
     outputNode = <CodeBlock code={String(output)} language="json" />;
-  } else if (outputTag === "[object Number]" || outputTag === "[object Boolean]") {
+  } else if (
+    outputTag === "[object Number]" ||
+    outputTag === "[object Boolean]"
+  ) {
     outputNode = <div>{String(output)}</div>;
   }
 
   return (
     <div className={cn("space-y-2", className)} {...props}>
-      <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+      <h4 className="text-foreground text-sm font-medium">
         {hasErrorText ? "Error" : "Result"}
       </h4>
       <div
         className={cn(
-          "overflow-x-auto text-xs [&_table]:w-full",
+          "max-h-96 overflow-auto rounded-xl text-sm [&_table]:w-full",
           hasErrorText
             ? "bg-destructive/10 ring-destructive/20 text-destructive ring-1"
             : "bg-muted/50 text-foreground"
         )}
       >
-        {hasErrorText && <div className="p-4">{errorText}</div>}
+        {hasErrorText && (
+          <div className="p-4 break-words whitespace-pre-wrap">{errorText}</div>
+        )}
         {!hasErrorText && outputNode}
       </div>
     </div>

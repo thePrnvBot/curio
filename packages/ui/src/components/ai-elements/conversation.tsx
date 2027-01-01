@@ -212,11 +212,14 @@ export const ConversationDownload = ({
     document.body.append(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, 1000);
   }, [messages, filename, formatMessage]);
 
   return (
     <Button
+      aria-label="Download conversation"
       className={cn("absolute top-4 right-4", className)}
       onClick={handleDownload}
       size="icon"

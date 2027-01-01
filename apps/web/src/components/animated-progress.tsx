@@ -44,13 +44,14 @@ export function ProgressFromZero({
     };
   }, []);
 
-  const clampedPercent = Math.max(0, Math.min(100, Math.round(percent)));
+  const safePercent = Number.isFinite(percent) ? percent : 0;
+  const clampedPercent = Math.max(0, Math.min(100, Math.round(safePercent)));
   const renderedPercent = hasMounted ? clampedPercent : 0;
 
   return (
     <progress
       aria-label={label}
-      className={`bg-muted [&::-moz-progress-bar]:bg-brand [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-brand overflow-hidden rounded-full [&::-moz-progress-bar]:min-w-0.5 [&::-moz-progress-bar]:rounded-full [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:min-w-0.5 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:transition [&::-webkit-progress-value]:duration-700 [&::-webkit-progress-value]:ease-out ${className}`}
+      className={`bg-muted [&::-moz-progress-bar]:bg-brand [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-brand overflow-hidden rounded-full [&::-moz-progress-bar]:min-w-0.5 [&::-moz-progress-bar]:rounded-full motion-reduce:[&::-moz-progress-bar]:transition-none [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:min-w-0.5 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:transition [&::-webkit-progress-value]:duration-700 [&::-webkit-progress-value]:ease-out motion-reduce:[&::-webkit-progress-value]:transition-none ${className}`}
       max={100}
       value={renderedPercent}
     />

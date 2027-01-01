@@ -55,11 +55,15 @@ interface ShikiTokenStyle extends CSSProperties {
   readonly "--shiki-token-font-style": string;
   readonly "--shiki-token-font-weight": string;
   readonly "--shiki-token-font-decoration": string;
+  readonly "--shiki-dark"?: string | undefined;
+  readonly "--shiki-dark-bg"?: string | undefined;
 }
 
 interface ShikiPreStyle extends CSSProperties {
   readonly "--shiki-pre-bg": string;
   readonly "--shiki-pre-fg": string;
+  readonly "--shiki-dark"?: string;
+  readonly "--shiki-dark-bg"?: string;
 }
 
 const addKeysToTokens = (lines: ThemedToken[][]) =>
@@ -72,9 +76,17 @@ const addKeysToTokens = (lines: ThemedToken[][]) =>
   }));
 
 const TokenSpan = ({ token }: { token: ThemedToken }) => {
+  const { htmlStyle } = token;
+  const baseColor = htmlStyle?.color ?? token.color;
+  const baseBg = htmlStyle?.["background-color"] ?? token.bgColor;
+  const darkColor = htmlStyle?.["--shiki-dark"] ?? baseColor;
+  const darkBg = htmlStyle?.["--shiki-dark-bg"] ?? baseBg;
+
   const tokenStyle: ShikiTokenStyle = {
-    "--shiki-token-bg": token.bgColor,
-    "--shiki-token-color": token.color,
+    "--shiki-dark": darkColor,
+    "--shiki-dark-bg": darkBg ?? "transparent",
+    "--shiki-token-bg": baseBg,
+    "--shiki-token-color": baseColor,
     "--shiki-token-font-decoration": isUnderline(token.fontStyle)
       ? "underline"
       : "none",
@@ -153,6 +165,8 @@ const CodeBlockBody = memo(
     const shikiPreStyle: ShikiPreStyle = {
       "--shiki-pre-bg": tokenized.bg,
       "--shiki-pre-fg": tokenized.fg,
+      "--shiki-dark": "var(--foreground)",
+      "--shiki-dark-bg": "var(--card)",
     };
 
     return (
@@ -196,7 +210,7 @@ export const CodeBlockContainer = ({
 }: HTMLAttributes<HTMLDivElement> & { language: string }) => (
   <div
     className={cn(
-      "code-block-container group bg-background text-foreground relative w-full overflow-hidden border",
+      "code-block-container group bg-background text-foreground relative w-full max-w-full min-w-0 overflow-hidden rounded-lg border",
       className
     )}
     data-language={language}
@@ -212,7 +226,7 @@ export const CodeBlockHeader = ({
 }: HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "bg-muted/80 text-muted-foreground flex items-center justify-between border-b px-3 py-2 text-xs",
+      "bg-muted/80 text-muted-foreground flex min-w-0 items-center justify-between gap-2 border-b px-3 py-2 text-xs wrap-anywhere",
       className
     )}
     data-slot="code-block-header"
@@ -228,7 +242,7 @@ export const CodeBlockTitle = ({
   ...props
 }: HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn("flex items-center gap-2", className)}
+    className={cn("flex min-w-0 items-center gap-2", className)}
     data-slot="code-block-title"
     {...props}
   >
@@ -242,7 +256,10 @@ export const CodeBlockFilename = ({
   ...props
 }: HTMLAttributes<HTMLSpanElement>) => (
   <span
-    className={cn("font-mono", className)}
+    className={cn(
+      "text-foreground min-w-0 truncate font-mono text-sm font-medium",
+      className
+    )}
     data-slot="code-block-filename"
     {...props}
   >
@@ -256,7 +273,7 @@ export const CodeBlockActions = ({
   ...props
 }: HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn("flex items-center gap-2", className)}
+    className={cn("flex shrink-0 items-center gap-2", className)}
     data-slot="code-block-actions"
     {...props}
   >
@@ -407,6 +424,7 @@ export const CodeBlockCopyButton = ({
         void copyToClipboard();
       }}
       size="icon"
+      type="button"
       variant="ghost"
       {...props}
     >

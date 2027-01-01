@@ -24,12 +24,10 @@ const STATUS_META: Record<
 > = {
   "approval-requested": {
     icon: <ClockIcon aria-hidden="true" className="text-warning size-3.5" />,
-    label: "Awaiting Approval",
+    label: "Awaiting approval",
   },
   "approval-responded": {
-    icon: (
-      <CheckCircleIcon aria-hidden="true" className="text-info size-3.5" />
-    ),
+    icon: <CheckCircleIcon aria-hidden="true" className="text-info size-3.5" />,
     label: "Responded",
   },
   "input-available": {
@@ -74,9 +72,7 @@ export function CallChip({
     if (isActive) {
       const startedAt = performance.now();
       interval = window.setInterval(() => {
-        setElapsedSeconds(
-          Math.floor((performance.now() - startedAt) / 1000)
-        );
+        setElapsedSeconds(Math.floor((performance.now() - startedAt) / 1000));
       }, 1000);
     }
 

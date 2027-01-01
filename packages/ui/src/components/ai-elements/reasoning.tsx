@@ -98,10 +98,20 @@ export const Reasoning = memo(
     });
 
     const [duration, setDuration] = useState<number | undefined>(durationProp);
+    const [syncedDurationProp, setSyncedDurationProp] = useState(durationProp);
+
+    if (durationProp !== syncedDurationProp) {
+      setSyncedDurationProp(durationProp);
+
+      if (durationProp !== undefined) {
+        setDuration(durationProp);
+      }
+    }
 
     const hasEverStreamedRef = useRef(isStreaming);
     const [hasAutoClosed, setHasAutoClosed] = useState(false);
     const startTimeRef = useRef<number | null>(null);
+    const accumulatedMsRef = useRef((durationProp ?? 0) * MS_IN_S);
 
     useEffect(() => {
       if (isStreaming) {
@@ -109,7 +119,8 @@ export const Reasoning = memo(
 
         startTimeRef.current ??= Date.now();
       } else if (startTimeRef.current !== null) {
-        setDuration(Math.ceil((Date.now() - startTimeRef.current) / MS_IN_S));
+        accumulatedMsRef.current += Date.now() - startTimeRef.current;
+        setDuration(Math.ceil(accumulatedMsRef.current / MS_IN_S));
         startTimeRef.current = null;
       }
     }, [isStreaming]);
@@ -182,14 +193,22 @@ export type ReasoningTriggerProps = ComponentProps<
 
 const defaultGetThinkingMessage = (isStreaming: boolean, duration?: number) => {
   if (isStreaming || duration === 0) {
-    return <Shimmer duration={1}>Thinking...</Shimmer>;
+    return (
+      <Shimmer as="span" duration={1}>
+        Thinking...
+      </Shimmer>
+    );
   }
 
   if (duration === undefined) {
-    return <p>Thought for a few seconds</p>;
+    return <span>Thought for a few seconds</span>;
   }
 
-  return <p>Thought for {duration} seconds</p>;
+  return (
+    <span>
+      Thought for {duration} {duration === 1 ? "second" : "seconds"}
+    </span>
+  );
 };
 
 export const ReasoningTrigger = memo(
@@ -203,18 +222,19 @@ export const ReasoningTrigger = memo(
 
     return (
       <CollapsibleTrigger
-        className={cn("flex w-full items-center", className)}
+        className={cn("flex w-full items-center text-left", className)}
         data-slot="reasoning-trigger"
+        type="button"
         variant="reasoning"
         {...props}
       >
         {children ?? (
           <>
-            <BrainIcon className="size-4" />
+            <BrainIcon className="size-4 shrink-0" />
             {getThinkingMessage(isStreaming, duration)}
             <ChevronDownIcon
               className={cn(
-                "size-4 transition-transform",
+                "ml-auto size-4 shrink-0 transition-transform",
                 isOpen ? "rotate-180" : "rotate-0"
               )}
             />

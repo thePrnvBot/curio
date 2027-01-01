@@ -20,9 +20,9 @@ const collapsibleTriggerVariants = cva("", {
   variants: {
     variant: {
       default: "",
-      tool: "hover:bg-muted/40 gap-2 px-3 py-2 transition-colors",
+      tool: "focus-visible:ring-ring/40 hover:bg-muted/40 gap-2 px-3 py-2 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset",
       reasoning:
-        "text-muted-foreground hover:text-foreground gap-2 text-sm transition-colors",
+        "text-muted-foreground focus-visible:ring-ring/40 hover:text-foreground gap-2 rounded-md text-base font-medium transition-colors outline-none focus-visible:ring-2",
     },
   },
   defaultVariants: {
@@ -34,8 +34,8 @@ const collapsibleContentVariants = cva("", {
   variants: {
     variant: {
       default: "",
-      tool: "text-popover-foreground border-border/70 space-y-3 border-t p-3 outline-none",
-      reasoning: "text-muted-foreground text-sm outline-none",
+      tool: "text-popover-foreground border-border/70 space-y-3 border-t p-3 text-sm outline-none",
+      reasoning: "text-muted-foreground text-base outline-none",
     },
   },
   defaultVariants: {
@@ -47,8 +47,7 @@ function Collapsible({
   className,
   variant = "default",
   ...props
-}: CollapsiblePrimitive.Root.Props &
-  VariantProps<typeof collapsibleVariants>) {
+}: CollapsiblePrimitive.Root.Props & VariantProps<typeof collapsibleVariants>) {
   return (
     <CollapsiblePrimitive.Root
       className={cn(collapsibleVariants({ variant }), className)}

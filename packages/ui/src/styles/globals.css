@@ -3,8 +3,11 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
+@import "@fontsource/roboto-mono/400.css";
+@import "@fontsource/roboto-mono/500.css";
 @source "../../../apps/**/*.{ts,tsx}";
 @source "../**/*.{ts,tsx}";
+@source "../../node_modules/streamdown/dist";
 
 /*
  * This sheet builds both the design system and the Curio app's utility
@@ -25,103 +28,62 @@
  * ------------------------------------------------------------------------- */
 
 /*
- * Curio design tokens
- * -------------------
- * Warm, paper-like neutrals (Conductor) with a precise, monochrome action
- * layer and Geist typography (Vercel). Teal is reserved for meaning:
- * progress, completion, and live activity.
+ * Curio design tokens — After Hours
+ * ---------------------------------
+ * A late-night studio on neutral ink: deep evergreen canvas, warm panel
+ * surfaces, mint actions with dark labels, and warm illustrated light.
  */
 :root {
-  --background: oklch(0.976 0.006 150);
-  --foreground: oklch(0.27 0.012 160);
-  --card: oklch(0.993 0.003 150);
-  --card-foreground: oklch(0.27 0.012 160);
-  --popover: oklch(0.996 0.002 150);
-  --popover-foreground: oklch(0.27 0.012 160);
-  --primary: oklch(0.285 0.014 160);
-  --primary-foreground: oklch(0.985 0.005 150);
-  --secondary: oklch(0.948 0.008 150);
-  --secondary-foreground: oklch(0.27 0.012 160);
-  --muted: oklch(0.952 0.007 150);
-  /* Secondary copy sits at 0.485 so 13px labels clear WCAG AA (4.5:1)
-   * on the paper background instead of landing just under it. */
-  --muted-foreground: oklch(0.485 0.014 155);
-  --accent: oklch(0.946 0.008 150);
-  --accent-foreground: oklch(0.24 0.012 160);
-  --destructive: oklch(0.577 0.22 27.325);
-  --destructive-foreground: oklch(0.985 0.005 150);
-  --success: oklch(0.53 0.12 160);
-  --warning: oklch(0.67 0.15 78);
-  --info: oklch(0.58 0.14 242);
-  --brand: oklch(0.52 0.11 160);
-  --brand-foreground: oklch(0.985 0.008 160);
-  --border: oklch(0.912 0.008 150);
-  --input: oklch(0.912 0.008 150);
-  --ring: oklch(0.56 0.08 160);
-  --chart-1: oklch(0.86 0.09 160);
-  --chart-2: oklch(0.74 0.11 160);
-  --chart-3: oklch(0.63 0.12 160);
-  --chart-4: oklch(0.52 0.11 160);
-  --chart-5: oklch(0.43 0.09 160);
-  /* 10px base: controls land on 8px, cards on 14px, overlays on 18px. */
-  --radius: 0.625rem;
-  --sidebar: oklch(0.963 0.006 150);
-  --sidebar-foreground: oklch(0.27 0.012 160);
-  --sidebar-primary: oklch(0.285 0.014 160);
-  --sidebar-primary-foreground: oklch(0.985 0.005 150);
-  --sidebar-accent: oklch(0.938 0.008 150);
-  --sidebar-accent-foreground: oklch(0.24 0.012 160);
-  --sidebar-border: oklch(0.912 0.008 150);
-  --sidebar-ring: oklch(0.56 0.08 160);
+  --background: #0a100f;
+  --foreground: #f0f2e9;
+  --card: #111a17;
+  --card-foreground: #f0f2e9;
+  --popover: #141f1b;
+  --popover-foreground: #f0f2e9;
+  --primary: #89e9b4;
+  --primary-foreground: #07130e;
+  --secondary: #18231f;
+  --secondary-foreground: #f0f2e9;
+  --muted: #15201c;
+  --muted-foreground: #a9b6ad;
+  --accent: #1b2a23;
+  --accent-foreground: #f0f2e9;
+  --destructive: #f08a74;
+  --destructive-foreground: #1b0f0b;
+  --success: #5fd8a6;
+  --warning: #f3c477;
+  --info: #8fd0c2;
+  --brand: #89e9b4;
+  --brand-foreground: #07130e;
+  --border: rgb(240 242 234 / 10%);
+  --input: rgb(240 242 234 / 16%);
+  --ring: #89e9b4;
+  --chart-1: #89e9b4;
+  --chart-2: #5fd8a6;
+  --chart-3: #f3c477;
+  --chart-4: #f49b70;
+  --chart-5: #a9b6ad;
+  --radius: 0.875rem;
+  --sidebar: #0c1411;
+  --sidebar-foreground: #e8ede5;
+  --sidebar-primary: #89e9b4;
+  --sidebar-primary-foreground: #07130e;
+  --sidebar-accent: #18231f;
+  --sidebar-accent-foreground: #f0f2e9;
+  --sidebar-border: rgb(240 242 234 / 10%);
+  --sidebar-ring: #89e9b4;
+  color-scheme: dark;
 }
 
 .dark {
-  /* Layered near-black instead of a pure-black canvas: the page, the panels
-   * and the raised surfaces stay distinguishable without glowing. */
-  --background: oklch(0.105 0.004 160);
-  --foreground: oklch(0.93 0.006 150);
-  --card: oklch(0.163 0.005 160);
-  --card-foreground: oklch(0.93 0.006 150);
-  --popover: oklch(0.187 0.006 160);
-  --popover-foreground: oklch(0.93 0.006 150);
-  --primary: oklch(0.93 0.006 150);
-  --primary-foreground: oklch(0.08 0.004 160);
-  --secondary: oklch(0.205 0.006 160);
-  --secondary-foreground: oklch(0.93 0.006 150);
-  --muted: oklch(0.205 0.006 160);
-  --muted-foreground: oklch(0.72 0.01 150);
-  --accent: oklch(0.225 0.007 160);
-  --accent-foreground: oklch(0.95 0.005 150);
-  --destructive: oklch(0.7 0.18 22);
-  --destructive-foreground: oklch(0.08 0.004 160);
-  --success: oklch(0.76 0.12 160);
-  --warning: oklch(0.78 0.14 78);
-  --info: oklch(0.74 0.13 235);
-  --brand: oklch(0.78 0.13 160);
-  --brand-foreground: oklch(0.08 0.02 160);
-  --border: oklch(1 0 0 / 9%);
-  --input: oklch(1 0 0 / 13%);
-  --ring: oklch(0.72 0.09 160);
-  --chart-1: oklch(0.86 0.09 160);
-  --chart-2: oklch(0.78 0.13 160);
-  --chart-3: oklch(0.68 0.12 160);
-  --chart-4: oklch(0.58 0.11 160);
-  --chart-5: oklch(0.48 0.09 160);
-  --sidebar: oklch(0.125 0.004 160);
-  --sidebar-foreground: oklch(0.93 0.006 150);
-  --sidebar-primary: oklch(0.93 0.006 150);
-  --sidebar-primary-foreground: oklch(0.08 0.004 160);
-  --sidebar-accent: oklch(0.195 0.006 160);
-  --sidebar-accent-foreground: oklch(0.95 0.005 150);
-  --sidebar-border: oklch(1 0 0 / 9%);
-  --sidebar-ring: oklch(0.72 0.09 160);
+  color-scheme: dark;
 }
 
 @theme inline {
   --font-sans: "Geist Variable", sans-serif;
   --font-mono:
-    "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco,
-    Consolas, "Liberation Mono", "Courier New", monospace;
+    "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", "Courier New", monospace;
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -160,13 +122,13 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
-  --radius-4xl: calc(var(--radius) + 16px);
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+  --radius-3xl: 1.5rem;
+  --radius-4xl: 1.75rem;
 }
 
 @layer base {
@@ -185,9 +147,29 @@
     font-size: 15px;
     line-height: 1.65;
     overscroll-behavior: none;
+    background-image:
+      radial-gradient(
+        1100px 720px at 84% -18%,
+        rgb(244 155 112 / 12%),
+        transparent 58%
+      ),
+      radial-gradient(
+        1050px 780px at -8% 112%,
+        rgb(137 233 180 / 10%),
+        transparent 62%
+      );
+    background-attachment: fixed;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-weight: 500;
+    letter-spacing: -0.02em;
   }
   ::selection {
-    background: color-mix(in oklab, var(--brand) 22%, transparent);
+    background: color-mix(in oklab, var(--brand) 28%, transparent);
+    color: var(--foreground);
   }
   :focus-visible {
     outline-color: var(--ring);
@@ -215,25 +197,25 @@
 @layer components {
   /* One shared page frame: Courses, Settings and every future page. */
   .page-container {
-    @apply mx-auto w-full max-w-5xl flex-1 px-4 pt-8 pb-20 sm:px-6 sm:pt-10 sm:pb-24;
+    @apply mx-auto w-full max-w-6xl flex-1 px-4 pt-8 pb-20 sm:px-6 sm:pt-10 sm:pb-24;
   }
   .page-container-narrow {
     @apply mx-auto w-full max-w-4xl flex-1 px-4 pt-8 pb-20 sm:px-6 sm:pt-10 sm:pb-24;
   }
   .page-title {
-    @apply text-[24px] leading-[1.2] font-semibold text-balance sm:text-[28px];
+    @apply text-[30px] leading-[1.08] font-medium tracking-[-0.03em] text-balance sm:text-[38px];
   }
   .page-description {
-    @apply text-muted-foreground mt-2 max-w-xl text-sm leading-6 text-pretty;
+    @apply text-muted-foreground mt-2.5 max-w-xl text-sm leading-6 text-pretty;
   }
   .section-label {
-    @apply text-muted-foreground text-xs font-medium tracking-[0.04em] uppercase;
+    @apply text-muted-foreground text-xs font-medium;
   }
   .surface-card {
-    @apply bg-card border-border/80 rounded-xl border shadow-xs shadow-black/[0.02] dark:shadow-none;
+    @apply bg-card border-border rounded-2xl border shadow-[inset_0_1px_0_rgb(255_255_255_/_0.045)];
   }
   .hairline {
-    @apply border-border/80 border-t;
+    @apply border-border border-t;
   }
 }
 
@@ -322,6 +304,264 @@
  */
 .cn-toast {
   @apply font-sans;
+  overflow-wrap: anywhere;
+}
+
+:root body [data-sonner-toaster] {
+  --success-bg: color-mix(in oklab, var(--success) 16%, var(--popover));
+  --success-border: color-mix(in oklab, var(--success) 40%, transparent);
+  --success-text: var(--foreground);
+  --error-bg: color-mix(in oklab, var(--destructive) 16%, var(--popover));
+  --error-border: color-mix(in oklab, var(--destructive) 40%, transparent);
+  --error-text: var(--foreground);
+  --warning-bg: color-mix(in oklab, var(--warning) 16%, var(--popover));
+  --warning-border: color-mix(in oklab, var(--warning) 40%, transparent);
+  --warning-text: var(--foreground);
+  --info-bg: color-mix(in oklab, var(--info) 16%, var(--popover));
+  --info-border: color-mix(in oklab, var(--info) 40%, transparent);
+  --info-text: var(--foreground);
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"]) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"]) > * {
+  margin-block: 0;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  > :is([data-streamdown="code-block"], [data-slot="table"]) {
+  margin-block: 1rem;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  > :first-child {
+  margin-top: 0;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  > :last-child {
+  margin-bottom: 0;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(h1, h2, h3, h4, h5, h6) {
+  margin: 1.25rem 0 0.5rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(h1) {
+  font-size: 1.75rem;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(h2) {
+  font-size: 1.5rem;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(h3) {
+  font-size: 1.25rem;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(h4) {
+  font-size: 1.125rem;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(h5, h6) {
+  font-size: 1rem;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"]) :where(p) {
+  margin: 0 0 0.85rem;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(p):last-child {
+  margin-bottom: 0;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(ul, ol) {
+  margin: 0.75rem 0;
+  padding-left: 1.35rem;
+  list-style-position: outside;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(ul) {
+  list-style-type: disc;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(ol) {
+  list-style-type: decimal;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(li) {
+  margin: 0.3rem 0;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(li)::marker {
+  color: var(--muted-foreground);
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(li > p) {
+  margin: 0.25rem 0;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(li > ul, li > ol) {
+  margin: 0.25rem 0;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(a:not([data-github-repo])) {
+  color: var(--primary);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(a:not([data-github-repo]):hover) {
+  text-decoration-thickness: 2px;
+}
+
+[data-streamdown="code-block-body"] pre {
+  background-color: var(--shiki-dark-bg, var(--sdm-bg, transparent));
+  color: var(--shiki-dark, var(--sdm-fg, inherit));
+}
+
+[data-streamdown="code-block-body"] pre code span {
+  color: var(--shiki-dark, var(--sdm-c, inherit));
+  background-color: var(--shiki-dark-bg, var(--sdm-tbg, transparent));
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(strong) {
+  font-weight: 600;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(blockquote) {
+  margin: 0.9rem 0;
+  padding: 0.1rem 0 0.1rem 0.9rem;
+  border-left: 2px solid color-mix(in oklab, var(--brand) 55%, transparent);
+  color: var(--muted-foreground);
+  font-style: normal;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(blockquote > :last-child) {
+  margin-bottom: 0;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(hr) {
+  margin: 1.25rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(:not(pre) > code) {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  padding: 0.12em 0.35em;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(pre) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(pre code) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+  overflow-wrap: normal;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(table) {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(th, td) {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(th) {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(img, video) {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.75rem;
+}
+
+:is([data-slot="message-response"], [data-slot="reasoning-content"])
+  :where(figcaption) {
+  margin-top: 0.4rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+[data-slot="table-window"] table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+[data-slot="table-window"] :where(th, td) {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+[data-slot="table-window"] th {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 @utility course-card-dots {
@@ -334,19 +574,23 @@
 }
 
 @utility course-card-glow {
-  background-image: radial-gradient(
-    ellipse at 24% 8%,
-    color-mix(in oklab, var(--foreground) 8%, transparent),
-    transparent 58%
-  );
+  background-image:
+    radial-gradient(ellipse at 78% 4%, rgb(244 155 112 / 18%), transparent 56%),
+    radial-gradient(
+      ellipse at 20% 110%,
+      rgb(137 233 180 / 10%),
+      transparent 60%
+    );
 }
 
 @utility course-card-glow-active {
-  background-image: radial-gradient(
-    ellipse at 24% 8%,
-    color-mix(in oklab, var(--brand) 22%, transparent),
-    transparent 58%
-  );
+  background-image:
+    radial-gradient(ellipse at 78% 4%, rgb(244 155 112 / 26%), transparent 56%),
+    radial-gradient(
+      ellipse at 20% 110%,
+      rgb(137 233 180 / 24%),
+      transparent 60%
+    );
 }
 
 @utility artifact-frame-height {
@@ -521,6 +765,7 @@
 .call-chip {
   position: relative;
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   overflow: hidden;
   border-radius: 9999px;
@@ -606,6 +851,7 @@
   border: 1px solid var(--border);
   background: color-mix(in oklab, var(--muted) 30%, transparent);
   padding: 0.375rem 0.625rem;
+  font-size: 0.875rem;
 }
 
 .source-stack-summary::-webkit-details-marker {
@@ -614,6 +860,11 @@
 
 .source-stack-summary:hover {
   background: color-mix(in oklab, var(--muted) 55%, transparent);
+}
+
+.source-stack-summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .source-stack-stack {
@@ -631,7 +882,7 @@
   border: 1px solid var(--border);
   background: var(--card);
   color: var(--foreground);
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   font-weight: 600;
   line-height: 1;
 }
@@ -673,6 +924,7 @@
   min-width: 0;
   flex-direction: column;
   gap: 0.125rem;
+  overflow-wrap: anywhere;
 }
 
 .source-stack-link {
@@ -685,6 +937,12 @@
 
 .source-stack-link:hover {
   text-decoration: underline;
+}
+
+.source-stack-link:focus-visible {
+  border-radius: 0.25rem;
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 @keyframes source-stack-in {
@@ -743,14 +1001,16 @@
 .chapter-rail-step {
   display: flex;
   width: 100%;
+  min-height: 1.75rem;
   align-items: center;
   justify-content: center;
   gap: 0.375rem;
   border-radius: 0.375rem;
   padding: 0.125rem 0.25rem;
   color: var(--muted-foreground);
-  font-size: 0.75rem;
-  line-height: 1rem;
+  cursor: pointer;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
   font-weight: 500;
   transition:
     color 150ms ease,
@@ -760,6 +1020,12 @@
 .chapter-rail-step:hover {
   color: var(--foreground);
   background: color-mix(in oklab, var(--muted) 65%, transparent);
+}
+
+.chapter-rail-step:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  color: var(--foreground);
 }
 
 .chapter-rail-step[aria-current="step"] {
@@ -786,12 +1052,16 @@
 .chapter-rail-preview {
   position: absolute;
   bottom: calc(100% + 0.5rem);
-  left: 50%;
+  left: clamp(
+    0px,
+    calc(var(--preview-center, 50%) - 8rem),
+    calc(100% - min(16rem, 100%))
+  );
   z-index: 20;
-  width: max-content;
-  max-width: 16rem;
+  width: min(16rem, 100%);
   border-radius: 0.5rem;
   border: 1px solid var(--border);
+  overflow-wrap: anywhere;
   background: var(--card);
   color: var(--foreground);
   padding: 0.5rem 0.625rem;
@@ -803,13 +1073,19 @@
   transition:
     opacity 150ms ease,
     translate 150ms ease;
-  translate: -50% 4px;
+  translate: 0 4px;
 }
 
-.chapter-rail-item:hover .chapter-rail-preview,
-.chapter-rail-item:focus-within .chapter-rail-preview {
+.chapter-rail-preview[data-visible="true"] {
   opacity: 1;
-  translate: -50% 0;
+  translate: 0 0;
+}
+
+.chapter-rail-step-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (max-width: 639px) {
@@ -819,11 +1095,17 @@
 }
 
 .flip-card {
+  position: relative;
+  height: 18rem;
+  min-width: 0;
   perspective: 1000px;
 }
 
 .flip-card-inner {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  min-width: 0;
   transform-style: preserve-3d;
   transition: transform 550ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -834,12 +1116,50 @@
 
 .flip-card-face {
   grid-area: 1 / 1;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
 
 .flip-card-back {
   transform: rotateY(180deg);
+}
+
+.flip-card-content {
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 0%;
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.flip-card-content :where(img, video, iframe, canvas, svg) {
+  max-width: 100%;
+  height: auto;
+}
+
+.flip-card-content :where(pre) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.flip-card-content :where(table) {
+  width: 100%;
+  max-width: 100%;
+  border-collapse: collapse;
+}
+
+.flip-card-content :where(th, td) {
+  overflow-wrap: anywhere;
+}
+
+.flip-card-content :where(p, li, a, code) {
+  overflow-wrap: anywhere;
 }
 
 @media (prefers-reduced-motion: reduce) {
