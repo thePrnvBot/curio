@@ -1,39 +1,21 @@
 /**
- * Serializes synthesis work inside the worker with foreground priority.
+ * Serializes synthesis work inside the worker.
  *
  * ONNX sessions (especially WebGPU) are not meant to run overlapping
  * `generate()` calls: they share one model execution context and interleaving
- * requests causes thrash and dropped throughput. The worker therefore runs one
- * request at a time, but a queued background prefetch yields to a line the
- * learner is waiting to hear. Running inference cannot be preempted, so the
- * priority only reorders what has not started yet.
+ * requests causes thrash and dropped throughput.
  */
-
-export type VoiceRequestPriority = "foreground" | "background";
-
-export interface QueuedVoiceTask {
-  readonly priority: VoiceRequestPriority;
-  readonly run: () => Promise<void>;
-}
-
 export class VoiceTaskQueue {
-  private readonly foreground: QueuedVoiceTask[] = [];
-  private readonly background: QueuedVoiceTask[] = [];
+  private readonly tasks: (() => Promise<void>)[] = [];
   private draining = false;
 
-  enqueue(priority: VoiceRequestPriority, run: () => Promise<void>) {
-    const queue = priority === "foreground" ? this.foreground : this.background;
-    queue.push({ priority, run });
+  enqueue(run: () => Promise<void>) {
+    this.tasks.push(run);
     void this.drain();
   }
 
-  /** Visible for tests: requests still waiting to start. */
-  get pendingCount() {
-    return this.foreground.length + this.background.length;
-  }
-
   private nextTask() {
-    return this.foreground.shift() ?? this.background.shift();
+    return this.tasks.shift();
   }
 
   private async drain() {
@@ -49,7 +31,7 @@ export class VoiceTaskQueue {
       while (task !== undefined) {
         try {
           // oxlint-disable-next-line no-await-in-loop -- the queue processes tasks strictly one at a time
-          await task.run();
+          await task();
         } catch (error: unknown) {
           console.warn("Voice synthesis task failed", error);
         }

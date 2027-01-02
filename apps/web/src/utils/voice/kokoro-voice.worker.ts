@@ -1,63 +1,78 @@
 /// <reference lib="webworker" />
-import { env } from "@huggingface/transformers";
-import { KokoroTTS } from "kokoro-js";
-import type { GenerateOptions } from "kokoro-js";
+import {
+  AutoTokenizer,
+  env,
+  StyleTextToSpeech2Model,
+  Tensor,
+} from "@huggingface/transformers";
+import type {
+  PreTrainedTokenizer,
+  StyleTextToSpeech2Model as StyleTextToSpeech2ModelType,
+} from "@huggingface/transformers";
+import ortWasmModuleUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
+import ortWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import { z } from "zod";
 
+import { phonemizeKokoroText } from "./kokoro-phonemize";
+import { loadKokoroVoiceData } from "./kokoro-voice-data";
 import { inspectAudioSamples } from "./voice-audio-probe";
 import type { VoiceGpuPreference } from "./voice-cache";
 import { KOKORO_VOICE_CATALOG } from "./voice-catalog";
+import type { VoiceEnginePlan } from "./voice-engine-plan";
 import { ModelLoadProgressTracker } from "./voice-model-progress";
+import type { ModelProgressEvent } from "./voice-model-progress";
 import { narrationLog } from "./voice-playback";
 import { VoiceTaskQueue } from "./voice-synthesis-queue";
 import { encodeWavPcm16 } from "./voice-wav";
 import type {
+  VoiceWorkerFailureStage,
   VoiceWorkerRequest,
   VoiceWorkerResponse,
 } from "./voice-worker-protocol";
 
-const WEBGPU_MODEL_ID = "DevAmarnadhCG/Kokoro-82M-v1.0-ONNX-webgpu";
-const WASM_MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
+const SAMPLE_RATE = 24_000;
+const STYLE_DIM = 256;
+const MAX_STYLE_TOKENS = 509;
 
-interface EnginePlan {
-  readonly device: "webgpu" | "wasm";
-  readonly dtype: "fp32" | "q8";
-}
-
-function modelIdForPlan(plan: EnginePlan) {
-  return plan.device === "webgpu" ? WEBGPU_MODEL_ID : WASM_MODEL_ID;
-}
-
-const ENGINE_PLAN: readonly EnginePlan[] = [
-  { device: "webgpu", dtype: "fp32" },
-  { device: "wasm", dtype: "q8" },
-];
-
-const rejectedPlanIndexes = new Set<number>();
-
-const synthesisQueue = new VoiceTaskQueue();
-const modelProgressTracker = new ModelLoadProgressTracker();
+const WARMUP_TEXT =
+  "Narration is ready, and this short warm-up prepares the voice engine before the lesson begins.";
 
 const WASM_THREAD_CAP = 4;
 
-interface OnnxWasmEnvironment {
-  numThreads?: number;
-  proxy?: boolean;
-  simd?: boolean | "fixed" | "relaxed";
-}
+const KOKORO_LSTM_NODE_NAMES = [
+  "/encoder/text_encoder/lstm/LSTM",
+  "/encoder/predictor/text_encoder/lstms.0/LSTM",
+  "/encoder/predictor/text_encoder/lstms.2/LSTM",
+  "/encoder/predictor/text_encoder/lstms.4/LSTM",
+  "/encoder/predictor/lstm/LSTM",
+  "/encoder/shared/LSTM",
+] as const;
 
-function configureWasmBackend() {
-  const onnxBackend = z
-    .looseObject({ wasm: z.looseObject({}).optional() })
-    .safeParse(env.backends.onnx);
+const tensorSchema = z.custom<Tensor>((value) => value instanceof Tensor);
+const tokenizerOutputSchema = z.object({ input_ids: tensorSchema });
+const synthesisOutputSchema = z.object({ waveform: tensorSchema });
 
-  if (!onnxBackend.success || onnxBackend.data.wasm === undefined) {
+function configureOnnxRuntimePaths() {
+  const { wasm } = env.backends.onnx;
+
+  if (wasm === undefined) {
     return;
   }
 
-  const wasm: OnnxWasmEnvironment = onnxBackend.data.wasm;
-  const isolated = crossOriginIsolated;
+  wasm.wasmPaths = {
+    mjs: new URL(ortWasmModuleUrl, self.location.href).href,
+    wasm: new URL(ortWasmUrl, self.location.href).href,
+  };
+}
 
+function configureWasmBackend() {
+  const liveWasm = env.backends.onnx.wasm;
+
+  if (liveWasm === undefined) {
+    return;
+  }
+
+  const isolated = crossOriginIsolated;
   const sharedMemoryAvailable = typeof SharedArrayBuffer !== "undefined";
 
   const cores =
@@ -68,9 +83,9 @@ function configureWasmBackend() {
       ? Math.max(1, Math.min(WASM_THREAD_CAP, cores - 1))
       : 1;
 
-  wasm.numThreads = threads;
-  wasm.proxy = false;
-  wasm.simd = true;
+  liveWasm.numThreads = threads;
+  liveWasm.proxy = false;
+
   narrationLog(
     "wasm backend:",
     `threads=${threads}`,
@@ -80,14 +95,25 @@ function configureWasmBackend() {
   );
 }
 
+configureOnnxRuntimePaths();
+
 configureWasmBackend();
 
 interface LoadedEngine {
-  readonly plan: EnginePlan;
-  readonly tts: KokoroTTS;
+  readonly device?: GPUDevice;
+  readonly model: StyleTextToSpeech2ModelType;
+  readonly plan: VoiceEnginePlan;
+  readonly tokenizer: PreTrainedTokenizer;
 }
 
-let engineLoad: Promise<LoadedEngine> | null = null;
+const synthesisQueue = new VoiceTaskQueue();
+const modelProgressTracker = new ModelLoadProgressTracker();
+
+let configuredPlan: VoiceEnginePlan | null = null;
+let gpuPreference: VoiceGpuPreference = "high-performance";
+let readyEngine: LoadedEngine | null = null;
+let warmupPromise: Promise<LoadedEngine> | null = null;
+let engineFailureReported = false;
 
 let progressPercent = -1;
 
@@ -105,6 +131,22 @@ function postModelProgress(percent: number, force = false) {
   } satisfies VoiceWorkerResponse);
 }
 
+function reportEngineFailure(stage: VoiceWorkerFailureStage, message: string) {
+  if (engineFailureReported) {
+    return;
+  }
+
+  engineFailureReported = true;
+  readyEngine = null;
+  warmupPromise = null;
+  narrationLog(`Kokoro engine failed (${stage}):`, message);
+  postMessage({
+    message,
+    stage,
+    type: "engine-failed",
+  } satisfies VoiceWorkerResponse);
+}
+
 function isWebGpuAvailable() {
   try {
     return typeof navigator !== "undefined" && navigator.gpu !== undefined;
@@ -112,8 +154,6 @@ function isWebGpuAvailable() {
     return false;
   }
 }
-
-let gpuPreference: VoiceGpuPreference = "high-performance";
 
 interface AdapterInfoLike {
   readonly architecture?: string;
@@ -137,15 +177,6 @@ async function requestSelectedAdapter() {
   return await gpu.requestAdapter(options);
 }
 
-function bindAdapterToOnnxRuntime(adapter: GPUAdapter) {
-  // SAFETY: the ONNX backend environment is a mutable configuration object exposed by transformers.js.
-  const onnxBackend = env.backends.onnx as {
-    webgpu?: { adapter?: GPUAdapter };
-  };
-
-  onnxBackend.webgpu = { ...onnxBackend.webgpu, adapter };
-}
-
 function logSelectedAdapter(adapter: GPUAdapter) {
   const adapterWithInfo: GPUAdapter & { readonly info?: AdapterInfoLike } =
     adapter;
@@ -161,271 +192,404 @@ function logSelectedAdapter(adapter: GPUAdapter) {
   );
 }
 
-async function loadEnginePlan(plan: EnginePlan) {
-  const modelId = modelIdForPlan(plan);
-  narrationLog(`loading Kokoro model (${plan.device} ${plan.dtype})`, modelId);
+async function createWebGpuDevice() {
+  const adapter = await requestSelectedAdapter();
+
+  if (adapter === null) {
+    throw new Error("No WebGPU adapter for the selected GPU preference");
+  }
+
+  logSelectedAdapter(adapter);
+
+  return await adapter.requestDevice();
+}
+
+function reportModelProgress(progress: ModelProgressEvent) {
+  const aggregated = modelProgressTracker.report(progress);
+
+  if (aggregated !== null) {
+    postModelProgress(aggregated);
+  }
+}
+
+async function loadEngine(plan: VoiceEnginePlan) {
+  narrationLog(
+    `loading Kokoro model (${plan.device} ${plan.dtype})`,
+    plan.modelId,
+    `@${plan.revision.slice(0, 8)}`
+  );
   modelProgressTracker.reset();
   postModelProgress(0, true);
 
-  if (plan.device === "webgpu") {
-    const adapter = await requestSelectedAdapter();
+  let device: GPUDevice | undefined;
 
-    if (adapter === null) {
-      throw new Error("No WebGPU adapter for the selected GPU preference");
+  if (plan.device === "webgpu") {
+    if (!isWebGpuAvailable()) {
+      throw new Error("WebGPU is unavailable in this worker");
     }
 
-    bindAdapterToOnnxRuntime(adapter);
-    logSelectedAdapter(adapter);
+    device = await createWebGpuDevice();
   }
 
   const loadStartedAt = performance.now();
 
-  const pendingLoad = KokoroTTS.from_pretrained(modelId, {
-    progress_callback: (progress: {
-      file?: string;
-      loaded?: number;
-      progress?: number;
-      status?: string;
-      total?: number;
-    }) => {
-      const aggregated = modelProgressTracker.report(progress);
+  const sessionOptions =
+    device === undefined
+      ? undefined
+      : {
+          executionProviders: [
+            {
+              device,
+              forceCpuNodeNames: [...KOKORO_LSTM_NODE_NAMES],
+              name: "webgpu" as const,
+            },
+          ],
+        };
 
-      if (aggregated !== null) {
-        postModelProgress(aggregated);
-      }
-    },
+  const modelOptions = {
     device: plan.device,
     dtype: plan.dtype,
-  });
+    progress_callback: reportModelProgress,
+    revision: plan.revision,
+  };
 
-  const tts = await pendingLoad;
+  const [model, tokenizer] = await Promise.all([
+    StyleTextToSpeech2Model.from_pretrained(
+      plan.modelId,
+      sessionOptions === undefined
+        ? modelOptions
+        : { ...modelOptions, session_options: sessionOptions }
+    ),
+    AutoTokenizer.from_pretrained(plan.modelId, {
+      progress_callback: reportModelProgress,
+      revision: plan.revision,
+    }),
+  ]);
+
+  const styleModelSchema = z.custom<StyleTextToSpeech2ModelType>(
+    (value) => value instanceof StyleTextToSpeech2Model
+  );
+
+  const styleModel = styleModelSchema.parse(model);
+
   narrationLog(
-    "Kokoro model ready:",
+    "Kokoro model loaded:",
     `${plan.device} ${plan.dtype}`,
     `${Math.round(performance.now() - loadStartedAt)}ms`
   );
 
-  return tts;
+  const loadedEngine: LoadedEngine =
+    device === undefined
+      ? { model: styleModel, plan, tokenizer }
+      : { device, model: styleModel, plan, tokenizer };
+
+  return loadedEngine;
 }
 
-async function loadFirstAvailableEngine() {
-  let lastLoadFailure = new Error(
-    "No usable Kokoro engine (all plans rejected)"
-  );
+function attachDeviceLossWatch(device: GPUDevice) {
+  void (async () => {
+    const info = await device.lost;
+    const detail = info.message || info.reason || "unknown reason";
+    reportEngineFailure("device-lost", `WebGPU device lost: ${detail}`);
+  })();
 
-  // oxlint-disable-next-line no-await-in-loop
-  for (let planIndex = 0; planIndex < ENGINE_PLAN.length; planIndex += 1) {
-    if (rejectedPlanIndexes.has(planIndex)) {
-      continue;
-    }
-
-    const plan = ENGINE_PLAN[planIndex];
-
-    if (plan === undefined) {
-      continue;
-    }
-
-    if (
-      plan.device === "webgpu" &&
-      (gpuPreference === "wasm" || !isWebGpuAvailable())
-    ) {
-      rejectedPlanIndexes.add(planIndex);
-      narrationLog(
-        gpuPreference === "wasm"
-          ? "CPU-only narration selected; skipping WebGPU"
-          : "WebGPU unavailable in this worker; skipping to WASM"
-      );
-      continue;
-    }
-
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- plan attempts are inherently sequential (the fallback engine only downloads when needed)
-      const tts = await loadEnginePlan(plan);
-      postModelProgress(100, true);
-      postMessage({ type: "model-ready" } satisfies VoiceWorkerResponse);
-
-      return { plan: { ...plan }, tts };
-    } catch (loadError: unknown) {
-      rejectedPlanIndexes.add(planIndex);
-      lastLoadFailure =
-        loadError instanceof Error
-          ? loadError
-          : new Error("No usable Kokoro engine (all plans rejected)");
-      narrationLog(
-        `${plan.device} ${plan.dtype} engine failed:`,
-        loadError instanceof Error ? loadError.message : String(loadError)
-      );
-    }
-  }
-
-  throw lastLoadFailure;
+  device.addEventListener("uncapturederror", (event) => {
+    narrationLog("WebGPU uncaptured error:", event.error.message);
+  });
 }
 
-async function getEngine() {
-  if (engineLoad === null) {
-    const pendingLoad = loadFirstAvailableEngine();
-    engineLoad = pendingLoad;
-    void (async () => {
-      try {
-        await pendingLoad;
-      } catch (error: unknown) {
-        console.warn("Kokoro engine load failed", error);
-        engineLoad = null;
-      }
-    })();
-  }
+const SUPPORTED_KOKORO_VOICES = new Map<string, "a" | "b">();
 
-  return await engineLoad;
+for (const { languageCode, voiceId } of KOKORO_VOICE_CATALOG) {
+  if (languageCode === "en-us" || languageCode === "en-gb") {
+    SUPPORTED_KOKORO_VOICES.set(voiceId, languageCode === "en-gb" ? "b" : "a");
+  }
 }
 
-function rejectCurrentEngine(loadedEngine: LoadedEngine) {
-  const planIndex = ENGINE_PLAN.findIndex(
-    (plan) =>
-      plan.device === loadedEngine.plan.device &&
-      plan.dtype === loadedEngine.plan.dtype
-  );
+function resolveKokoroVoice(requestedVoiceId: string) {
+  const language = SUPPORTED_KOKORO_VOICES.get(requestedVoiceId);
 
-  if (planIndex !== -1) {
-    rejectedPlanIndexes.add(planIndex);
+  if (language === undefined) {
+    return { language: "a" as const, voiceId: "af_heart" };
   }
 
-  engineLoad = null;
+  return { language, voiceId: requestedVoiceId };
 }
 
-const KOKORO_VOICE_IDS = new Set(
-  KOKORO_VOICE_CATALOG.map((entry) => entry.voiceId)
-);
-
-const kokoroVoiceSchema = z.custom<NonNullable<GenerateOptions["voice"]>>(
-  (value) => {
-    const parsedVoiceId = z.string().safeParse(value);
-
-    return parsedVoiceId.success && KOKORO_VOICE_IDS.has(parsedVoiceId.data);
-  }
-);
-
-function resolveKokoroVoice(tts: KokoroTTS, requestedVoiceId: string) {
-  if (!Object.hasOwn(tts.voices, requestedVoiceId)) {
-    return "af_heart";
-  }
-
-  const parsedVoice = kokoroVoiceSchema.safeParse(requestedVoiceId);
-
-  return parsedVoice.success ? parsedVoice.data : "af_heart";
+interface SynthesisInput {
+  readonly speed: number;
+  readonly text: string;
+  readonly voiceId: string;
 }
 
 async function synthesizeOnEngine(
   loadedEngine: LoadedEngine,
-  request: VoiceWorkerRequest & { type: "synthesize" }
+  input: SynthesisInput
 ) {
-  const audio = await loadedEngine.tts.generate(request.text, {
-    speed: request.speed,
-    voice: resolveKokoroVoice(loadedEngine.tts, request.voiceId),
+  const voice = resolveKokoroVoice(input.voiceId);
+  const phonemes = await phonemizeKokoroText(input.text, voice.language);
+
+  const tokenized: unknown = loadedEngine.tokenizer(phonemes, {
+    truncation: true,
   });
 
-  return { audio: audio.audio, sampleRate: audio.sampling_rate };
-}
+  const { input_ids } = tokenizerOutputSchema.parse(tokenized);
 
-async function disposeEngine(loadedEngine: LoadedEngine) {
-  try {
-    await loadedEngine.tts.model.dispose();
-  } catch (disposeError: unknown) {
-    narrationLog(
-      "engine dispose failed:",
-      disposeError instanceof Error
-        ? disposeError.message
-        : String(disposeError)
+  const numTokens = Math.min(
+    Math.max((input_ids.dims.at(-1) ?? 2) - 2, 0),
+    MAX_STYLE_TOKENS
+  );
+
+  const voiceData = await loadKokoroVoiceData(voice.voiceId);
+  const offset = numTokens * STYLE_DIM;
+  const styleData = voiceData.slice(offset, offset + STYLE_DIM);
+
+  if (styleData.length !== STYLE_DIM) {
+    throw new Error(
+      `Kokoro voice ${voice.voiceId} has insufficient style data`
     );
   }
+
+  const rawOutput: unknown = await loadedEngine.model({
+    input_ids,
+    speed: new Tensor("float32", [input.speed], [1]),
+    style: new Tensor("float32", styleData, [1, STYLE_DIM]),
+  });
+
+  const { waveform } = synthesisOutputSchema.parse(rawOutput);
+  const waveformData = waveform.data;
+
+  if (!(waveformData instanceof Float32Array)) {
+    throw new TypeError("Kokoro returned unsupported waveform data");
+  }
+
+  return { audio: waveformData, sampleRate: SAMPLE_RATE };
 }
 
-async function renderRequest(
-  request: VoiceWorkerRequest & { type: "synthesize" }
+function formatProbeStats(
+  stats: ReturnType<typeof inspectAudioSamples>["stats"]
 ) {
-  let loadedEngine = await getEngine();
-  let synthesis = await synthesizeOnEngine(loadedEngine, request);
-  let probe = inspectAudioSamples(synthesis.audio);
+  return `min=${stats.min.toFixed(3)} max=${stats.max.toFixed(3)} rms=${stats.rms.toFixed(3)} tail=${stats.tailRms.toFixed(3)}`;
+}
 
-  if (loadedEngine.plan.device === "webgpu" && !probe.looksLikeSpeech) {
-    const failedStats = probe.stats;
-    narrationLog(
-      "WebGPU output failed the speech probe:",
-      `min=${failedStats.min.toFixed(3)}`,
-      `max=${failedStats.max.toFixed(3)}`,
-      `rms=${failedStats.rms.toFixed(3)}`,
-      "rebuilding on fallback engine"
-    );
-    rejectCurrentEngine(loadedEngine);
-    await disposeEngine(loadedEngine);
-    loadedEngine = await getEngine();
-    synthesis = await synthesizeOnEngine(loadedEngine, request);
-    probe = inspectAudioSamples(synthesis.audio);
+async function initializeAndWarm(voiceId: string, speed: number) {
+  const plan = configuredPlan;
+
+  if (plan === null) {
+    const error = new Error("Voice worker is not configured");
+    reportEngineFailure("load", error.message);
+    throw error;
   }
 
-  return {
-    ...synthesis,
-    device: loadedEngine.plan.device,
-    stats: probe.stats,
-  };
+  if (engineFailureReported) {
+    throw new Error("Kokoro engine is unavailable");
+  }
+
+  let phase: "load" | "warmup" = "load";
+
+  try {
+    const loadedEngine = await loadEngine(plan);
+    phase = "warmup";
+
+    if (loadedEngine.device !== undefined) {
+      attachDeviceLossWatch(loadedEngine.device);
+    }
+
+    const warmupStartedAt = performance.now();
+
+    const synthesis = await synthesizeOnEngine(loadedEngine, {
+      speed,
+      text: WARMUP_TEXT,
+      voiceId,
+    });
+
+    const probe = inspectAudioSamples(synthesis.audio);
+
+    narrationLog(
+      "Kokoro warmup:",
+      `${Math.round(performance.now() - warmupStartedAt)}ms`,
+      formatProbeStats(probe.stats)
+    );
+
+    if (!probe.looksLikeSpeech) {
+      throw new Error(
+        `Warmup audio failed validation (${formatProbeStats(probe.stats)})`
+      );
+    }
+
+    if (engineFailureReported) {
+      throw new Error("Kokoro engine failed during warmup");
+    }
+
+    postModelProgress(100, true);
+    readyEngine = loadedEngine;
+    postMessage({
+      engine: { device: plan.device, dtype: plan.dtype },
+      type: "model-ready",
+    } satisfies VoiceWorkerResponse);
+
+    return loadedEngine;
+  } catch (error: unknown) {
+    const failure = error instanceof Error ? error : new Error(String(error));
+
+    if (!engineFailureReported) {
+      reportEngineFailure(phase, failure.message);
+    }
+
+    throw failure;
+  }
+}
+
+async function getReadyEngine(voiceId: string, speed: number) {
+  if (readyEngine !== null) {
+    return readyEngine;
+  }
+
+  if (warmupPromise !== null) {
+    return await warmupPromise;
+  }
+
+  if (engineFailureReported) {
+    throw new Error("Kokoro engine is unavailable");
+  }
+
+  if (configuredPlan === null) {
+    const error = new Error("Voice worker is not configured");
+    reportEngineFailure("load", error.message);
+
+    throw error;
+  }
+
+  const pending = initializeAndWarm(voiceId, speed);
+  warmupPromise = pending;
+  void (async () => {
+    try {
+      await pending;
+    } catch {
+      if (warmupPromise === pending) {
+        warmupPromise = null;
+      }
+    }
+  })();
+
+  return await pending;
 }
 
 async function handleSynthesisRequest(
   request: VoiceWorkerRequest & { type: "synthesize" }
 ) {
+  let loadedEngine: LoadedEngine;
+
   try {
-    const synthesisStartedAt = performance.now();
-    const { audio, device, sampleRate, stats } = await renderRequest(request);
-
-    const inferenceMs = Math.max(
-      0,
-      Math.round(performance.now() - synthesisStartedAt)
-    );
-
+    // oxlint-disable-next-line no-await-in-loop -- each request resolves one engine instance
+    loadedEngine = await getReadyEngine(request.voiceId, request.speed);
+  } catch (engineError: unknown) {
     narrationLog(
-      "worker synth:",
-      device,
-      `${inferenceMs}ms`,
-      `${request.text.length} chars`,
-      `${((request.text.length / Math.max(inferenceMs, 1)) * 1000).toFixed(1)} chars/s`,
-      audio.constructor.name,
-      `len=${audio.length}`,
-      `min=${stats.min.toFixed(3)}`,
-      `max=${stats.max.toFixed(3)}`,
-      `rms=${stats.rms.toFixed(3)}`,
-      `windowRms=${stats.quietestWindowRms.toFixed(
-        3
-      )}-${stats.loudestWindowRms.toFixed(3)}`
+      "worker synthesis skipped; engine unavailable:",
+      engineError instanceof Error ? engineError.message : String(engineError)
     );
-    const wav = encodeWavPcm16(audio, sampleRate);
 
-    const response: VoiceWorkerResponse = {
-      durationMs: (audio.length / sampleRate) * 1000,
-      id: request.id,
-      ok: true,
-      sampleRate,
-      type: "synthesis",
-      wav,
-    };
+    return;
+  }
 
-    postMessage(response, [wav]);
+  if (engineFailureReported) {
+    return;
+  }
+
+  const synthesisStartedAt = performance.now();
+  let synthesis: Awaited<ReturnType<typeof synthesizeOnEngine>>;
+
+  try {
+    synthesis = await synthesizeOnEngine(loadedEngine, request);
   } catch (error: unknown) {
-    const response: VoiceWorkerResponse = {
+    reportEngineFailure(
+      "runtime",
+      error instanceof Error ? error.message : String(error)
+    );
+
+    return;
+  }
+
+  const probe = inspectAudioSamples(synthesis.audio);
+
+  if (!probe.looksLikeSpeech) {
+    reportEngineFailure(
+      "runtime",
+      `Audio failed validation (${formatProbeStats(probe.stats)})`
+    );
+
+    return;
+  }
+
+  if (engineFailureReported) {
+    return;
+  }
+
+  const { audio, sampleRate } = synthesis;
+  const { stats } = probe;
+
+  const inferenceMs = Math.max(
+    0,
+    Math.round(performance.now() - synthesisStartedAt)
+  );
+
+  narrationLog(
+    "worker synth:",
+    loadedEngine.plan.device,
+    `${inferenceMs}ms`,
+    `${request.text.length} chars`,
+    `${((request.text.length / Math.max(inferenceMs, 1)) * 1000).toFixed(1)} chars/s`,
+    audio.constructor.name,
+    `len=${audio.length}`,
+    `min=${stats.min.toFixed(3)}`,
+    `max=${stats.max.toFixed(3)}`,
+    `rms=${stats.rms.toFixed(3)}`,
+    `tailRms=${stats.tailRms.toFixed(3)}`,
+    `windowRms=${stats.quietestWindowRms.toFixed(
+      3
+    )}-${stats.loudestWindowRms.toFixed(3)}`
+  );
+  let wav: ArrayBuffer;
+
+  try {
+    wav = encodeWavPcm16(audio, sampleRate);
+  } catch (error: unknown) {
+    postMessage({
       id: request.id,
       message: error instanceof Error ? error.message : String(error),
       ok: false,
       type: "synthesis",
-    };
+    } satisfies VoiceWorkerResponse);
 
-    postMessage(response);
+    return;
   }
+
+  const response: VoiceWorkerResponse = {
+    durationMs: (audio.length / sampleRate) * 1000,
+    id: request.id,
+    ok: true,
+    sampleRate,
+    type: "synthesis",
+    wav,
+  };
+
+  postMessage(response, [wav]);
 }
 
 // oxlint-disable-next-line unicorn/prefer-add-event-listener -- the worker owns exactly one message protocol; the on* handler states that single-subscriber intent
 self.onmessage = (event: MessageEvent<VoiceWorkerRequest>) => {
-  const request = event.data;
+  const { data: request } = event;
 
   if (request.type === "configure") {
-    const { gpuPreference: nextGpuPreference } = request;
+    if (configuredPlan !== null) {
+      narrationLog("ignoring duplicate worker configure message");
+
+      return;
+    }
+
+    const { gpuPreference: nextGpuPreference, plan } = request;
+
+    configuredPlan = plan;
     gpuPreference = nextGpuPreference;
 
     return;
@@ -434,22 +598,12 @@ self.onmessage = (event: MessageEvent<VoiceWorkerRequest>) => {
   if (request.type === "warm") {
     void (async () => {
       try {
-        if (rejectedPlanIndexes.size >= ENGINE_PLAN.length) {
-          rejectedPlanIndexes.clear();
-          engineLoad = null;
-          narrationLog("retrying all Kokoro engine plans");
-        }
-
-        await getEngine();
-      } catch (warmError: unknown) {
-        const message =
-          warmError instanceof Error ? warmError.message : String(warmError);
-
-        narrationLog("warm-up failed:", message);
-        postMessage({
-          message,
-          type: "warm-failed",
-        } satisfies VoiceWorkerResponse);
+        await getReadyEngine(request.voiceId, request.speed);
+      } catch (warmError) {
+        narrationLog(
+          "warm-up failed:",
+          warmError instanceof Error ? warmError.message : String(warmError)
+        );
       }
     })();
 
@@ -460,7 +614,7 @@ self.onmessage = (event: MessageEvent<VoiceWorkerRequest>) => {
     return;
   }
 
-  synthesisQueue.enqueue(request.priority ?? "background", async () => {
+  synthesisQueue.enqueue(async () => {
     await handleSynthesisRequest(request);
   });
 };

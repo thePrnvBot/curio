@@ -1,8 +1,9 @@
 import { Data, Effect } from "effect";
 
 import { logger } from "../logger";
+import { hasVoiceDownloadConsent } from "../voice-download-consent";
 import { toSpokenNarration } from "./narration-text";
-import type { VoicePreferences } from "./voice-cache";
+import type { VoiceGpuPreference, VoicePreferences } from "./voice-cache";
 import {
   readCachedUtterance,
   readCachedUtteranceKeys,
@@ -11,10 +12,17 @@ import {
   writeCachedUtterance,
 } from "./voice-cache";
 import { KOKORO_VOICE_CATALOG } from "./voice-catalog";
+import { VoiceEngineFailureError } from "./voice-engine-failure";
+import {
+  enginePlanKey,
+  selectEnginePlansForAttempt,
+  VOICE_ENGINE_PLANS,
+} from "./voice-engine-plan";
+import type { VoiceEnginePlan } from "./voice-engine-plan";
 import { narrationLog } from "./voice-playback";
 import type {
   VoiceCatalogEntry,
-  VoiceRequestPriority,
+  VoiceWorkerFailureStage,
   VoiceWorkerRequest,
   VoiceWorkerResponse,
 } from "./voice-worker-protocol";
@@ -62,7 +70,6 @@ export interface VoiceProvider {
   readonly synthesize: (
     text: string,
     preferences: {
-      readonly priority: VoiceRequestPriority;
       readonly speed: number;
       readonly voiceId: string;
     }
@@ -165,157 +172,413 @@ export function subscribeToVoiceStatus(
   };
 }
 
-let activeForegroundSessions = 0;
-
-/** Marks narration as user-facing until the returned release is called. */
-export function beginForegroundNarration() {
-  activeForegroundSessions += 1;
-  let released = false;
-
-  return () => {
-    if (released) {
-      return;
-    }
-
-    released = true;
-    activeForegroundSessions = Math.max(0, activeForegroundSessions - 1);
-  };
-}
-
-export function isForegroundNarrationActive() {
-  return activeForegroundSessions > 0;
-}
+const WARM_IDLE_TIMEOUT_MS = 120_000;
+const WEBGPU_SYNTHESIS_TIMEOUT_BASE_MS = 20_000;
+const WEBGPU_SYNTHESIS_TIMEOUT_PER_CHAR_MS = 120;
+const WASM_SYNTHESIS_TIMEOUT_BASE_MS = 45_000;
+const WASM_SYNTHESIS_TIMEOUT_PER_CHAR_MS = 200;
 
 let workerInstance: Worker | null = null;
+let workerPlan: VoiceEnginePlan | null = null;
+let workerIsReady = false;
+let workerStartPromise: Promise<Worker> | null = null;
+let workerLifecycle = 0;
 let nextRequestId = 1;
+let cancelWarmWait: ((failure: Error) => void) | null = null;
 
-const progressListeners = new Set<(percent: number) => void>();
+const rejectedEnginePlans = new Set<string>();
 
-const pendingRequests = new Map<
-  number,
-  {
-    reject: (error: Error) => void;
-    resolve: (receiver: VoiceWorkerResponse) => void;
-  }
->();
+interface PendingWorkerRequest {
+  readonly reject: (error: Error) => void;
+  readonly resolve: (response: VoiceWorkerResponse) => void;
+  readonly timeoutId: ReturnType<typeof setTimeout>;
+  readonly worker: Worker;
+}
+
+const pendingRequests = new Map<number, PendingWorkerRequest>();
 
 const intentionallyStoppedFailures = new WeakSet<VoiceSynthesisFailedError>();
 
-function rejectPendingRequests(failure: VoiceSynthesisFailedError) {
-  for (const pending of pendingRequests.values()) {
-    pending.reject(failure);
-  }
+function createStoppedFailure(reason: string) {
+  const failure = new VoiceSynthesisFailedError({
+    message: `voice worker stopped: ${reason}`,
+  });
 
-  pendingRequests.clear();
+  intentionallyStoppedFailures.add(failure);
+
+  return failure;
 }
 
-function ensureWorker() {
-  if (workerInstance !== null) {
-    return workerInstance;
+function rejectPendingRequests(failure: Error) {
+  const pending = [...pendingRequests.values()];
+  pendingRequests.clear();
+
+  for (const request of pending) {
+    clearTimeout(request.timeoutId);
+    request.reject(failure);
+  }
+}
+
+function handleSynthesisResponse(
+  response: VoiceWorkerResponse & { type: "synthesis" }
+) {
+  const pendingRequest = pendingRequests.get(response.id);
+
+  if (pendingRequest === undefined) {
+    return;
   }
 
-  const worker = new Worker(
-    new URL("kokoro-voice.worker.ts", import.meta.url),
-    { type: "module" }
+  pendingRequests.delete(response.id);
+  clearTimeout(pendingRequest.timeoutId);
+
+  if (response.ok) {
+    pendingRequest.resolve(response);
+  } else {
+    pendingRequest.reject(
+      new VoiceSynthesisFailedError({
+        message: response.message ?? "Kokoro speech failed",
+      })
+    );
+  }
+}
+
+function handleRuntimeEngineFailure(
+  worker: Worker,
+  failure: VoiceEngineFailureError
+) {
+  if (worker !== workerInstance) {
+    return;
+  }
+
+  const failedPlan = workerPlan;
+
+  if (failedPlan !== null) {
+    rejectedEnginePlans.add(enginePlanKey(failedPlan));
+  }
+
+  const hadPendingRequests = pendingRequests.size > 0;
+
+  narrationLog(
+    `Kokoro ${failedPlan?.device ?? "engine"} failed (${failure.stage}):`,
+    failure.message,
+    "-> rebuilding with the next engine plan"
   );
 
-  worker.addEventListener(
-    "message",
-    (event: MessageEvent<VoiceWorkerResponse>) => {
-      const response = event.data;
+  workerInstance = null;
+  workerPlan = null;
+  workerIsReady = false;
+  workerStartPromise = null;
+  cancelWarmWait?.(failure);
+  cancelWarmWait = null;
 
-      if (response.type === "model-progress") {
-        setModelDownloadState({ kind: "loading", percent: response.percent });
-        setStatus({ kind: "loading-model", percent: response.percent });
+  try {
+    worker.terminate();
+  } catch (error: unknown) {
+    console.warn("Failed to terminate failed voice worker", error);
+  }
 
-        for (const listener of progressListeners) {
-          listener(response.percent);
-        }
+  rejectPendingRequests(failure);
+  setModelDownloadState({ kind: "idle" });
 
+  if (!hadPendingRequests) {
+    setStatus({ kind: "voice-failed", message: failure.message });
+  }
+}
+
+async function bootWorker(
+  plan: VoiceEnginePlan,
+  preference: VoiceGpuPreference
+) {
+  // oxlint-disable-next-line promise/avoid-new -- Worker startup is event-driven; one promise bridges boot completion
+  return await new Promise<Worker>((resolve, reject) => {
+    const worker = new Worker(
+      new URL("kokoro-voice.worker.ts", import.meta.url),
+      { type: "module" }
+    );
+
+    let settled = false;
+    let ready = false;
+    let warmTimer: ReturnType<typeof setTimeout> | undefined;
+    let cancel: ((failure: Error) => void) | null = null;
+
+    const clearWarmTimer = () => {
+      if (warmTimer !== undefined) {
+        clearTimeout(warmTimer);
+        warmTimer = undefined;
+      }
+    };
+
+    const settleBoot = (failure: Error | null) => {
+      if (settled) {
         return;
       }
 
-      if (response.type === "model-ready") {
-        setModelDownloadState({ kind: "ready" });
+      settled = true;
+      clearWarmTimer();
 
-        if (currentStatus.kind === "loading-model") {
-          setStatus({ kind: "idle" });
-        }
-
-        for (const listener of progressListeners) {
-          listener(100);
-        }
-
-        return;
+      if (cancelWarmWait === cancel) {
+        cancelWarmWait = null;
       }
 
-      if (response.type === "warm-failed") {
-        setModelDownloadState({ kind: "idle" });
-        setStatus({
-          kind: "voice-failed",
-          message: response.message || "Voice model download failed",
-        });
-
-        return;
+      if (failure === null) {
+        resolve(worker);
+      } else {
+        reject(failure);
       }
+    };
 
-      if (response.type === "synthesis") {
-        const pendingRequest = pendingRequests.get(response.id);
+    cancel = (failure: Error) => {
+      settleBoot(failure);
+    };
 
-        if (pendingRequest === undefined) {
+    cancelWarmWait = cancel;
+
+    const handleWarmFailure = (
+      stage: VoiceWorkerFailureStage,
+      message: string
+    ) => {
+      const failure = new VoiceEngineFailureError(stage, message);
+
+      if (ready) {
+        handleRuntimeEngineFailure(worker, failure);
+      } else {
+        settleBoot(failure);
+      }
+    };
+
+    const armWarmTimer = () => {
+      clearWarmTimer();
+      warmTimer = setTimeout(() => {
+        handleWarmFailure(
+          "timeout",
+          `Kokoro engine did not respond for ${Math.round(WARM_IDLE_TIMEOUT_MS / 1000)}s`
+        );
+      }, WARM_IDLE_TIMEOUT_MS);
+    };
+
+    worker.addEventListener(
+      "message",
+      (event: MessageEvent<VoiceWorkerResponse>) => {
+        if (workerInstance !== worker) {
           return;
         }
 
-        pendingRequests.delete(response.id);
+        const response = event.data;
 
-        if (response.ok) {
-          pendingRequest.resolve(response);
-        } else {
-          if (modelDownloadState.kind === "loading") {
-            setModelDownloadState({ kind: "idle" });
+        if (response.type === "synthesis") {
+          handleSynthesisResponse(response);
+
+          return;
+        }
+
+        if (response.type === "model-progress") {
+          setModelDownloadState({ kind: "loading", percent: response.percent });
+          setStatus({ kind: "loading-model", percent: response.percent });
+          armWarmTimer();
+
+          return;
+        }
+
+        if (response.type === "model-ready") {
+          ready = true;
+          workerIsReady = true;
+          setModelDownloadState({ kind: "ready" });
+
+          if (currentStatus.kind === "loading-model") {
+            setStatus({ kind: "idle" });
           }
 
-          pendingRequest.reject(
-            new VoiceSynthesisFailedError({
-              message: response.message ?? "Kokoro speech failed",
-            })
+          narrationLog(
+            "Kokoro engine ready:",
+            response.engine.device,
+            response.engine.dtype,
+            plan.modelId
           );
+          settleBoot(null);
+
+          return;
+        }
+
+        if (response.type === "engine-failed") {
+          handleWarmFailure(response.stage, response.message);
         }
       }
-    }
-  );
-  worker.addEventListener("error", (errorEvent: ErrorEvent) => {
-    const failure = new VoiceSynthesisFailedError({
-      message: errorEvent.message || "voice worker crashed",
+    );
+    worker.addEventListener("error", (errorEvent: ErrorEvent) => {
+      if (workerInstance !== worker) {
+        return;
+      }
+
+      handleWarmFailure(
+        "runtime",
+        errorEvent.message || "voice worker crashed"
+      );
     });
 
-    try {
-      worker.terminate();
-    } catch (error: unknown) {
-      console.warn("Failed to terminate crashed voice worker", error);
-    }
+    workerInstance = worker;
+    workerPlan = plan;
+    workerIsReady = false;
 
-    workerInstance = null;
-    setModelDownloadState({ kind: "idle" });
-    setStatus({ kind: "voice-failed", message: failure.message });
-    rejectPendingRequests(failure);
+    const preferences = readVoicePreferences();
+
+    const configureRequest: VoiceWorkerRequest = {
+      gpuPreference: preference,
+      plan,
+      type: "configure",
+    };
+
+    const warmRequest: VoiceWorkerRequest = {
+      speed: preferences.speed,
+      type: "warm",
+      voiceId: preferences.voiceId,
+    };
+
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin
+    worker.postMessage(configureRequest);
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin
+    worker.postMessage(warmRequest);
+    armWarmTimer();
+  });
+}
+
+async function startEngineWithFallback(allowRetryRejected: boolean) {
+  const generation = workerLifecycle;
+  const preference = readVoicePreferences().gpuPreference;
+
+  const candidates = selectEnginePlansForAttempt({
+    allowRetryRejected,
+    gpuPreference: preference,
+    rejectedPlans: rejectedEnginePlans,
   });
 
-  const configureMessage: VoiceWorkerRequest = {
-    gpuPreference: readVoicePreferences().gpuPreference,
-    type: "configure",
-  };
+  let lastFailure: VoiceEngineFailureError | null = null;
 
-  // oxlint-disable-next-line unicorn/require-post-message-target-origin
-  worker.postMessage(configureMessage);
-  workerInstance = worker;
+  for (const plan of candidates) {
+    if (workerLifecycle !== generation) {
+      throw createStoppedFailure("engine start cancelled");
+    }
 
-  return worker;
+    setModelDownloadState({ kind: "loading", percent: 0 });
+    setStatus({ kind: "loading-model", percent: 0 });
+
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- engine plans are attempted sequentially
+      const worker = await bootWorker(plan, preference);
+
+      if (workerLifecycle !== generation) {
+        throw createStoppedFailure("engine start cancelled");
+      }
+
+      return worker;
+    } catch (error: unknown) {
+      if (workerLifecycle !== generation) {
+        throw createStoppedFailure("engine start cancelled");
+      }
+
+      if (
+        error instanceof VoiceSynthesisFailedError &&
+        intentionallyStoppedFailures.has(error)
+      ) {
+        throw error;
+      }
+
+      const failure =
+        error instanceof VoiceEngineFailureError
+          ? error
+          : new VoiceEngineFailureError(
+              "load",
+              error instanceof Error ? error.message : String(error)
+            );
+
+      lastFailure = failure;
+      rejectedEnginePlans.add(enginePlanKey(plan));
+      narrationLog(
+        `${plan.device} ${plan.dtype} engine failed (${failure.stage}):`,
+        failure.message
+      );
+
+      if (workerInstance !== null && workerPlan === plan) {
+        const failedWorker = workerInstance;
+
+        workerInstance = null;
+        workerPlan = null;
+        workerIsReady = false;
+        cancelWarmWait?.(failure);
+        cancelWarmWait = null;
+
+        try {
+          failedWorker.terminate();
+        } catch (terminateError: unknown) {
+          console.warn(
+            "Failed to terminate rejected voice worker",
+            terminateError
+          );
+        }
+
+        rejectPendingRequests(failure);
+      }
+    }
+  }
+
+  if (workerLifecycle !== generation) {
+    throw createStoppedFailure("engine start cancelled");
+  }
+
+  const message =
+    lastFailure?.message ??
+    "No usable Kokoro engine for the selected GPU preference";
+
+  setModelDownloadState({ kind: "idle" });
+  setStatus({ kind: "voice-failed", message });
+
+  throw new VoiceSynthesisFailedError({ message });
+}
+
+async function ensureReadyWorker({
+  allowRetryRejected = false,
+}: {
+  readonly allowRetryRejected?: boolean;
+} = {}) {
+  if (workerInstance !== null && workerIsReady) {
+    return workerInstance;
+  }
+
+  if (workerStartPromise !== null) {
+    return await workerStartPromise;
+  }
+
+  const pending = startEngineWithFallback(allowRetryRejected);
+  workerStartPromise = pending;
+
+  void (async () => {
+    try {
+      await pending;
+    } catch {
+      if (workerStartPromise === pending) {
+        workerStartPromise = null;
+      }
+    }
+
+    if (workerStartPromise === pending) {
+      workerStartPromise = null;
+    }
+  })();
+
+  return await pending;
 }
 
 function terminateWorker(reason: string) {
+  workerLifecycle += 1;
+
   const worker = workerInstance;
   workerInstance = null;
+  workerPlan = null;
+  workerIsReady = false;
+  workerStartPromise = null;
+
+  const stoppedFailure = createStoppedFailure(reason);
+  cancelWarmWait?.(stoppedFailure);
+  cancelWarmWait = null;
 
   if (worker !== null) {
     try {
@@ -325,31 +588,42 @@ function terminateWorker(reason: string) {
     }
   }
 
-  const stoppedFailure = new VoiceSynthesisFailedError({
-    message: `voice worker stopped: ${reason}`,
-  });
-
-  intentionallyStoppedFailures.add(stoppedFailure);
   rejectPendingRequests(stoppedFailure);
   setModelDownloadState({ kind: "idle" });
   setStatus({ kind: "idle" });
 }
 
-/** Starts the worker (and therefore the model download) without speaking,
- * so narration is ready before the learner opens a lesson. The app layout
- * calls this for the whole app session. */
+/** Starts loading and warming the selected engine plan. Called when a lesson
+ * opens or the learner accepts the download disclosure, never on app load. */
 export function warmVoiceWorker() {
+  if (!hasVoiceDownloadConsent()) {
+    narrationLog("warm skipped: voice download consent not granted");
+
+    return;
+  }
+
   try {
-    const worker = ensureWorker();
+    if (workerInstance !== null && workerIsReady) {
+      return;
+    }
 
     if (modelDownloadState.kind === "idle") {
       setModelDownloadState({ kind: "loading", percent: 0 });
       setStatus({ kind: "loading-model", percent: 0 });
     }
 
-    // oxlint-disable-next-line unicorn/require-post-message-target-origin
-    worker.postMessage({ type: "warm" });
+    void (async () => {
+      try {
+        await ensureReadyWorker({ allowRetryRejected: true });
+      } catch (error) {
+        narrationLog(
+          "warm-up failed:",
+          error instanceof Error ? error.message : String(error)
+        );
+      }
+    })();
   } catch (error: unknown) {
+    setModelDownloadState({ kind: "idle" });
     setStatus({
       kind: "voice-failed",
       message: toVoiceSynthesisError(error, "voice worker failed").message,
@@ -360,42 +634,117 @@ export function warmVoiceWorker() {
 /** The GPU setting is applied when a worker boots, so changing it needs a
  * fresh worker (model files stay cached by the browser). */
 export function restartVoiceWorker(reason = "gpu preference changed") {
+  rejectedEnginePlans.clear();
   terminateWorker(reason);
 }
 
 /** Used when the app shell unmounts so background synthesis does not keep
  * running. */
 export function stopVoiceWorker(reason = "app closed") {
+  rejectedEnginePlans.clear();
   terminateWorker(reason);
 }
 
-function postSynthesizeRequest(
-  request: VoiceWorkerRequest & { type: "synthesize" }
-) {
-  return Effect.callback<VoiceWorkerResponse, VoiceSynthesisFailedError>(
-    (resume) => {
-      const worker = ensureWorker();
-      pendingRequests.set(request.id, {
-        reject: (error) => {
-          resume(Effect.fail(toVoiceSynthesisError(error, "speech failed")));
-        },
-        resolve: (response) => {
-          resume(Effect.succeed(response));
-        },
-      });
-
-      try {
-        // oxlint-disable-next-line unicorn/require-post-message-target-origin
-        worker.postMessage(request);
-      } catch (error: unknown) {
-        pendingRequests.delete(request.id);
-        resume(Effect.fail(toVoiceSynthesisError(error, "worker post failed")));
-      }
-    }
-  );
+interface SynthesisRequestInput {
+  readonly speed: number;
+  readonly text: string;
+  readonly voiceId: string;
 }
 
-export const KOKORO_WEB_PROVIDER_ID = "kokoro-web-v2";
+async function postSynthesisToWorker(
+  worker: Worker,
+  input: SynthesisRequestInput
+) {
+  // oxlint-disable-next-line promise/avoid-new -- worker replies are matched to requests by message id
+  return await new Promise<VoiceWorkerResponse>((resolve, reject) => {
+    if (worker !== workerInstance || !workerIsReady) {
+      reject(
+        new VoiceEngineFailureError("runtime", "Kokoro engine is not ready")
+      );
+
+      return;
+    }
+
+    const id = nextRequestId;
+    nextRequestId += 1;
+
+    const timeoutMs =
+      workerPlan?.device === "webgpu"
+        ? WEBGPU_SYNTHESIS_TIMEOUT_BASE_MS +
+          input.text.length * WEBGPU_SYNTHESIS_TIMEOUT_PER_CHAR_MS
+        : WASM_SYNTHESIS_TIMEOUT_BASE_MS +
+          input.text.length * WASM_SYNTHESIS_TIMEOUT_PER_CHAR_MS;
+
+    const timeoutId = setTimeout(() => {
+      if (worker !== workerInstance) {
+        return;
+      }
+
+      handleRuntimeEngineFailure(
+        worker,
+        new VoiceEngineFailureError(
+          "timeout",
+          `Kokoro synthesis timed out after ${Math.round(timeoutMs / 1000)}s`
+        )
+      );
+    }, timeoutMs);
+
+    pendingRequests.set(id, { reject, resolve, timeoutId, worker });
+
+    const request: VoiceWorkerRequest = {
+      id,
+      speed: input.speed,
+      text: input.text,
+      type: "synthesize",
+      voiceId: input.voiceId,
+    };
+
+    try {
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin
+      worker.postMessage(request);
+    } catch (error: unknown) {
+      pendingRequests.delete(id);
+      clearTimeout(timeoutId);
+      reject(
+        new VoiceEngineFailureError(
+          "runtime",
+          error instanceof Error ? error.message : "worker post failed"
+        )
+      );
+    }
+  });
+}
+
+async function synthesizeWithFallback(input: SynthesisRequestInput) {
+  let lastFailure: VoiceEngineFailureError | null = null;
+  const maxAttempts = VOICE_ENGINE_PLANS.length;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- fallback attempts are sequential
+      const worker = await ensureReadyWorker({
+        allowRetryRejected: attempt === 0,
+      });
+
+      // oxlint-disable-next-line no-await-in-loop -- the retry runs on a fresh worker
+      return await postSynthesisToWorker(worker, input);
+    } catch (error: unknown) {
+      if (error instanceof VoiceEngineFailureError) {
+        lastFailure = error;
+        narrationLog("retrying narration after engine failure:", error.message);
+        continue;
+      }
+
+      throw error;
+    }
+  }
+
+  throw new VoiceSynthesisFailedError({
+    message: lastFailure?.message ?? "Kokoro engine failed",
+  });
+}
+
+export const KOKORO_WEB_PROVIDER_ID = "kokoro-web-v4";
 
 export const kokoroWebVoiceProvider: VoiceProvider = {
   listVoices() {
@@ -405,36 +754,31 @@ export const kokoroWebVoiceProvider: VoiceProvider = {
   providerId: KOKORO_WEB_PROVIDER_ID,
 
   synthesize: (text, preferences) =>
-    Effect.gen(function* synthesizeVoice() {
-      const requestId = nextRequestId;
-      nextRequestId += 1;
+    Effect.tryPromise({
+      catch: (error) => toVoiceSynthesisError(error, "speech synthesis failed"),
+      try: async () => {
+        const response = await synthesizeWithFallback({
+          speed: preferences.speed,
+          text,
+          voiceId: preferences.voiceId,
+        });
 
-      const response = yield* postSynthesizeRequest({
-        id: requestId,
-        priority: preferences.priority,
-        speed: preferences.speed,
-        text,
-        type: "synthesize",
-        voiceId: preferences.voiceId,
-      });
-
-      if (response.type !== "synthesis" || !response.ok) {
-        return yield* Effect.fail(
-          new VoiceSynthesisFailedError({
+        if (response.type !== "synthesis" || !response.ok) {
+          throw new VoiceSynthesisFailedError({
             message:
               response.type === "synthesis"
                 ? response.message
                 : "synthesis returned no audio",
-          })
-        );
-      }
+          });
+        }
 
-      return {
-        providerId: KOKORO_WEB_PROVIDER_ID,
-        wav: response.wav,
-        durationMs: response.durationMs,
-        sampleRate: response.sampleRate,
-      };
+        return {
+          providerId: KOKORO_WEB_PROVIDER_ID,
+          wav: response.wav,
+          durationMs: response.durationMs,
+          sampleRate: response.sampleRate,
+        };
+      },
     }),
 };
 
@@ -464,49 +808,6 @@ export async function getVoiceCatalog() {
   return catalog;
 }
 
-export function subscribeToModelProgress(listener: (percent: number) => void) {
-  progressListeners.add(listener);
-
-  return () => {
-    progressListeners.delete(listener);
-  };
-}
-
-/** Cache probe without any worker involvement: true when the sentence is
- * already stored, used by background sweeps to skip cheap work. */
-export async function hasCachedUtterance(
-  text: string,
-  preferences: VoicePreferences
-) {
-  if (!preferences.enabled) {
-    return false;
-  }
-
-  const spokenText = toSpokenNarration(text);
-
-  if (spokenText === "") {
-    return false;
-  }
-
-  try {
-    const key = await utteranceCacheKey(activeProvider.providerId, spokenText, {
-      speed: preferences.speed,
-      voiceId: preferences.voiceId,
-    });
-
-    const cachedKeys = await Effect.runPromise(
-      // oxlint-disable-next-line promise/valid-params
-      Effect.catch(readCachedUtteranceKeys([key]), () =>
-        Effect.succeed(new Set<string>())
-      )
-    );
-
-    return cachedKeys.has(key);
-  } catch {
-    return false;
-  }
-}
-
 const inFlightUtterances = new Map<string, Promise<VoiceUtterance | null>>();
 
 const cacheWriteListeners = new Set<() => void>();
@@ -528,8 +829,8 @@ function bumpCacheWriteVersion() {
   }, CACHE_WRITE_NOTIFY_MS);
 }
 
-/** Fires on every fresh utterance persisted (player, background sweep, etc.),
- * so UI can show how many voice lines exist. */
+/** Fires on every fresh utterance persisted, so UI can show how many voice
+ * lines exist. */
 export function subscribeToVoiceCacheWrites(listener: () => void) {
   cacheWriteListeners.add(listener);
 
@@ -580,8 +881,7 @@ export async function countCachedUtterances(
 async function synthesizeUncached(
   key: string,
   text: string,
-  preferences: VoicePreferences,
-  priority: VoiceRequestPriority
+  preferences: VoicePreferences
 ) {
   const cached = await Effect.runPromise(
     // oxlint-disable-next-line promise/valid-params
@@ -622,7 +922,6 @@ async function synthesizeUncached(
   try {
     const utterance = await Effect.runPromise(
       activeProvider.synthesize(text, {
-        priority,
         speed: preferences.speed,
         voiceId: preferences.voiceId,
       })
@@ -687,12 +986,9 @@ async function synthesizeUncached(
 
 export async function getOrSynthesizeUtterance(
   text: string,
-  preferences: VoicePreferences,
-  priority: VoiceRequestPriority = isForegroundNarrationActive()
-    ? "foreground"
-    : "background"
+  preferences: VoicePreferences
 ) {
-  if (!preferences.enabled) {
+  if (!preferences.enabled || !hasVoiceDownloadConsent()) {
     return null;
   }
 
@@ -716,7 +1012,7 @@ export async function getOrSynthesizeUtterance(
 
     const synthesis = (async () => {
       try {
-        return await synthesizeUncached(key, spokenText, preferences, priority);
+        return await synthesizeUncached(key, spokenText, preferences);
       } finally {
         inFlightUtterances.delete(key);
       }

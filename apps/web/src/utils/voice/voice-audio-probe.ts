@@ -1,4 +1,3 @@
-const MAX_PROBE_SAMPLES = 24_000;
 const WINDOW_COUNT = 10;
 
 /** Windowed amplitude structure: speech swings, static does not. */
@@ -11,6 +10,8 @@ export interface AudioProbeStats {
   readonly loudestWindowRms: number;
   /** Lowest single-window RMS. */
   readonly quietestWindowRms: number;
+  /** RMS of the final quarter of the clip, used to catch late silence. */
+  readonly tailRms: number;
   readonly probeLength: number;
 }
 
@@ -53,8 +54,17 @@ export function statsLookStatic(stats: AudioProbeStats) {
   return false;
 }
 
+/** True when a clip long enough to judge ends in silence after sound. */
+export function statsLookTruncated(stats: AudioProbeStats) {
+  if (stats.probeLength < 24_000) {
+    return false;
+  }
+
+  return stats.rms > 0.005 && stats.tailRms < 0.0005;
+}
+
 export function probeAudioSamples(samples: Float32Array) {
-  const probeLength = Math.min(samples.length, MAX_PROBE_SAMPLES);
+  const probeLength = samples.length;
 
   if (probeLength === 0) {
     return {
@@ -63,15 +73,19 @@ export function probeAudioSamples(samples: Float32Array) {
       rms: 0,
       loudestWindowRms: 0,
       quietestWindowRms: 0,
+      tailRms: 0,
       probeLength: 0,
     };
   }
 
   const windowSize = Math.max(1, Math.floor(probeLength / WINDOW_COUNT));
+  const tailStart = Math.floor(probeLength * 0.75);
+  const tailLength = Math.max(probeLength - tailStart, 1);
 
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
   let squaredSum = 0;
+  let tailSquaredSum = 0;
 
   let loudestWindowRms = 0;
   let quietestWindowRms = Number.POSITIVE_INFINITY;
@@ -92,6 +106,10 @@ export function probeAudioSamples(samples: Float32Array) {
 
     const squared = value * value;
     squaredSum += squared;
+
+    if (sampleIndex >= tailStart) {
+      tailSquaredSum += squared;
+    }
 
     windowSpreadSum += squared;
     columnIndex += 1;
@@ -118,6 +136,7 @@ export function probeAudioSamples(samples: Float32Array) {
     rms: Math.sqrt(squaredSum / probeLength),
     loudestWindowRms,
     quietestWindowRms,
+    tailRms: Math.sqrt(tailSquaredSum / tailLength),
     probeLength,
   };
 }
@@ -129,13 +148,16 @@ export interface SpeechProbeResult {
 
 /**
  * Single-pass probe used by the worker: the WebGPU gate and the diagnostic
- * log both need the same stats, so they share one scan of the samples.
+ * log both need the same full-clip stats, so they share one scan of the samples.
  */
 export function inspectAudioSamples(samples: Float32Array) {
   const stats = probeAudioSamples(samples);
 
   return {
-    looksLikeSpeech: statsAreSane(stats) && !statsLookStatic(stats),
+    looksLikeSpeech:
+      statsAreSane(stats) &&
+      !statsLookStatic(stats) &&
+      !statsLookTruncated(stats),
     stats,
   };
 }

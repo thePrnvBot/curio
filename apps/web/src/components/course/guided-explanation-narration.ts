@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { logger } from "@/utils/logger";
 import { playInteractionCue } from "@/utils/sound";
+import { hasVoiceDownloadConsent } from "@/utils/voice-download-consent";
 import {
   countCachedUtterances,
   getOrSynthesizeUtterance,
@@ -11,6 +12,7 @@ import {
   subscribeToVoiceCacheWrites,
   subscribeToVoicePreferences,
   subscribeToVoiceStatus,
+  warmVoiceWorker,
 } from "@/utils/voice/voice-manager";
 import type {
   VoiceManagerStatus,
@@ -22,7 +24,6 @@ import {
 } from "@/utils/voice/voice-playback";
 import type { NarrationChannel } from "@/utils/voice/voice-playback";
 
-import { shouldPrefetchLessonVoice } from "./guided-explanation-playback";
 import { createStepProgressStore } from "./guided-explanation-progress";
 import type { StepProgressStore } from "./guided-explanation-progress";
 import {
@@ -73,6 +74,11 @@ export function useGuidedExplanationPlayback(
     []
   );
   useEffect(() => subscribeToVoiceStatus(setVoiceStatus), []);
+  useEffect(() => {
+    if (voicePreferences.enabled && hasVoiceDownloadConsent()) {
+      warmVoiceWorker();
+    }
+  }, [voicePreferences]);
   const lastVoiceErrorRef = useRef<string | null>(null);
   useEffect(() => {
     if (
@@ -417,11 +423,7 @@ export function useGuidedExplanationPlayback(
               guidedStepDurationMs(activeStep) /
               Math.max(stepSentences.length, 1),
             synthesize: async (text) =>
-              await getOrSynthesizeUtterance(
-                text,
-                voicePreferences,
-                "foreground"
-              ),
+              await getOrSynthesizeUtterance(text, voicePreferences),
           });
         } catch (error: unknown) {
           if (!cancelled && !isCancelled()) {
@@ -466,44 +468,6 @@ export function useGuidedExplanationPlayback(
     stopActiveNarration,
     voicePreferences,
   ]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    if (
-      shouldPrefetchLessonVoice({
-        isEnabled: voicePreferences.enabled,
-        isPlaying,
-      })
-    ) {
-      const firstBackgroundStep = stepIndex + 2;
-      const sentenceQueue: string[] = [];
-
-      for (const sentence of transcriptSentences) {
-        if (sentence.stepIndex >= firstBackgroundStep) {
-          sentenceQueue.push(sentence.text);
-        }
-      }
-
-      void Promise.all(
-        sentenceQueue.map(async (sentenceText) => {
-          if (cancelled) {
-            return;
-          }
-
-          await getOrSynthesizeUtterance(
-            sentenceText,
-            voicePreferences,
-            "background"
-          );
-        })
-      );
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isPlaying, stepIndex, transcriptSentences, voicePreferences]);
 
   const playback: GuidedExplanationPlayback = {
     goToStep,

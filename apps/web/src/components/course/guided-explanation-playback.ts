@@ -4,18 +4,6 @@
 
 export type PlaybackControlKind = "playing" | "paused" | "finished";
 
-/** Bulk cache filling should never compete with audio the learner is waiting
- * to hear. Active playback uses the one-sentence lookahead path instead. */
-export function shouldPrefetchLessonVoice({
-  isEnabled,
-  isPlaying,
-}: {
-  readonly isEnabled: boolean;
-  readonly isPlaying: boolean;
-}) {
-  return isEnabled && !isPlaying;
-}
-
 export function playbackControlKind({
   isLastStep,
   isPlaying,

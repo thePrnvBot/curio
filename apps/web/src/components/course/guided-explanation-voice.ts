@@ -1,5 +1,4 @@
 import type { VoiceUtterance } from "@/utils/voice/voice-manager";
-import { beginForegroundNarration } from "@/utils/voice/voice-manager";
 import { narrationLog } from "@/utils/voice/voice-playback";
 
 import { NARRATION_SENTENCE_GAP_MS, sleep } from "./guided-explanation-timing";
@@ -30,8 +29,6 @@ export interface SpeakStepOptions {
  * every line is cached afterwards. */
 // oxlint-disable-next-line complexity, promise(avoid-new) -- the narration loop tracks cancellation, lookahead, progress frames and playback in one place
 export async function speakStepLines(options: SpeakStepOptions) {
-  const releaseNarration = beginForegroundNarration();
-
   const startSentenceIndex = Math.max(
     0,
     Math.min(options.startSentenceIndex ?? 0, options.sentences.length)
@@ -155,7 +152,5 @@ export async function speakStepLines(options: SpeakStepOptions) {
     if (progressFrame !== null) {
       cancelAnimationFrame(progressFrame);
     }
-
-    releaseNarration();
   }
 }

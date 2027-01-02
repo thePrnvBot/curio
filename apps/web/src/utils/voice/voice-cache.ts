@@ -1,7 +1,7 @@
 import { Data, Effect } from "effect";
 import { z } from "zod";
 
-export type VoiceProviderId = "kokoro-web-v2";
+export type VoiceProviderId = "kokoro-web-v4";
 
 /** How the narration engine picks its compute device. WebGPU has no portable
  * way to address a device by name, so `auto` / `high-performance` / `low-power`

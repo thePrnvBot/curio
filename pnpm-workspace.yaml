@@ -7,9 +7,9 @@ allowBuilds:
   protobufjs: false
   sharp: false
 overrides:
-  # Security floors: these neutralize the advisories reachable through the
-  # @huggingface/transformers 3.x pin (kokoro-js requires transformers ^3, so
-  # it cannot move to 4.x yet) and keep dev-toolchain transitives patched.
+  # Security floors: keep transitive packages reachable through the pinned
+  # @huggingface/transformers 4.4.0 / onnxruntime-web 1.31.1 runtime used by
+  # local narration on patched releases, plus dev-toolchain transitives.
   # NOTE: picomatch has an open ReDoS advisory patched only in an unreleased
   # 4.0.8; it is dev-only (vitest glob matching) and will clear on its own.
   "tinypool@*": ^2.1.2

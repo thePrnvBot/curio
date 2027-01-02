@@ -1,6 +1,12 @@
 import type { VoiceGpuPreference } from "./voice-cache";
+import type { VoiceEngineInfo, VoiceEnginePlan } from "./voice-engine-plan";
 
-export type VoiceRequestPriority = "foreground" | "background";
+export type VoiceWorkerFailureStage =
+  | "load"
+  | "warmup"
+  | "runtime"
+  | "timeout"
+  | "device-lost";
 
 export interface VoiceCatalogEntry {
   /** e.g. "af_heart" */
@@ -16,16 +22,18 @@ export interface VoiceCatalogEntry {
 }
 
 export type VoiceWorkerRequest =
-  | { readonly type: "catalog" }
   | {
       readonly gpuPreference: VoiceGpuPreference;
+      readonly plan: VoiceEnginePlan;
       readonly type: "configure";
     }
-  | { readonly type: "warm" }
+  | {
+      readonly speed: number;
+      readonly type: "warm";
+      readonly voiceId: string;
+    }
   | {
       readonly id: number;
-      /** User-facing lines jump ahead of queued background prefetch work. */
-      readonly priority?: VoiceRequestPriority;
       readonly speed: number;
       readonly text: string;
       readonly type: "synthesize";
@@ -34,15 +42,18 @@ export type VoiceWorkerRequest =
 
 export type VoiceWorkerResponse =
   | {
-      readonly entries: readonly VoiceCatalogEntry[];
-      readonly type: "catalog";
+      readonly engine: VoiceEngineInfo;
+      readonly type: "model-ready";
+    }
+  | {
+      readonly message: string;
+      readonly stage: VoiceWorkerFailureStage;
+      readonly type: "engine-failed";
     }
   | {
       readonly percent: number;
       readonly type: "model-progress";
     }
-  | { readonly type: "model-ready" }
-  | { readonly message: string; readonly type: "warm-failed" }
   | {
       readonly durationMs: number;
       readonly id: number;

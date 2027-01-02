@@ -32,8 +32,8 @@ export function NarrationModelDownloadDisclosure({
     return (
       <div className="mt-3 flex flex-wrap items-center gap-3" role="alert">
         <p className="text-destructive min-w-0 text-xs break-words">
-          Couldn’t download the narration voice. Check your connection and try
-          again.
+          Couldn’t prepare the narration voice. Check your connection or GPU
+          settings and try again.
         </p>
         <Button onClick={onAccept} size="sm" variant="outline">
           Retry download
@@ -42,9 +42,25 @@ export function NarrationModelDownloadDisclosure({
     );
   }
 
-  if (state.kind === "loading" || state.kind === "idle") {
-    const percent = state.kind === "loading" ? state.percent : 0;
-    const clampedPercent = Math.max(0, Math.min(100, Math.round(percent)));
+  if (state.kind === "idle") {
+    return (
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-muted-foreground min-w-0 flex-1 text-xs">
+          Narration prepares when you open a narrated lesson, or you can prepare
+          it now.
+        </p>
+        <Button onClick={onAccept} size="sm" variant="outline">
+          Prepare voice
+        </Button>
+      </div>
+    );
+  }
+
+  if (state.kind === "loading") {
+    const clampedPercent = Math.max(
+      0,
+      Math.min(100, Math.round(state.percent))
+    );
 
     return (
       <output aria-busy="true" className="mt-3 block space-y-2">
