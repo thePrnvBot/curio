@@ -7,7 +7,7 @@ import {
   hasVoiceDownloadConsent,
   subscribeToVoiceDownloadConsent,
 } from "@/utils/voice-download-consent";
-import { detectVoiceGpus } from "@/utils/voice/voice-gpu";
+import { detectVoiceGpus, isWindowsPlatform } from "@/utils/voice/voice-gpu";
 import type { VoiceGpuDetection } from "@/utils/voice/voice-gpu";
 import {
   getVoiceCatalog,
@@ -37,15 +37,19 @@ function gpuStatusMessage(detection: VoiceGpuDetection | null) {
     return "This browser can't use a graphics card for narration, so Curio will use the CPU instead. Lessons still play, but audio may take longer to start.";
   }
 
-  if (detection.namesHidden) {
-    return null;
-  }
-
   if (detection.adapters.length === 0) {
     return "No graphics card was found for narration, so Curio will use the CPU. Lessons still play, but audio may take longer to start.";
   }
 
-  return "These are the graphics cards this browser can use for narration. On Windows, Chrome uses a single card for the whole browser; to prefer your faster card, set Chrome to High performance under Windows Settings → System → Display → Graphics.";
+  const selectionNote = detection.namesHidden
+    ? "Your browser hides graphics card names, so Curio lists the adapter choices it exposes without names."
+    : "Curio uses the graphics card selected here.";
+
+  if (isWindowsPlatform()) {
+    return `${selectionNote} On Windows, a browser generally uses one GPU for the whole browser and cannot switch cards per page. To use your dedicated NVIDIA or AMD card, set your browser to High performance in Windows Settings → System → Display → Graphics, then restart the browser.`;
+  }
+
+  return `${selectionNote} Changing the GPU restarts narration with that adapter.`;
 }
 
 function acceptVoiceDownload() {

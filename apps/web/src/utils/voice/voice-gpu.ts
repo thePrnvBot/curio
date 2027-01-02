@@ -148,21 +148,29 @@ function adapterLimitsSignature(adapter: GPUAdapter) {
   ].join(":");
 }
 
+export function isWindowsPlatform() {
+  if (typeof navigator === "undefined") {
+    return false;
+  }
+
+  return /Windows|Win32|Win64/iu.test(navigator.userAgent);
+}
+
 export function hiddenGpuAdapterName(
   id: VoiceGpuAdapterId,
   index: number,
   total: number
 ) {
   if (total <= 1) {
-    return "GPU (name hidden by browser)";
+    return "Browser's active GPU (name hidden)";
   }
 
   let hint = "default";
 
   if (id === "high-performance") {
-    hint = "high performance";
+    hint = "high-performance hint";
   } else if (id === "low-power") {
-    hint = "low power";
+    hint = "low-power hint";
   }
 
   return `GPU ${index + 1} · ${hint} (name hidden)`;
@@ -243,8 +251,8 @@ export function voiceGpuFallbackLabel(id: VoiceGpuPreference) {
   }
 
   if (id === "high-performance") {
-    return "High-performance GPU (not detected)";
+    return "High-performance GPU hint (not detected)";
   }
 
-  return "Low-power GPU (not detected)";
+  return "Low-power GPU hint (not detected)";
 }

@@ -24,7 +24,7 @@ export function NarrationGpuRow({
 
   return (
     <SettingsRow
-      description="Choose the graphics card (GPU) that creates narration audio. A faster card gets lessons speaking sooner; the CPU option works everywhere but is slower. Changes apply right away, and audio you've already generated is kept."
+      description="Choose how narration is accelerated. When the browser exposes multiple GPUs you can pick one here; on Windows the browser itself chooses the GPU for the whole browser. The CPU option works everywhere but is slower."
       title="Narration GPU"
     >
       <div className="space-y-2">

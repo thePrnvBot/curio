@@ -86,6 +86,7 @@ Guided explanations can be read aloud entirely on the learner's machine. Narrati
 - **Scheduling** — synthesis is serialized in one worker. Playback uses one-sentence lookahead and no longer prefetches every remaining lesson sentence, so Play is not queued behind bulk background work.
 - **Caching** — finished lines are stored in IndexedDB under a versioned provider key (`kokoro-web-v4`); voice style files are fetched from a pinned revision and cached separately.
 - **Engine stack** — `@huggingface/transformers` 4.4.0, `onnxruntime-web` 1.31.1, and a locally bundled asyncify WASM runtime. The six Kokoro LSTM nodes stay on CPU while the vocoder runs on WebGPU.
+- **GPU selection** — WebGPU can only choose from adapters the browser exposes. On Windows, browsers generally bind the whole browser to one GPU and ignore `powerPreference`; to use a dedicated NVIDIA or AMD card, set the browser to **High performance** in Windows Settings → System → Display → Graphics and restart it. Chromium users can alternatively enable `chrome://flags/#force-high-performance-gpu`.
 
 ## How a course gets built
 
@@ -236,7 +237,7 @@ The server default provider comes from `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL
 | `web_read` returns an install hint | Install the [Obscura](https://docs.obscura.sh) CLI and put it on `PATH`, or set `OBSCURA_BIN`. |
 | A lesson says its content is on its way | The lesson predates the current content pipeline. Ask the Director to rebuild the course lesson. |
 | Schema changes are not applying | Use either `pnpm db:push` or `pnpm db:migrate` consistently against the same database. |
-| Narration is slow or falls back to CPU | Open **Settings → Narration GPU** and choose a GPU option. If WebGPU is unavailable or fails validation, Curio rebuilds the worker on WASM automatically; browser console lines prefixed with `[narration]` show the selected engine and fallback reason. |
+| Narration is slow, or uses the integrated GPU instead of the dedicated GPU | Open **Settings → Narration GPU** and choose a GPU option when available. On Windows, browsers use one GPU for the whole browser and ignore `powerPreference`; set your browser to **High performance** in Windows Settings → System → Display → Graphics, then restart it. If WebGPU is unavailable or fails validation, Curio rebuilds the worker on WASM automatically. Browser console lines prefixed with `[narration]` show the selected engine and fallback reason. |
 
 ## Environment variables
 
