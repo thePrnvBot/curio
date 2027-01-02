@@ -25,6 +25,7 @@ Everything is self-hosted and open source. You can run it with your own model ke
 - [Why Curio](#why-curio)
 - [Features](#features)
 - [Lesson formats](#lesson-formats)
+- [Local narration](#local-narration)
 - [How a course gets built](#how-a-course-gets-built)
 - [Rabbit Hole](#rabbit-hole)
 - [Tech stack](#tech-stack)
@@ -52,7 +53,8 @@ Everything is self-hosted and open source. You can run it with your own model ke
 - **Courses** — sections and lessons in five formats, with progress that picks up where you left off, per-lesson completion and completion badges on the Courses page.
 - **Rabbit Hole** — a disposable, proxied browser the learner drives themselves, with per-page capture and Director notes, digested into recap notes or a course on exit.
 - **Artifacts** — the Director builds compact interactive HTML tools directly in the chat: engineering labs, calculators, simulators, visualizers and audio demos. Each artifact is stored with the transcript and rendered inline in a sandboxed frame, with Curio's baseline stylesheet and design primitives so every tool feels native to the app.
-- **Guided explanations** — step-by-step narrated explanations with code focus, a moving cursor and optional local text-to-speech.
+- **Guided explanations** — step-by-step narrated explanations with code focus and a moving cursor.
+- **Local narration** — guided explanations can be read aloud by Kokoro-82M inside a dedicated Web Worker, preferring WebGPU with a quantized WASM fallback. No lesson text leaves the browser.
 - **Bring your own model** — use the server default or save an OpenAI or OpenAI-compatible provider from Settings.
 - **One-time onboarding** — a short first-run slideshow introduces the Director, lesson formats and settings, then takes you straight to chat.
 - **Learning preferences** — free-text guidance for how the Director should teach you — pace, depth, tone, examples, study strategies — added to the chat instructions.
@@ -73,6 +75,17 @@ Everything is self-hosted and open source. You can run it with your own model ke
 | **Guided explanation** | A timed, narrated walkthrough: steps reveal code or diagrams, focused lines stay bright, and a cursor points at the exact token being discussed. |
 
 The Director picks the mix from the course brief rather than forcing every topic through the same template.
+
+## Local narration
+
+Guided explanations can be read aloud entirely on the learner's machine. Narration is opt-in: nothing downloads until the learner accepts the voice disclosure in Settings.
+
+- **Engine** — Kokoro-82M runs directly on Transformers.js 4.4.0 inside a dedicated worker. The worker prefers the patched fp32 ONNX graph through ONNX Runtime Web's native WebGPU execution provider and falls back to the quantized q8 graph on WASM.
+- **Lifecycle** — opening a narrated lesson or choosing **Prepare voice** in Settings loads the selected engine plan, runs a real warmup sentence, and validates the output before reporting ready. Nothing is warmed from the app shell.
+- **Validation and recovery** — every clip is checked for NaNs, clipping, static noise, and trailing silence before playback or caching. WebGPU load, warmup, runtime, timeout, and device-loss failures terminate the worker and rebuild it cleanly on WASM.
+- **Scheduling** — synthesis is serialized in one worker. Playback uses one-sentence lookahead and no longer prefetches every remaining lesson sentence, so Play is not queued behind bulk background work.
+- **Caching** — finished lines are stored in IndexedDB under a versioned provider key (`kokoro-web-v4`); voice style files are fetched from a pinned revision and cached separately.
+- **Engine stack** — `@huggingface/transformers` 4.4.0, `onnxruntime-web` 1.31.1, and a locally bundled asyncify WASM runtime. The six Kokoro LSTM nodes stay on CPU while the vocoder runs on WebGPU.
 
 ## How a course gets built
 
@@ -121,6 +134,7 @@ Read the [Rabbit Hole deep dive](docs/rabbit-hole.md) for the proxy rewriting, c
 | Database | SQLite (libSQL) + [Drizzle ORM](https://orm.drizzle.team) |
 | UI | Tailwind CSS v4, shadcn/ui primitives, Base UI |
 | Markdown / code | [Streamdown](https://streamdown.ai) + Shiki |
+| Local narration | Kokoro-82M via Transformers.js 4.4.0 + ONNX Runtime Web 1.31.1 (native WebGPU EP, WASM fallback) |
 | Tooling | pnpm workspaces, Vite 8 (Rolldown), Oxlint/Oxfmt (Ultracite) |
 
 ## Repository layout
@@ -222,6 +236,7 @@ The server default provider comes from `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL
 | `web_read` returns an install hint | Install the [Obscura](https://docs.obscura.sh) CLI and put it on `PATH`, or set `OBSCURA_BIN`. |
 | A lesson says its content is on its way | The lesson predates the current content pipeline. Ask the Director to rebuild the course lesson. |
 | Schema changes are not applying | Use either `pnpm db:push` or `pnpm db:migrate` consistently against the same database. |
+| Narration is slow or falls back to CPU | Open **Settings → Narration GPU** and choose a GPU option. If WebGPU is unavailable or fails validation, Curio rebuilds the worker on WASM automatically; browser console lines prefixed with `[narration]` show the selected engine and fallback reason. |
 
 ## Environment variables
 
@@ -262,6 +277,7 @@ HTML artifacts receive `CURIO_BASELINE_STYLE` at preview time and render inside 
 | `pnpm check`         | Ultracite checks and workspace type checks. |
 | `pnpm lint`          | Run Oxlint.                                 |
 | `pnpm format`        | Run Oxfmt.                                  |
+| `pnpm test`          | Run the Vitest suite.                       |
 | `pnpm fix`           | Apply Ultracite fixes and formatting.       |
 | `pnpm db:push`       | Push the Drizzle schema to the database.    |
 | `pnpm db:generate`   | Generate a migration from schema changes.   |
@@ -291,7 +307,7 @@ HTML artifacts receive `CURIO_BASELINE_STYLE` at preview time and render inside 
 Curio is an active MVP built for local and single-user deployments first:
 
 - Single server process: durable run coordination, Rabbit Hole sessions, rate-limit buckets and abort controllers are in memory.
-- CI runs lint and type-check on push and pull request; automated tests are currently not maintained.
+- CI runs lint and type-check on push and pull request. Focused Vitest suites cover narration engine planning, audio validation, and phonemization (`pnpm test`).
 - AI routes and every mutating tRPC procedure are rate limited in memory (a multi-instance deployment needs a shared store).
 - Optional integrations (Obscura) degrade gracefully but are not required for the core flow.
 - The UI and content schemas are still moving; breaking changes are possible.
@@ -300,7 +316,7 @@ Curio is an active MVP built for local and single-user deployments first:
 
 - The audited production tree has no known runtime advisories. `pnpm audit --recursive` currently reports only dev-toolchain findings from the optional Vite+ wrapper; each is documented next to the security-floor overrides in `pnpm-workspace.yaml`. The app itself runs and builds on stock Vite 8, so those findings never affect `pnpm dev` or `pnpm build`.
 - Security floors (`tinypool`, `sharp`, `undici`, `seroval`, `@vitest/mocker`, `minimatch`) are pinned as overrides so transitive ranges cannot reintroduce patched advisories.
-- `kokoro-js` pins `@huggingface/transformers` to v3; local narration cannot move to v4 until kokoro-js supports it.
+- Local narration pins `@huggingface/transformers` to 4.4.0 with `onnxruntime-web` 1.31.1 (native WebGPU EP) and bundles the asyncify WASM runtime locally; moving either version requires revalidating adapter selection, LSTM CPU fallback, model files, and output validation.
 - TypeScript is held on 6.x while the 7.x native-compiler migration settles across the Vite+/Oxc toolchain.
 
 ## Documentation
